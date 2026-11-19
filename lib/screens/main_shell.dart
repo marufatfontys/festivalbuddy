@@ -31,6 +31,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   late final PageController _pageController;
   final _searchCtrl = TextEditingController();
   String? _selectedGenreFilter;
+  bool _showFavoritesOnly = false;
 
   @override
   void initState() {
@@ -312,45 +313,62 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final destinations = <NavigationDestination>[
       if (isOrganizer) ...[
         const NavigationDestination(
-          icon: Icon(Icons.inventory_2_outlined),
-          selectedIcon: Icon(Icons.inventory_2_rounded),
+          icon: Icon(Icons.inventory_2_outlined, color: ArcadeStyle.cyan, size: 22),
+          selectedIcon: Icon(Icons.inventory_2_rounded, color: ArcadeStyle.yellow, size: 22),
           label: 'Published',
         ),
         const NavigationDestination(
-          icon: Icon(Icons.add_box_outlined),
-          selectedIcon: Icon(Icons.add_box_rounded),
+          icon: Icon(Icons.add_box_outlined, color: ArcadeStyle.cyan, size: 22),
+          selectedIcon: Icon(Icons.add_box_rounded, color: ArcadeStyle.yellow, size: 22),
           label: 'Create Studio',
         ),
         const NavigationDestination(
-          icon: Icon(Icons.qr_code_scanner_rounded),
-          selectedIcon: Icon(Icons.qr_code_scanner_rounded),
+          icon: Icon(Icons.qr_code_scanner_rounded, color: ArcadeStyle.cyan, size: 22),
+          selectedIcon: Icon(Icons.qr_code_scanner_rounded, color: ArcadeStyle.yellow, size: 22),
           label: 'Ticket Check',
         ),
         const NavigationDestination(
-          icon: Icon(Icons.more_horiz_rounded),
-          selectedIcon: Icon(Icons.more_horiz_rounded),
+          icon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
+          selectedIcon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
           label: 'More',
         ),
       ] else ...[
-        const NavigationDestination(
-          icon: Icon(Icons.local_fire_department_outlined),
-          selectedIcon: Icon(Icons.local_fire_department_rounded),
+        NavigationDestination(
+          icon: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: ArcadeStyle.yellow.withValues(alpha: 0.6), width: 1.5),
+            ),
+            child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 20),
+          ),
+          selectedIcon: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: ArcadeStyle.yellow, width: 2),
+              boxShadow: const [
+                BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
+              ],
+            ),
+            child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 20),
+          ),
           label: 'Discover',
         ),
         const NavigationDestination(
-          icon: Icon(Icons.confirmation_number_outlined),
-          selectedIcon: Icon(Icons.confirmation_number_rounded),
+          icon: Icon(Icons.confirmation_number_outlined, color: ArcadeStyle.cyan, size: 24),
+          selectedIcon: Icon(Icons.confirmation_number_rounded, color: ArcadeStyle.cyan, size: 24),
           label: 'Tickets',
         ),
         if (showCommunity)
           const NavigationDestination(
-            icon: Icon(Icons.forum_outlined),
-            selectedIcon: Icon(Icons.forum_rounded),
+            icon: Icon(Icons.groups_outlined, color: ArcadeStyle.cyan, size: 26),
+            selectedIcon: Icon(Icons.groups_rounded, color: ArcadeStyle.cyan, size: 26),
             label: 'Community',
           ),
         const NavigationDestination(
-          icon: Icon(Icons.more_horiz_rounded),
-          selectedIcon: Icon(Icons.more_horiz_rounded),
+          icon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
+          selectedIcon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
           label: 'More',
         ),
       ],
@@ -410,28 +428,71 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ],
         ),
         actions: [
-          // Push Notifications Bell Icon
+          // 1. Neon Glowing Heart Icon (Favorites Filter)
+          IconButton(
+            tooltip: 'Saved Favorites',
+            onPressed: () {
+              setState(() {
+                _showFavoritesOnly = !_showFavoritesOnly;
+              });
+            },
+            icon: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFF04AD).withValues(alpha: _showFavoritesOnly ? 0.7 : 0.35),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: Icon(
+                _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                color: ArcadeStyle.magentaHot,
+                size: 22,
+              ),
+            ),
+          ),
+
+          // 2. Neon Glowing Push Notifications Bell Icon
           IconButton(
             tooltip: 'Notifications',
-            icon: Badge(
-              backgroundColor: ArcadeStyle.yellow,
-              textColor: Colors.black,
-              isLabelVisible: appState.notifications.any((n) {
-                final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
-                return n.targetRole == role || n.targetRole == 'all';
-              }),
-              child: const Icon(Icons.notifications_none_rounded, size: 22, color: ArcadeStyle.yellow),
-            ),
             onPressed: () => _openNotificationsSheet(context),
+            icon: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFFCC00).withValues(alpha: 0.35),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: Badge(
+                backgroundColor: ArcadeStyle.yellow,
+                textColor: Colors.black,
+                isLabelVisible: appState.notifications.any((n) {
+                  final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
+                  return n.targetRole == role || n.targetRole == 'all';
+                }),
+                child: const Icon(Icons.notifications_none_rounded, size: 22, color: ArcadeStyle.yellow),
+              ),
+            ),
           ),
+
+          // 3. Neon Glowing Profile Avatar Icon
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: IconButton(
               tooltip: 'Profile & Security',
               onPressed: _openProfileScreen,
               icon: Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
@@ -439,10 +500,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     width: 2,
                   ),
                   color: Colors.transparent,
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFCB30E0).withValues(alpha: 0.45),
+                      blurRadius: 10,
+                      spreadRadius: 1,
+                    ),
+                  ],
                 ),
                 child: const Icon(
                   Icons.person_outline_rounded,
-                  size: 20,
+                  size: 19,
                   color: ArcadeStyle.magenta,
                 ),
               ),
@@ -459,48 +527,71 @@ class _MainShellScreenState extends State<MainShellScreen> {
         },
         children: bodyChildren,
       ),
-      bottomNavigationBar: NavigationBarTheme(
-        data: NavigationBarThemeData(
-          backgroundColor: ArcadeStyle.background,
-          indicatorColor: Colors.transparent,
-          labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            final isSelected = states.contains(WidgetState.selected);
-            return ArcadeStyle.pixel(
-              fontSize: 9,
-              color: isSelected ? ArcadeStyle.yellow : Colors.white,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            );
-          }),
-          iconTheme: WidgetStateProperty.resolveWith((states) {
-            final isSelected = states.contains(WidgetState.selected);
-            return IconThemeData(
-              color: isSelected ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-              size: 22,
-            );
-          }),
-        ),
-        child: NavigationBar(
-          backgroundColor: ArcadeStyle.background,
-          selectedIndex: safeIndex,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          onDestinationSelected: (idx) {
-            appState.recordUserActivity();
-            if (idx == destinations.length - 1) {
-              // 3-dot clickable button at the bottom right opens Settings & Personalize menu
-              _openThreeDotSettingsMenu();
-              return;
-            }
-            setState(() => _currentIndex = idx);
-            if (_pageController.hasClients) {
-              _pageController.animateToPage(
-                idx,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOutCubic,
-              );
-            }
-          },
-          destinations: destinations,
-        ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Yellow horizontal divider bar matching Figma
+          Container(
+            height: 2,
+            color: ArcadeStyle.yellow,
+          ),
+          // Permanent AI Buddy Banner above tabs on ALL pages
+          GestureDetector(
+            onTap: () => _openThreeDotSettingsMenu(),
+            child: SizedBox(
+              width: double.infinity,
+              height: 88,
+              child: buildFestivalBannerImage(
+                FigmaAssets.aiBuddyBannerDataUri,
+                fit: BoxFit.cover,
+                fallbackWidget: Container(
+                  color: const Color(0xFF080713),
+                  child: const Center(
+                    child: Icon(Icons.smart_toy_rounded, color: ArcadeStyle.cyan, size: 36),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Bottom Navigation Bar
+          NavigationBarTheme(
+            data: NavigationBarThemeData(
+              backgroundColor: ArcadeStyle.background,
+              indicatorColor: Colors.transparent,
+              labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                final isSelected = states.contains(WidgetState.selected);
+                return ArcadeStyle.pixel(
+                  fontSize: 9,
+                  color: isSelected ? ArcadeStyle.yellow : Colors.white,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                );
+              }),
+            ),
+            child: NavigationBar(
+              backgroundColor: ArcadeStyle.background,
+              selectedIndex: safeIndex,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              elevation: 0,
+              onDestinationSelected: (idx) {
+                appState.recordUserActivity();
+                if (idx == destinations.length - 1) {
+                  // 3-dot clickable button at the bottom right opens Settings & Personalize menu
+                  _openThreeDotSettingsMenu();
+                  return;
+                }
+                setState(() => _currentIndex = idx);
+                if (_pageController.hasClients) {
+                  _pageController.animateToPage(
+                    idx,
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeInOutCubic,
+                  );
+                }
+              },
+              destinations: destinations,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -812,6 +903,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
     final rankedRecommendations = appState.getRecommendedFestivals().where((rec) {
       final f = rec.festival;
+      if (_showFavoritesOnly && !appState.isFavorite(f.id)) {
+        return false;
+      }
       if (cleanQuery.isNotEmpty) {
         final matchesBasic =
             '${f.name} ${f.city} ${f.categoryLabel}'.toLowerCase().contains(cleanQuery);
@@ -846,7 +940,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         await widget.appState.refreshFromBackend();
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
         // Sleek Search Bar (Festivals, Cities & Artist Lineups)
@@ -860,15 +954,24 @@ class _MainShellScreenState extends State<MainShellScreen> {
               color: Colors.white54,
             ),
             prefixIcon: const Icon(Icons.search_rounded, color: ArcadeStyle.cyan),
-            suffixIcon: _searchCtrl.text.isNotEmpty
-                ? IconButton(
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_searchCtrl.text.isNotEmpty)
+                  IconButton(
                     onPressed: () {
                       _searchCtrl.clear();
                       setState(() {});
                     },
-                    icon: const Icon(Icons.clear_rounded, color: ArcadeStyle.cyan),
-                  )
-                : null,
+                    icon: const Icon(Icons.clear_rounded, color: ArcadeStyle.cyan, size: 20),
+                  ),
+                IconButton(
+                  tooltip: 'Personalize & Filter',
+                  onPressed: () => _openThreeDotSettingsMenu(),
+                  icon: const Icon(Icons.tune_rounded, color: ArcadeStyle.cyan, size: 20),
+                ),
+              ],
+            ),
             filled: true,
             fillColor: ArcadeStyle.background,
             enabledBorder: OutlineInputBorder(
@@ -1023,37 +1126,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           (rec) => _buildVisualFestivalThumbnailCard(context, rec),
         ),
 
-        const SizedBox(height: 24),
-
-        // Retro AI Buddy Landscape Divider & Banner matching Figma
-        Container(
-          height: 2,
-          color: ArcadeStyle.yellow,
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-        ),
-        const SizedBox(height: 12),
-        GestureDetector(
-          onTap: () => _openThreeDotSettingsMenu(),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: double.infinity,
-              height: 110,
-              child: buildFestivalBannerImage(
-                FigmaAssets.aiBuddyBannerDataUri,
-                fit: BoxFit.cover,
-                fallbackWidget: Container(
-                  height: 90,
-                  color: const Color(0xFF0D0B18),
-                  child: const Center(
-                    child: Icon(Icons.smart_toy_rounded, color: ArcadeStyle.cyan, size: 36),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 30),
+        const SizedBox(height: 16),
       ],
     ),
   );
