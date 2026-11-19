@@ -278,6 +278,53 @@ class _MainShellScreenState extends State<MainShellScreen> {
     );
   }
 
+  Widget _buildArcadeTabItem({
+    required Widget icon,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox(height: 28, child: Center(child: icon)),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ArcadeStyle.pixel(
+                  fontSize: 8.5,
+                  color: isSelected ? ArcadeStyle.yellow : Colors.white,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _onTabSelected(int idx) {
+    widget.appState.recordUserActivity();
+    setState(() => _currentIndex = idx);
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        idx,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = widget.appState;
@@ -307,70 +354,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
         _buildSimpleVisualDiscoverTab(context),
         _buildSavedAndTicketsTab(context),
         if (showCommunity) FriendsChatScreen(appState: appState),
-      ],
-    ];
-
-    final destinations = <NavigationDestination>[
-      if (isOrganizer) ...[
-        const NavigationDestination(
-          icon: Icon(Icons.inventory_2_outlined, color: ArcadeStyle.cyan, size: 22),
-          selectedIcon: Icon(Icons.inventory_2_rounded, color: ArcadeStyle.yellow, size: 22),
-          label: 'Published',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.add_box_outlined, color: ArcadeStyle.cyan, size: 22),
-          selectedIcon: Icon(Icons.add_box_rounded, color: ArcadeStyle.yellow, size: 22),
-          label: 'Create Studio',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.qr_code_scanner_rounded, color: ArcadeStyle.cyan, size: 22),
-          selectedIcon: Icon(Icons.qr_code_scanner_rounded, color: ArcadeStyle.yellow, size: 22),
-          label: 'Ticket Check',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
-          selectedIcon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
-          label: 'More',
-        ),
-      ] else ...[
-        NavigationDestination(
-          icon: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: ArcadeStyle.yellow.withValues(alpha: 0.6), width: 1.5),
-            ),
-            child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 20),
-          ),
-          selectedIcon: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: ArcadeStyle.yellow, width: 2),
-              boxShadow: const [
-                BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
-              ],
-            ),
-            child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 20),
-          ),
-          label: 'Discover',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.confirmation_number_outlined, color: ArcadeStyle.cyan, size: 24),
-          selectedIcon: Icon(Icons.confirmation_number_rounded, color: ArcadeStyle.cyan, size: 24),
-          label: 'Tickets',
-        ),
-        if (showCommunity)
-          const NavigationDestination(
-            icon: Icon(Icons.groups_outlined, color: ArcadeStyle.cyan, size: 26),
-            selectedIcon: Icon(Icons.groups_rounded, color: ArcadeStyle.cyan, size: 26),
-            label: 'Community',
-          ),
-        const NavigationDestination(
-          icon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
-          selectedIcon: Icon(Icons.more_horiz_rounded, color: ArcadeStyle.magentaHot, size: 24),
-          label: 'More',
-        ),
       ],
     ];
 
@@ -527,71 +510,145 @@ class _MainShellScreenState extends State<MainShellScreen> {
         },
         children: bodyChildren,
       ),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Yellow horizontal divider bar matching Figma
-          Container(
-            height: 2,
-            color: ArcadeStyle.yellow,
-          ),
-          // Permanent AI Buddy Banner above tabs on ALL pages
-          GestureDetector(
-            onTap: () => _openThreeDotSettingsMenu(),
-            child: SizedBox(
-              width: double.infinity,
-              height: 88,
-              child: buildFestivalBannerImage(
-                FigmaAssets.aiBuddyBannerDataUri,
-                fit: BoxFit.cover,
-                fallbackWidget: Container(
-                  color: const Color(0xFF080713),
-                  child: const Center(
-                    child: Icon(Icons.smart_toy_rounded, color: ArcadeStyle.cyan, size: 36),
+      bottomNavigationBar: Container(
+        color: ArcadeStyle.background,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Permanent AI Buddy Banner above tabs on ALL pages
+              // AspectRatio 2556 / 648 guarantees 100% of the SVG banner is shown without any cut-off
+              GestureDetector(
+                onTap: () => _openThreeDotSettingsMenu(),
+                child: AspectRatio(
+                  aspectRatio: 2556 / 648,
+                  child: buildFestivalBannerImage(
+                    FigmaAssets.aiBuddyBannerDataUri,
+                    fit: BoxFit.fill,
+                    fallbackWidget: Container(
+                      color: const Color(0xFF080713),
+                      child: const Center(
+                        child: Icon(Icons.smart_toy_rounded, color: ArcadeStyle.cyan, size: 36),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+              // Sleek, compact bottom navigation tab row matching Figma (no unused gaps or extra black padding)
+              Padding(
+                padding: const EdgeInsets.only(top: 5, bottom: 3),
+                child: Row(
+                  children: [
+                    if (isOrganizer) ...[
+                      _buildArcadeTabItem(
+                        icon: Icon(
+                          safeIndex == 0 ? Icons.inventory_2_rounded : Icons.inventory_2_outlined,
+                          color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                          size: 22,
+                        ),
+                        label: 'Published',
+                        isSelected: safeIndex == 0,
+                        onTap: () => _onTabSelected(0),
+                      ),
+                      _buildArcadeTabItem(
+                        icon: Icon(
+                          safeIndex == 1 ? Icons.add_box_rounded : Icons.add_box_outlined,
+                          color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                          size: 22,
+                        ),
+                        label: 'Create Studio',
+                        isSelected: safeIndex == 1,
+                        onTap: () => _onTabSelected(1),
+                      ),
+                      _buildArcadeTabItem(
+                        icon: Icon(
+                          Icons.qr_code_scanner_rounded,
+                          color: safeIndex == 2 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                          size: 22,
+                        ),
+                        label: 'Ticket Check',
+                        isSelected: safeIndex == 2,
+                        onTap: () => _onTabSelected(2),
+                      ),
+                      _buildArcadeTabItem(
+                        icon: const Icon(
+                          Icons.more_horiz_rounded,
+                          color: ArcadeStyle.magentaHot,
+                          size: 24,
+                        ),
+                        label: 'More',
+                        isSelected: false,
+                        onTap: () => _openThreeDotSettingsMenu(),
+                      ),
+                    ] else ...[
+                      // Discover Tab
+                      _buildArcadeTabItem(
+                        icon: safeIndex == 0
+                            ? Container(
+                                padding: const EdgeInsets.all(2.5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: ArcadeStyle.yellow, width: 2),
+                                  boxShadow: const [
+                                    BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
+                                  ],
+                                ),
+                                child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 18),
+                              )
+                            : Container(
+                                padding: const EdgeInsets.all(2.5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: ArcadeStyle.yellow.withValues(alpha: 0.6), width: 1.5),
+                                ),
+                                child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 18),
+                              ),
+                        label: 'Discover',
+                        isSelected: safeIndex == 0,
+                        onTap: () => _onTabSelected(0),
+                      ),
+                      // Tickets Tab
+                      _buildArcadeTabItem(
+                        icon: Icon(
+                          safeIndex == 1 ? Icons.confirmation_number_rounded : Icons.confirmation_number_outlined,
+                          color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                          size: 23,
+                        ),
+                        label: 'Tickets',
+                        isSelected: safeIndex == 1,
+                        onTap: () => _onTabSelected(1),
+                      ),
+                      // Community Tab (if visible)
+                      if (showCommunity)
+                        _buildArcadeTabItem(
+                          icon: Icon(
+                            safeIndex == 2 ? Icons.groups_rounded : Icons.groups_outlined,
+                            color: safeIndex == 2 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                            size: 25,
+                          ),
+                          label: 'Community',
+                          isSelected: safeIndex == 2,
+                          onTap: () => _onTabSelected(2),
+                        ),
+                      // More Tab
+                      _buildArcadeTabItem(
+                        icon: const Icon(
+                          Icons.more_horiz_rounded,
+                          color: ArcadeStyle.magentaHot,
+                          size: 24,
+                        ),
+                        label: 'More',
+                        isSelected: false,
+                        onTap: () => _openThreeDotSettingsMenu(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
-          // Bottom Navigation Bar
-          NavigationBarTheme(
-            data: NavigationBarThemeData(
-              backgroundColor: ArcadeStyle.background,
-              indicatorColor: Colors.transparent,
-              labelTextStyle: WidgetStateProperty.resolveWith((states) {
-                final isSelected = states.contains(WidgetState.selected);
-                return ArcadeStyle.pixel(
-                  fontSize: 9,
-                  color: isSelected ? ArcadeStyle.yellow : Colors.white,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                );
-              }),
-            ),
-            child: NavigationBar(
-              backgroundColor: ArcadeStyle.background,
-              selectedIndex: safeIndex,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              elevation: 0,
-              onDestinationSelected: (idx) {
-                appState.recordUserActivity();
-                if (idx == destinations.length - 1) {
-                  // 3-dot clickable button at the bottom right opens Settings & Personalize menu
-                  _openThreeDotSettingsMenu();
-                  return;
-                }
-                setState(() => _currentIndex = idx);
-                if (_pageController.hasClients) {
-                  _pageController.animateToPage(
-                    idx,
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeInOutCubic,
-                  );
-                }
-              },
-              destinations: destinations,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
