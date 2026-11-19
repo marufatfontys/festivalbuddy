@@ -2,7 +2,6 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
-import '../services/sample_data.dart';
 import 'festival_detail_screen.dart';
 import 'friends_chat_screen.dart';
 import 'organizer_studio_and_scanner.dart';
@@ -12,6 +11,87 @@ import '../widgets/festival_banner_image.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
+
+class PixelCompassPainter extends CustomPainter {
+  final Color color;
+  final bool isSelected;
+  const PixelCompassPainter({required this.color, this.isSelected = false});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.width / 2) - 1.5;
+
+    // Outer circle
+    final circlePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSelected ? 2.0 : 1.4;
+    canvas.drawCircle(center, radius, circlePaint);
+
+    // 4-point compass needle
+    final needlePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    final path = Path();
+    path.moveTo(center.dx, center.dy - radius + 3);
+    path.lineTo(center.dx + 2.5, center.dy);
+    path.lineTo(center.dx, center.dy + radius - 3);
+    path.lineTo(center.dx - 2.5, center.dy);
+    path.close();
+    canvas.drawPath(path, needlePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+class PixelCommunityPainter extends CustomPainter {
+  final Color color;
+  const PixelCommunityPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+
+    final fillPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    final midX = size.width / 2;
+
+    // Center figure (head & shoulders)
+    canvas.drawCircle(Offset(midX, 6), 3.2, fillPaint);
+    final centerBody = Path();
+    centerBody.moveTo(midX - 5, 20);
+    centerBody.quadraticBezierTo(midX - 5, 12, midX, 12);
+    centerBody.quadraticBezierTo(midX + 5, 12, midX + 5, 20);
+    canvas.drawPath(centerBody, strokePaint);
+
+    // Left figure
+    canvas.drawCircle(const Offset(5.5, 8), 2.5, fillPaint);
+    final leftBody = Path();
+    leftBody.moveTo(1, 20);
+    leftBody.quadraticBezierTo(1, 14, 5.5, 14);
+    leftBody.quadraticBezierTo(9, 14, 9, 20);
+    canvas.drawPath(leftBody, strokePaint);
+
+    // Right figure
+    canvas.drawCircle(Offset(size.width - 5.5, 8), 2.5, fillPaint);
+    final rightBody = Path();
+    rightBody.moveTo(size.width - 9, 20);
+    rightBody.quadraticBezierTo(size.width - 9, 14, size.width - 5.5, 14);
+    rightBody.quadraticBezierTo(size.width - 1, 14, size.width - 1, 20);
+    canvas.drawPath(rightBody, strokePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
 
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({
@@ -419,82 +499,61 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 _showFavoritesOnly = !_showFavoritesOnly;
               });
             },
-            icon: Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFFF04AD).withValues(alpha: _showFavoritesOnly ? 0.7 : 0.35),
-                    blurRadius: 10,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-              child: Icon(
-                _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                color: ArcadeStyle.magentaHot,
-                size: 22,
-              ),
+            icon: Icon(
+              _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              color: ArcadeStyle.magentaHot,
+              size: 24,
+              shadows: const [
+                Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
+              ],
             ),
           ),
 
-          // 2. Neon Glowing Push Notifications Bell Icon
+          // 2. Neon Glowing Notifications Bell Icon
           IconButton(
             tooltip: 'Notifications',
             onPressed: () => _openNotificationsSheet(context),
-            icon: Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFFFCC00).withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    spreadRadius: 1,
-                  ),
+            icon: Badge(
+              backgroundColor: ArcadeStyle.yellow,
+              textColor: Colors.black,
+              isLabelVisible: appState.notifications.any((n) {
+                final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
+                return n.targetRole == role || n.targetRole == 'all';
+              }),
+              child: const Icon(
+                Icons.notifications_none_rounded,
+                size: 24,
+                color: ArcadeStyle.yellow,
+                shadows: [
+                  Shadow(color: Color(0xFFFFCC00), blurRadius: 10),
                 ],
-              ),
-              child: Badge(
-                backgroundColor: ArcadeStyle.yellow,
-                textColor: Colors.black,
-                isLabelVisible: appState.notifications.any((n) {
-                  final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
-                  return n.targetRole == role || n.targetRole == 'all';
-                }),
-                child: const Icon(Icons.notifications_none_rounded, size: 22, color: ArcadeStyle.yellow),
               ),
             ),
           ),
 
           // 3. Neon Glowing Profile Avatar Icon
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 8),
             child: IconButton(
               tooltip: 'Profile & Security',
               onPressed: _openProfileScreen,
               icon: Container(
-                width: 34,
-                height: 34,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: ArcadeStyle.magenta,
-                    width: 2,
+                    width: 1.8,
                   ),
-                  color: Colors.transparent,
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFCB30E0).withValues(alpha: 0.45),
-                      blurRadius: 10,
-                      spreadRadius: 1,
-                    ),
-                  ],
                 ),
                 child: const Icon(
                   Icons.person_outline_rounded,
-                  size: 19,
+                  size: 20,
                   color: ArcadeStyle.magenta,
+                  shadows: [
+                    Shadow(color: Color(0xFFA855F7), blurRadius: 8),
+                  ],
                 ),
               ),
             ),
@@ -518,11 +577,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Permanent AI Buddy Banner above tabs on ALL pages
-              // AspectRatio 2556 / 648 guarantees 100% of the SVG banner is shown without any cut-off
+              // Fixed height ensures it is prominently visible and NEVER collapses to a thin slit
               GestureDetector(
                 onTap: () => _openThreeDotSettingsMenu(),
-                child: AspectRatio(
-                  aspectRatio: 2556 / 648,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 96,
                   child: buildFestivalBannerImage(
                     FigmaAssets.aiBuddyBannerDataUri,
                     fit: BoxFit.fill,
@@ -537,13 +597,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
               // Sleek, compact bottom navigation tab row matching Figma (no unused gaps or extra black padding)
               Padding(
-                padding: const EdgeInsets.only(top: 5, bottom: 3),
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
                 child: Row(
                   children: [
                     if (isOrganizer) ...[
                       _buildArcadeTabItem(
                         icon: Icon(
-                          safeIndex == 0 ? Icons.inventory_2_rounded : Icons.inventory_2_outlined,
+                          Icons.inventory_2_outlined,
                           color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
                           size: 22,
                         ),
@@ -553,7 +613,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       ),
                       _buildArcadeTabItem(
                         icon: Icon(
-                          safeIndex == 1 ? Icons.add_box_rounded : Icons.add_box_outlined,
+                          Icons.add_box_outlined,
                           color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
                           size: 22,
                         ),
@@ -582,28 +642,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         onTap: () => _openThreeDotSettingsMenu(),
                       ),
                     ] else ...[
-                      // Discover Tab
+                      // Discover Tab (Custom Pixel Compass - Never tree-shaken)
                       _buildArcadeTabItem(
-                        icon: safeIndex == 0
-                            ? Container(
-                                padding: const EdgeInsets.all(2.5),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: ArcadeStyle.yellow, width: 2),
-                                  boxShadow: const [
-                                    BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
-                                  ],
-                                ),
-                                child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 18),
-                              )
-                            : Container(
-                                padding: const EdgeInsets.all(2.5),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: ArcadeStyle.yellow.withValues(alpha: 0.6), width: 1.5),
-                                ),
-                                child: const Icon(Icons.explore_rounded, color: ArcadeStyle.yellow, size: 18),
-                              ),
+                        icon: CustomPaint(
+                          size: const Size(24, 24),
+                          painter: PixelCompassPainter(
+                            color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.yellow.withValues(alpha: 0.7),
+                            isSelected: safeIndex == 0,
+                          ),
+                        ),
                         label: 'Discover',
                         isSelected: safeIndex == 0,
                         onTap: () => _onTabSelected(0),
@@ -611,21 +658,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       // Tickets Tab
                       _buildArcadeTabItem(
                         icon: Icon(
-                          safeIndex == 1 ? Icons.confirmation_number_rounded : Icons.confirmation_number_outlined,
+                          Icons.confirmation_number_outlined,
                           color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 23,
+                          size: 22,
                         ),
                         label: 'Tickets',
                         isSelected: safeIndex == 1,
                         onTap: () => _onTabSelected(1),
                       ),
-                      // Community Tab (if visible)
+                      // Community Tab (Custom Pixel People - Never tree-shaken)
                       if (showCommunity)
                         _buildArcadeTabItem(
-                          icon: Icon(
-                            safeIndex == 2 ? Icons.groups_rounded : Icons.groups_outlined,
-                            color: safeIndex == 2 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                            size: 25,
+                          icon: CustomPaint(
+                            size: const Size(26, 22),
+                            painter: PixelCommunityPainter(
+                              color: safeIndex == 2 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                            ),
                           ),
                           label: 'Community',
                           isSelected: safeIndex == 2,
@@ -1130,19 +1178,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       _selectedGenreFilter == 'Food' ? null : 'Food';
                 }),
               ),
-              ...SampleData.allGenres
-                  .where((g) => !['Music', 'Arts', 'Food'].contains(g))
-                  .map(
-                    (genre) => _buildVibePill(
-                      context,
-                      label: genre.split(' ').first,
-                      isSelected: _selectedGenreFilter == genre,
-                      onTap: () => setState(() {
-                        _selectedGenreFilter =
-                            _selectedGenreFilter == genre ? null : genre;
-                      }),
-                    ),
-                  ),
+              _buildVibePill(
+                context,
+                label: 'Genres',
+                isSelected: false,
+                onTap: () => _openThreeDotSettingsMenu(),
+              ),
             ],
           ),
         ),
@@ -1241,13 +1282,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
             .toList();
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 16),
       child: PixelCard(
         strokeColor: ArcadeStyle.magenta,
-        strokeWidth: 3.0,
+        strokeWidth: 2.8,
         fillColor: ArcadeStyle.background,
-        stepSize: 7.0,
-        padding: const EdgeInsets.all(12),
+        stepSize: 6.0,
+        padding: const EdgeInsets.all(10),
         onTap: () => _openFestivalDetails(festival),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1256,78 +1297,77 @@ class _MainShellScreenState extends State<MainShellScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Left: 165x104 Visual Artwork with rounded corners
+                // Left: 155x98 Visual Artwork matching Figma
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   child: SizedBox(
-                    width: 165,
-                    height: 104,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: buildFestivalBannerImage(
-                            festival.bannerImagePath,
-                            fit: BoxFit.cover,
-                            fallbackWidget: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    festival.primaryColor,
-                                    festival.secondaryColor,
-                                    const Color(0xFF0D0B18),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                              ),
-                              child: CustomPaint(
-                                painter: _FestivalThumbnailPosterPainter(
-                                  seed: festival.id.hashCode,
-                                ),
-                              ),
-                            ),
+                    width: 155,
+                    height: 98,
+                    child: buildFestivalBannerImage(
+                      festival.bannerImagePath,
+                      fit: BoxFit.cover,
+                      fallbackWidget: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              festival.primaryColor,
+                              festival.secondaryColor,
+                              const Color(0xFF0D0B18),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
                         ),
-                        Positioned(
-                          top: 4,
-                          right: 4,
-                          child: GestureDetector(
-                            onTap: () => widget.appState.toggleFavorite(festival.id),
-                            child: CircleAvatar(
-                              radius: 13,
-                              backgroundColor: Colors.black.withValues(alpha: 0.6),
-                              child: Icon(
-                                isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                color: isFav ? ArcadeStyle.magentaHot : Colors.white,
-                                size: 15,
-                              ),
-                            ),
+                        child: CustomPaint(
+                          painter: _FestivalThumbnailPosterPainter(
+                            seed: festival.id.hashCode,
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
 
-                // Right: Festival Details
+                // Right: Festival Details matching Figma exactly
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Festival Name (Yellow Pixel Font)
-                      Text(
-                        festival.name,
-                        style: ArcadeStyle.pixel(
-                          fontSize: 11,
-                          color: ArcadeStyle.yellow,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      // Header Row: Festival Name (Yellow Pixel) + Favorite Heart (Neon Pink)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              festival.name,
+                              style: ArcadeStyle.pixel(
+                                fontSize: 11,
+                                color: ArcadeStyle.yellow,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => widget.appState.toggleFavorite(festival.id),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                color: ArcadeStyle.magentaHot,
+                                size: 19,
+                                shadows: const [
+                                  Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 6),
 
                       // Dates (White Pixel Font)
                       Text(
@@ -1339,9 +1379,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 6),
 
-                      // Location (White Pin + City)
+                      // Location: Pin Icon + City (White Pixel Font)
                       Row(
                         children: [
                           const Icon(
@@ -1365,7 +1405,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       ),
                       const SizedBox(height: 10),
 
-                      // Yellow Buy Pill Button
+                      // Yellow Buy Pill Button matching Figma
                       GestureDetector(
                         onTap: () => _openFestivalDetails(festival),
                         child: Container(
@@ -1395,7 +1435,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
             // If user searched for an artist and it matched this festival's lineup, highlight it!
             if (matchingArtists.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1410,7 +1450,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   children: [
                     const Icon(
                       Icons.music_note_rounded,
-                      size: 14,
+                      size: 13,
                       color: ArcadeStyle.magentaHot,
                     ),
                     const SizedBox(width: 6),
@@ -1427,52 +1467,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 ),
               ),
             ],
-
-            const SizedBox(height: 8),
-
-            // Subtle info row: Distance, Eco score, Attendees
-            Row(
-              children: [
-                Text(
-                  '${festival.city} • ${festival.distanceKm} km',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.white60,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                const Icon(
-                  Icons.eco_rounded,
-                  size: 13,
-                  color: Color(0xFF10B981),
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  '${festival.ecoCommitments.ecoScorePercentage}%',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF10B981),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Icon(
-                  Icons.people_alt_rounded,
-                  size: 13,
-                  color: Colors.white60,
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  '${festival.ticketsSoldInApp}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),

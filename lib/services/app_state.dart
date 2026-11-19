@@ -160,7 +160,11 @@ class AppState extends ChangeNotifier {
 
       final onlineFestivals = results[0] as List<Festival>;
       if (onlineFestivals.isNotEmpty) {
-        _festivals = onlineFestivals;
+        // Keep the 3 official Figma festivals (RockFest, ArtFest, FoodFest) pinned at the top
+        final figmaIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
+        final figmaFestivals = SampleData.initialFestivals.where((f) => figmaIds.contains(f.id)).toList();
+        final others = onlineFestivals.where((f) => !figmaIds.contains(f.id)).toList();
+        _festivals = [...figmaFestivals, ...others];
       }
 
       final announcements = results[1] as List<SystemAnnouncement>;
