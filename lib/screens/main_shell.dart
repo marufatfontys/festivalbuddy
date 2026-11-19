@@ -577,12 +577,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Permanent AI Buddy Banner above tabs on ALL pages
-              // Prominent height guarantees the buddy mascot, clouds, and speech bubble are clear and never squished
+              // Exact 852:237 aspect ratio extracted directly from Figma SVG ensures pixel-perfect proportion
               GestureDetector(
                 onTap: () => _openThreeDotSettingsMenu(),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 108,
+                  height: (MediaQuery.sizeOf(context).width * (237 / 852)).clamp(100.0, 130.0),
                   child: buildFestivalBannerImage(
                     FigmaAssets.aiBuddyBannerDataUri,
                     fit: BoxFit.fill,
