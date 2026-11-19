@@ -36,7 +36,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           seedColor: const Color(0xFF7C3AED),
           primary: isDark ? const Color(0xFFA855F7) : const Color(0xFF6D28D9),
           secondary: const Color(0xFFFF2E93),
-          tertiary: isDark ? const Color(0xFF00E5FF) : const Color(0xFF0284C7),
+          tertiary: isDark ? const Color(0xFF00E5FF) : const Color(0xFF0D9488),
           brightness: isDark ? Brightness.dark : Brightness.light,
         );
 
@@ -46,13 +46,20 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           theme: ThemeData(
             useMaterial3: true,
             colorScheme: colorScheme,
+            textTheme: isDark
+                ? Typography.material2021().white
+                : Typography.material2021().black.apply(
+                    bodyColor: const Color(0xFF0F172A),
+                    displayColor: const Color(0xFF0F172A),
+                  ),
             scaffoldBackgroundColor: isDark
                 ? const Color(0xFF0B0A14)
-                : const Color(0xFFF6F5FF),
+                : const Color(0xFFF8FAFC),
             appBarTheme: AppBarTheme(
               backgroundColor: isDark
                   ? const Color(0xFF0B0A14)
-                  : const Color(0xFFF6F5FF),
+                  : const Color(0xFFF8FAFC),
+              foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
               surfaceTintColor: Colors.transparent,
               elevation: 0,
             ),
@@ -64,7 +71,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
                 side: BorderSide(
                   color: isDark
                       ? Colors.white.withValues(alpha: 0.08)
-                      : const Color(0xFFE5E0FF),
+                      : const Color(0xFFE2E8F0),
                 ),
               ),
             ),

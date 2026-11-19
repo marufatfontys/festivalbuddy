@@ -643,107 +643,115 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = widget.appState;
+    final isVisitorLoggedIn = appState.isVisitorAuthenticated;
+    final isOrganizerLoggedIn = appState.isOrganizerAuthenticated;
+    final isLoggedIn = isVisitorLoggedIn || isOrganizerLoggedIn;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
-        // 2-Option Toggle: Visitor | Organizer
-        Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: Theme.of(context)
-                .colorScheme
-                .surfaceContainerHighest
-                .withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() => _isOrganizerView = false);
-                    appState.setProfileViewingOrganizer(false);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      gradient: !_isOrganizerView
-                          ? const LinearGradient(
-                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(26),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.person_rounded,
-                          size: 18,
-                          color: !_isOrganizerView ? Colors.white : Colors.grey,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Visitor',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color:
-                                !_isOrganizerView ? Colors.white : Colors.grey,
+        // 2-Option Toggle: Visitor | Organizer (ONLY visible when signed out as Guest)
+        if (!isLoggedIn) ...[
+          Container(
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _isOrganizerView = false);
+                      appState.setProfileViewingOrganizer(false);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        gradient: !_isOrganizerView
+                            ? const LinearGradient(
+                                colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                              )
+                            : null,
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.person_rounded,
+                            size: 18,
+                            color: !_isOrganizerView ? Colors.white : Colors.grey,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Text(
+                            'Visitor',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color:
+                                  !_isOrganizerView ? Colors.white : Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    setState(() => _isOrganizerView = true);
-                    appState.setProfileViewingOrganizer(true);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      gradient: _isOrganizerView
-                          ? const LinearGradient(
-                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(26),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.stadium_rounded,
-                          size: 18,
-                          color: _isOrganizerView ? Colors.white : Colors.grey,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Organizer',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color:
-                                _isOrganizerView ? Colors.white : Colors.grey,
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => _isOrganizerView = true);
+                      appState.setProfileViewingOrganizer(true);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        gradient: _isOrganizerView
+                            ? const LinearGradient(
+                                colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                              )
+                            : null,
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.stadium_rounded,
+                            size: 18,
+                            color: _isOrganizerView ? Colors.white : Colors.grey,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Text(
+                            'Organizer',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color:
+                                  _isOrganizerView ? Colors.white : Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          const SizedBox(height: 18),
+        ],
 
-        const SizedBox(height: 18),
-
-        if (!_isOrganizerView)
+        if (isVisitorLoggedIn)
+          _buildVisitorSection(context, appState)
+        else if (isOrganizerLoggedIn)
+          _buildOrganizerSection(context, appState)
+        else if (!_isOrganizerView)
           _buildVisitorSection(context, appState)
         else
           _buildOrganizerSection(context, appState),
@@ -893,9 +901,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   const SizedBox(height: 8),
                   Text(
                     'Verification code sent to email: $_visitorSentCode',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF00E5FF),
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF38BDF8)
+                          : const Color(0xFF0284C7),
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -950,7 +960,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           title: appState.visitorName,
           subtitle:
               '${appState.visitorEmail} • Signed in via ${appState.visitorAuthMethod}',
-          badge: 'VERIFIED VISITOR',
           icon: Icons.person_rounded,
         ),
         const SizedBox(height: 18),
@@ -1031,7 +1040,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.verified_user_rounded, color: Color(0xFF00E5FF)),
+                  Icon(Icons.verified_user_rounded, color: Color(0xFF7C3AED)),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1145,9 +1154,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'Verification code sent: $_orgSentOtpCode',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF00E5FF),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF38BDF8)
+                            : const Color(0xFF0284C7),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -1403,9 +1414,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           subtitle: isAccountApproved
               ? 'KVK: ${kvk?.kvkNumber ?? "84920174"} • Approved by Admin ✓'
               : 'KVK: ${kvk?.kvkNumber ?? "84920174"} • Awaiting Admin Verification',
-          badge: isAccountApproved
-              ? 'APPROVED & VERIFIED ORGANIZER'
-              : '⏳ PENDING ADMIN APPROVAL',
+          badge: isAccountApproved ? null : '⏳ PENDING ADMIN APPROVAL',
           icon: isAccountApproved
               ? Icons.stadium_rounded
               : Icons.hourglass_top_rounded,
@@ -1571,7 +1580,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   Widget _buildProfileBanner({
     required String title,
     required String subtitle,
-    required String badge,
+    String? badge,
     required IconData icon,
   }) {
     return Container(
@@ -1596,26 +1605,28 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    badge,
-                    style: const TextStyle(
-                      color: Color(0xFF00E5FF),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
+                if (badge != null && badge.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      badge,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 6),
+                  const SizedBox(height: 6),
+                ],
                 Text(
                   title,
                   style: const TextStyle(

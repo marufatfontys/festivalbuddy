@@ -1016,7 +1016,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 13,
-              color: isSelected ? Colors.white : null,
+              color: isSelected
+                  ? Colors.white
+                  : (Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white70
+                      : const Color(0xFF334155)),
             ),
           ),
         ),
@@ -1028,6 +1032,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     BuildContext context,
     RecommendationResult rec,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final festival = rec.festival;
     final isFav = widget.appState.isFavorite(festival.id);
     final cleanQuery = AppState.sanitizeAndValidateInput(
@@ -1186,7 +1191,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         Text(
                           festival.categoryLabel.toUpperCase(),
                           style: const TextStyle(
-                            color: Color(0xFF00E5FF),
+                            color: Color(0xFFF1F5F9),
                             fontWeight: FontWeight.w800,
                             fontSize: 11,
                             letterSpacing: 0.8,
@@ -1251,51 +1256,66 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 children: [
                   const Icon(
                     Icons.location_on_rounded,
-                    size: 16,
+                    size: 15,
                     color: Color(0xFFFF2E93),
                   ),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      '${festival.city} • ${festival.distanceKm} km',
-                      style: const TextStyle(
+                      festival.city,
+                      style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 12.5,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
                       ),
                       overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '• ${festival.distanceKm} km',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: isDark ? Colors.white70 : const Color(0xFF334155),
                     ),
                   ),
                   const SizedBox(width: 8),
                   const Icon(
                     Icons.eco_rounded,
-                    size: 16,
+                    size: 15,
                     color: Color(0xFF10B981),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 3),
                   Text(
-                    '${festival.ecoCommitments.ecoScorePercentage}% Eco',
+                    '${festival.ecoCommitments.ecoScorePercentage}%',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       color: Color(0xFF10B981),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(
+                  Icon(
                     Icons.people_alt_rounded,
-                    size: 15,
-                    color: Colors.grey,
+                    size: 14,
+                    color: isDark ? Colors.white60 : const Color(0xFF64748B),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 3),
                   Text(
-                    '${festival.ticketsSoldInApp} going',
-                    style: const TextStyle(
+                    '${festival.ticketsSoldInApp}',
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
                     ),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded, size: 18),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                  ),
                 ],
               ),
             ),
