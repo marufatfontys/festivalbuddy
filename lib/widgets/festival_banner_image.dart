@@ -56,7 +56,20 @@ Widget buildFestivalBannerImage(
     );
   }
 
-  // 3. Local File Path (Mobile / Desktop)
+  // 3. Asset Image (bundled in app)
+  if (cleanPath.startsWith('assets/')) {
+    return Image.asset(
+      cleanPath,
+      fit: fit,
+      width: width,
+      height: height,
+      errorBuilder: (context, error, stackTrace) {
+        return fallbackWidget ?? const SizedBox.shrink();
+      },
+    );
+  }
+
+  // 4. Local File Path (Mobile / Desktop)
   if (!kIsWeb) {
     try {
       final file = File(cleanPath);

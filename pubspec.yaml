@@ -64,6 +64,14 @@ flutter:
   uses-material-design: true
   assets:
     - shorebird.yaml
+    - assets/fonts/
+    - assets/figma/
+    - assets/figma/opt/
+
+  fonts:
+    - family: PressStart2P
+      fonts:
+        - asset: assets/fonts/PressStart2P-Regular.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -53,11 +53,11 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
                     displayColor: const Color(0xFF0F172A),
                   ),
             scaffoldBackgroundColor: isDark
-                ? const Color(0xFF0B0A14)
+                ? const Color(0xFF080713)
                 : const Color(0xFFF8FAFC),
             appBarTheme: AppBarTheme(
               backgroundColor: isDark
-                  ? const Color(0xFF0B0A14)
+                  ? const Color(0xFF080713)
                   : const Color(0xFFF8FAFC),
               foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
               surfaceTintColor: Colors.transparent,
