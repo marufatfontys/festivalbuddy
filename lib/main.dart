@@ -66,32 +66,38 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           theme: ThemeData(
             useMaterial3: true,
             colorScheme: colorScheme,
-            textTheme: isDark
-                ? Typography.material2021().white
-                : Typography.material2021().black.apply(
-                    bodyColor: const Color(0xFF0F172A),
-                    displayColor: const Color(0xFF0F172A),
-                  ),
-            scaffoldBackgroundColor: isDark
-                ? const Color(0xFF080713)
-                : const Color(0xFFF8FAFC),
-            appBarTheme: AppBarTheme(
-              backgroundColor: isDark
-                  ? const Color(0xFF080713)
-                  : const Color(0xFFF8FAFC),
-              foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+            fontFamily: 'PressStart2P',
+            fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
+            textTheme: Typography.material2021().white.apply(
+              fontFamily: 'PressStart2P',
+              bodyColor: Colors.white,
+              displayColor: Colors.white,
+            ),
+            scaffoldBackgroundColor: const Color(0xFF080713),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Color(0xFF080713),
+              foregroundColor: Colors.white,
               surfaceTintColor: Colors.transparent,
               elevation: 0,
             ),
             cardTheme: CardThemeData(
               elevation: 0,
-              color: isDark ? const Color(0xFF161426) : Colors.white,
+              color: const Color(0xFF131124),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-                side: BorderSide(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : const Color(0xFFE2E8F0),
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(
+                  color: Color(0xFFCB30E0),
+                  width: 1.5,
+                ),
+              ),
+            ),
+            dialogTheme: DialogThemeData(
+              backgroundColor: const Color(0xFF080713),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(
+                  color: Color(0xFF00FFFF),
+                  width: 1.8,
                 ),
               ),
             ),

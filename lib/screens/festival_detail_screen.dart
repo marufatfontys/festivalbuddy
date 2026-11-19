@@ -403,7 +403,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             title: Text(
               festival.name,
               style: ArcadeStyle.pixel(
-                fontSize: 16.5,
+                fontSize: 14.5,
                 color: ArcadeStyle.yellow,
                 fontWeight: FontWeight.bold,
                 shadows: ArcadeStyle.yellowGlow,
@@ -427,8 +427,8 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                 indicatorColor: ArcadeStyle.yellow,
                 labelColor: ArcadeStyle.yellow,
                 unselectedLabelColor: Colors.white60,
-                labelStyle: ArcadeStyle.pixel(fontSize: 12, fontWeight: FontWeight.bold),
-                unselectedLabelStyle: ArcadeStyle.pixel(fontSize: 12),
+                labelStyle: ArcadeStyle.pixel(fontSize: 11, fontWeight: FontWeight.bold),
+                unselectedLabelStyle: ArcadeStyle.pixel(fontSize: 11),
                 tabs: const [
                   Tab(text: 'Description'),
                   Tab(text: 'Venue & Lineup'),
@@ -469,7 +469,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         Text(
                           '€${festival.priceEur.toInt()}',
                           style: ArcadeStyle.pixel(
-                            fontSize: 23,
+                            fontSize: 20,
                             color: ArcadeStyle.yellow,
                             fontWeight: FontWeight.bold,
                           ),
@@ -478,7 +478,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         Text(
                           '${festival.capacity - festival.ticketsSoldInApp} Ticket Left',
                           style: ArcadeStyle.pixel(
-                            fontSize: 12,
+                            fontSize: 11,
                             color: Colors.white,
                           ),
                         ),
@@ -499,7 +499,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                       child: Text(
                         'Buy',
                         style: ArcadeStyle.pixel(
-                          fontSize: 17,
+                          fontSize: 15,
                           color: Colors.black,
                           fontWeight: FontWeight.bold,
                         ),
@@ -530,141 +530,161 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
           fillColor: ArcadeStyle.background,
           stepSize: 7.0,
           padding: const EdgeInsets.all(12),
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Left: 165x104 Visual Artwork with rounded corners
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 165,
-                  height: 104,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: buildFestivalBannerImage(
-                          festival.bannerImagePath,
-                          fit: BoxFit.cover,
-                          fallbackWidget: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  festival.primaryColor,
-                                  festival.secondaryColor,
-                                  const Color(0xFF0D0B18),
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (widget.appState.activeRole == UserRole.organizer ||
-                          widget.appState.activeRole == UserRole.admin)
-                        Positioned(
-                          top: 4,
-                          right: 4,
-                          child: IconButton.filledTonal(
-                            tooltip: 'Change Banner',
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.black54,
-                              foregroundColor: Colors.white,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(Icons.photo_camera_rounded, size: 14),
-                            onPressed: () async {
-                              final picker = ImagePicker();
-                              final img = await picker.pickImage(
-                                source: ImageSource.gallery,
-                                maxWidth: 1200,
-                                maxHeight: 800,
-                                imageQuality: 75,
-                              );
-                              if (img != null) {
-                                widget.appState.updateFestivalBanner(festival.id, img.path);
-                              }
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // Right: Festival Details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
+              // Top: Festival Name on top of banner
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
                       festival.name,
                       style: ArcadeStyle.pixel(
-                        fontSize: 14.5,
+                        fontSize: 13,
                         color: ArcadeStyle.yellow,
                         fontWeight: FontWeight.bold,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 7),
-                    Text(
-                      festival.dates,
-                      style: ArcadeStyle.pixel(
-                        fontSize: 12,
-                        color: Colors.white,
+                  ),
+                  if (widget.appState.activeRole == UserRole.organizer ||
+                      widget.appState.activeRole == UserRole.admin)
+                    IconButton.filledTonal(
+                      tooltip: 'Change Banner',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      icon: const Icon(Icons.photo_camera_rounded, size: 14),
+                      onPressed: () async {
+                        final picker = ImagePicker();
+                        final img = await picker.pickImage(
+                          source: ImageSource.gallery,
+                          maxWidth: 1200,
+                          maxHeight: 800,
+                          imageQuality: 75,
+                        );
+                        if (img != null) {
+                          widget.appState.updateFestivalBanner(festival.id, img.path);
+                        }
+                      },
                     ),
-                    const SizedBox(height: 7),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on_rounded,
-                          size: 13,
-                          color: Colors.white,
+                ],
+              ),
+              const SizedBox(height: 10),
+
+              // Middle: Full-width Visual Artwork with rounded corners
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 140,
+                  child: buildFestivalBannerImage(
+                    festival.bannerImagePath,
+                    fit: BoxFit.cover,
+                    fallbackWidget: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            festival.primaryColor,
+                            festival.secondaryColor,
+                            const Color(0xFF0D0B18),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: Text(
-                            festival.city,
-                            style: ArcadeStyle.pixel(
-                              fontSize: 12,
-                              color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Bottom: Dates, Location & Buy Button
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.calendar_today_rounded,
+                              size: 13,
+                              color: ArcadeStyle.cyanLight,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                festival.dates,
+                                style: ArcadeStyle.pixel(
+                                  fontSize: 11,
+                                  color: Colors.white,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.location_on_rounded,
+                              size: 13,
+                              color: ArcadeStyle.magentaHot,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                festival.city,
+                                style: ArcadeStyle.pixel(
+                                  fontSize: 11,
+                                  color: Colors.white,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    GestureDetector(
-                      onTap: () => _openTicketCheckoutSheet(festival),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: ArcadeStyle.yellow,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '€${festival.priceEur.toInt()}-Buy',
-                          style: ArcadeStyle.pixel(
-                            fontSize: 12,
-                            color: Colors.black,
-                            fontWeight: FontWeight.bold,
-                          ),
+                  ),
+                  const SizedBox(width: 10),
+                  GestureDetector(
+                    onTap: () => _openTicketCheckoutSheet(festival),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ArcadeStyle.yellow,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
+                        ],
+                      ),
+                      child: Text(
+                        '€${festival.priceEur.toInt()}-Buy',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 11,
+                          color: Colors.black,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -676,7 +696,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
         Text(
           'Festival Description',
           style: ArcadeStyle.pixel(
-            fontSize: 15.5,
+            fontSize: 14,
             color: ArcadeStyle.yellow,
             fontWeight: FontWeight.bold,
           ),
@@ -687,7 +707,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               ? festival.tagline
               : '${festival.name} brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
           style: ArcadeStyle.pixel(
-            fontSize: 12.5,
+            fontSize: 11.2,
             color: Colors.white,
             height: 1.5,
           ),
@@ -712,7 +732,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               Text(
                 'How to get there',
                 style: ArcadeStyle.pixel(
-                  fontSize: 14.5,
+                  fontSize: 13,
                   color: ArcadeStyle.yellow,
                   fontWeight: FontWeight.bold,
                 ),
@@ -738,7 +758,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                 child: Text(
                   '⌖ Open venue map',
                   style: ArcadeStyle.pixel(
-                    fontSize: 12.5,
+                    fontSize: 11.2,
                     color: ArcadeStyle.yellow,
                     fontWeight: FontWeight.bold,
                   ),
@@ -757,7 +777,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             Text(
               '🌱 Green commitments',
               style: ArcadeStyle.pixel(
-                fontSize: 14.5,
+                fontSize: 13,
                 color: ArcadeStyle.green,
                 fontWeight: FontWeight.bold,
               ),
@@ -766,7 +786,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             Text(
               'Small actions for a cleaner, safer festival.',
               style: ArcadeStyle.pixel(
-                fontSize: 12,
+                fontSize: 11,
                 color: ArcadeStyle.green,
               ),
             ),
@@ -813,7 +833,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               child: Text(
                 'Open Venue Map & Lineup',
                 style: ArcadeStyle.pixel(
-                  fontSize: 14.5,
+                  fontSize: 13,
                   color: Colors.black,
                   fontWeight: FontWeight.bold,
                 ),
@@ -829,7 +849,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     return Text(
       text,
       style: ArcadeStyle.pixel(
-        fontSize: 12,
+        fontSize: 11,
         color: Colors.white,
         height: 1.4,
       ),
@@ -851,7 +871,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
         child: Text(
           title,
           style: ArcadeStyle.pixel(
-            fontSize: 12.5,
+            fontSize: 11.2,
             color: ArcadeStyle.green,
           ),
         ),

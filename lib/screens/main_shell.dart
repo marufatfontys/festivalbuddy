@@ -381,7 +381,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: ArcadeStyle.pixel(
-                  fontSize: 10.5,
+                  fontSize: 9.5,
                   color: isSelected ? ArcadeStyle.yellow : Colors.white,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 ),
@@ -1055,7 +1055,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           decoration: InputDecoration(
             hintText: 'Search festivals, artists, or cities...',
             hintStyle: ArcadeStyle.pixel(
-              fontSize: 12,
+              fontSize: 11,
               color: Colors.white54,
             ),
             prefixIcon: const Icon(Icons.search_rounded, color: ArcadeStyle.cyan),
@@ -1254,7 +1254,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           child: Text(
             label,
             style: ArcadeStyle.pixel(
-              fontSize: 13,
+              fontSize: 11.5,
               color: isSelected ? Colors.black : Colors.white,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
             ),
@@ -1288,113 +1288,101 @@ class _MainShellScreenState extends State<MainShellScreen> {
         strokeWidth: 2.8,
         fillColor: ArcadeStyle.background,
         stepSize: 6.0,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         onTap: () => _openFestivalDetails(festival),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // 1. TOP: Festival Name on top of banner + Favorite Heart
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Left: 155x98 Visual Artwork matching Figma
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    width: 155,
-                    height: 98,
-                    child: buildFestivalBannerImage(
-                      festival.bannerImagePath,
-                      fit: BoxFit.cover,
-                      fallbackWidget: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              festival.primaryColor,
-                              festival.secondaryColor,
-                              const Color(0xFF0D0B18),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        child: CustomPaint(
-                          painter: _FestivalThumbnailPosterPainter(
-                            seed: festival.id.hashCode,
-                          ),
-                        ),
+                Expanded(
+                  child: Text(
+                    festival.name,
+                    style: ArcadeStyle.pixel(
+                      fontSize: 13,
+                      color: ArcadeStyle.yellow,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => widget.appState.toggleFavorite(festival.id),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      color: ArcadeStyle.magentaHot,
+                      size: 20,
+                      shadows: const [
+                        Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // 2. MIDDLE: Prominent Festival Banner Artwork (Full card width, tall and clear!)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: double.infinity,
+                height: 140,
+                child: buildFestivalBannerImage(
+                  festival.bannerImagePath,
+                  fit: BoxFit.cover,
+                  fallbackWidget: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          festival.primaryColor,
+                          festival.secondaryColor,
+                          const Color(0xFF0D0B18),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: CustomPaint(
+                      painter: _FestivalThumbnailPosterPainter(
+                        seed: festival.id.hashCode,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+              ),
+            ),
+            const SizedBox(height: 10),
 
-                // Right: Festival Details matching Figma exactly
+            // 3. BELOW THE BANNER: Dates, Location & Yellow Buy Button
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Header Row: Festival Name (Yellow Pixel) + Favorite Heart (Neon Pink)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              festival.name,
-                              style: ArcadeStyle.pixel(
-                                fontSize: 14.5,
-                                color: ArcadeStyle.yellow,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () => widget.appState.toggleFavorite(festival.id),
-                            child: Padding(
-                              padding: const EdgeInsets.all(2),
-                              child: Icon(
-                                isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                color: ArcadeStyle.magentaHot,
-                                size: 19,
-                                shadows: const [
-                                  Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Dates (White Pixel Font)
-                      Text(
-                        festival.dates,
-                        style: ArcadeStyle.pixel(
-                          fontSize: 12,
-                          color: Colors.white,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Location: Pin Icon + City (White Pixel Font)
+                      // Dates
                       Row(
                         children: [
                           const Icon(
-                            Icons.location_on_rounded,
+                            Icons.calendar_today_rounded,
                             size: 13,
-                            color: Colors.white,
+                            color: ArcadeStyle.cyanLight,
                           ),
-                          const SizedBox(width: 3),
+                          const SizedBox(width: 5),
                           Expanded(
                             child: Text(
-                              festival.city,
+                              festival.dates,
                               style: ArcadeStyle.pixel(
-                                fontSize: 12,
+                                fontSize: 11,
                                 color: Colors.white,
                               ),
                               maxLines: 1,
@@ -1403,31 +1391,58 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
 
-                      // Yellow Buy Pill Button matching Figma
-                      GestureDetector(
-                        onTap: () => _openFestivalDetails(festival),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 5,
+                      // Location
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_rounded,
+                            size: 13,
+                            color: ArcadeStyle.magentaHot,
                           ),
-                          decoration: BoxDecoration(
-                            color: ArcadeStyle.yellow,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '€${festival.priceEur.toInt()}-Buy',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 12,
-                              color: Colors.black,
-                              fontWeight: FontWeight.bold,
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              festival.city,
+                              style: ArcadeStyle.pixel(
+                                fontSize: 11,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+
+                // Yellow Buy Pill Button
+                GestureDetector(
+                  onTap: () => _openFestivalDetails(festival),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ArcadeStyle.yellow,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
+                      ],
+                    ),
+                    child: Text(
+                      '€${festival.priceEur.toInt()}-Buy',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 11,
+                        color: Colors.black,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1820,100 +1835,212 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final myTickets = appState.currentUserTickets;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
         Text(
           'My Tickets',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-              ),
+          style: ArcadeStyle.pixel(
+            fontSize: 14,
+            color: ArcadeStyle.yellow,
+            fontWeight: FontWeight.bold,
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (myTickets.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.confirmation_number_outlined,
-                    size: 44,
-                    color: Color(0xFFA855F7),
+          PixelCard(
+            strokeColor: ArcadeStyle.cyan,
+            strokeWidth: 2.0,
+            fillColor: ArcadeStyle.background,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.confirmation_number_outlined,
+                  size: 40,
+                  color: ArcadeStyle.cyan,
+                  shadows: [
+                    Shadow(color: Color(0xFF00FFFF), blurRadius: 10),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No festival passes yet',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 11.5,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'No festival passes yet',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Tap any festival in Discover and click "Buy" to link your pass here.',
+                  textAlign: TextAlign.center,
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9.5,
+                    color: Colors.white70,
+                    height: 1.4,
                   ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Tap any festival in Discover and click "Get Ticket" to add your pass here.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: Colors.grey),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           )
         else
           ...myTickets.map(
-            (tkt) => Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
+            (tkt) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: PixelCard(
+                strokeColor: ArcadeStyle.magenta,
+                strokeWidth: 2.2,
+                fillColor: ArcadeStyle.background,
+                padding: const EdgeInsets.all(12),
                 onTap: () => _openTicketFullScreenModal(tkt),
-                contentPadding: const EdgeInsets.all(14),
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: ArcadeStyle.magenta.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: ArcadeStyle.magenta),
+                      ),
+                      child: const Icon(
+                        Icons.qr_code_2_rounded,
+                        color: ArcadeStyle.yellow,
+                        size: 32,
+                      ),
                     ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.qr_code_2_rounded,
-                    color: Colors.white,
-                    size: 34,
-                  ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tkt.festivalName,
+                            style: ArcadeStyle.pixel(
+                              fontSize: 12,
+                              color: ArcadeStyle.yellow,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            '${tkt.dates} • ${tkt.city}',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Pass ID: ${tkt.ticketId}',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 8.5,
+                              color: ArcadeStyle.cyanLight,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: ArcadeStyle.cyan,
+                      size: 24,
+                    ),
+                  ],
                 ),
-                title: Text(
-                  tkt.festivalName,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle:
-                    Text('${tkt.dates} • ${tkt.city}\nPass ID: ${tkt.ticketId}'),
-                trailing: const Icon(Icons.fullscreen_rounded, size: 24),
-                isThreeLine: true,
               ),
             ),
           ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         Text(
           'Saved Festivals (${savedFestivals.length})',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-              ),
-        ),
-        const SizedBox(height: 10),
-        ...savedFestivals.map(
-          (fest) => Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: fest.primaryColor,
-                child:
-                    const Icon(Icons.music_note_rounded, color: Colors.white),
-              ),
-              title: Text(
-                fest.name,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text('${fest.dates} • ${fest.city}'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _openFestivalDetails(fest),
-            ),
+          style: ArcadeStyle.pixel(
+            fontSize: 14,
+            color: ArcadeStyle.yellow,
+            fontWeight: FontWeight.bold,
           ),
         ),
+        const SizedBox(height: 12),
+        if (savedFestivals.isEmpty)
+          PixelCard(
+            strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.4),
+            strokeWidth: 1.5,
+            fillColor: ArcadeStyle.background,
+            padding: const EdgeInsets.all(16),
+            child: Center(
+              child: Text(
+                'No saved festivals yet.\nTap the heart on any card to save it.',
+                textAlign: TextAlign.center,
+                style: ArcadeStyle.pixel(
+                  fontSize: 10,
+                  color: Colors.white60,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          )
+        else
+          ...savedFestivals.map(
+            (fest) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: PixelCard(
+                strokeColor: ArcadeStyle.cyan,
+                strokeWidth: 2.0,
+                fillColor: ArcadeStyle.background,
+                padding: const EdgeInsets.all(10),
+                onTap: () => _openFestivalDetails(fest),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: buildFestivalBannerImage(
+                          fest.bannerImagePath,
+                          fit: BoxFit.cover,
+                          fallbackWidget: Container(
+                            color: fest.primaryColor,
+                            child: const Icon(Icons.music_note_rounded, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            fest.name,
+                            style: ArcadeStyle.pixel(
+                              fontSize: 12,
+                              color: ArcadeStyle.yellow,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${fest.dates} • ${fest.city}',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 9.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: ArcadeStyle.cyan,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
