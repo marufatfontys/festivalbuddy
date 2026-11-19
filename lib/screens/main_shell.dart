@@ -381,7 +381,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: ArcadeStyle.pixel(
-                  fontSize: 8.5,
+                  fontSize: 10.5,
                   color: isSelected ? ArcadeStyle.yellow : Colors.white,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 ),
@@ -577,12 +577,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Permanent AI Buddy Banner above tabs on ALL pages
-              // Fixed height ensures it is prominently visible and NEVER collapses to a thin slit
+              // Prominent height guarantees the buddy mascot, clouds, and speech bubble are clear and never squished
               GestureDetector(
                 onTap: () => _openThreeDotSettingsMenu(),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 96,
+                  height: 108,
                   child: buildFestivalBannerImage(
                     FigmaAssets.aiBuddyBannerDataUri,
                     fit: BoxFit.fill,
@@ -1055,7 +1055,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           decoration: InputDecoration(
             hintText: 'Search festivals, artists, or cities...',
             hintStyle: ArcadeStyle.pixel(
-              fontSize: 9.5,
+              fontSize: 12,
               color: Colors.white54,
             ),
             prefixIcon: const Icon(Icons.search_rounded, color: ArcadeStyle.cyan),
@@ -1254,7 +1254,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           child: Text(
             label,
             style: ArcadeStyle.pixel(
-              fontSize: 10,
+              fontSize: 13,
               color: isSelected ? Colors.black : Colors.white,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
             ),
@@ -1343,7 +1343,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             child: Text(
                               festival.name,
                               style: ArcadeStyle.pixel(
-                                fontSize: 11,
+                                fontSize: 14.5,
                                 color: ArcadeStyle.yellow,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1373,7 +1373,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       Text(
                         festival.dates,
                         style: ArcadeStyle.pixel(
-                          fontSize: 9,
+                          fontSize: 12,
                           color: Colors.white,
                         ),
                         maxLines: 1,
@@ -1394,7 +1394,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             child: Text(
                               festival.city,
                               style: ArcadeStyle.pixel(
-                                fontSize: 9,
+                                fontSize: 12,
                                 color: Colors.white,
                               ),
                               maxLines: 1,
@@ -1420,7 +1420,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           child: Text(
                             '€${festival.priceEur.toInt()}-Buy',
                             style: ArcadeStyle.pixel(
-                              fontSize: 9,
+                              fontSize: 12,
                               color: Colors.black,
                               fontWeight: FontWeight.bold,
                             ),
@@ -1458,7 +1458,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       child: Text(
                         'Lineup Match: ${matchingArtists.join(", ")}',
                         style: ArcadeStyle.pixel(
-                          fontSize: 8.5,
+                          fontSize: 11,
                           color: ArcadeStyle.cyanLight,
                         ),
                       ),

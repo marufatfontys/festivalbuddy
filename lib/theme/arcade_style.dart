@@ -16,7 +16,7 @@ class ArcadeStyle {
 
   /// Pixel Font Style using 'PressStart2P' with safe monospace fallback
   static TextStyle pixel({
-    double fontSize = 11,
+    double fontSize = 14,
     Color color = Colors.white,
     FontWeight fontWeight = FontWeight.normal,
     double? letterSpacing,
@@ -29,7 +29,7 @@ class ArcadeStyle {
       fontSize: fontSize,
       color: color,
       fontWeight: fontWeight,
-      letterSpacing: letterSpacing ?? -0.5,
+      letterSpacing: letterSpacing ?? -0.2,
       height: height ?? 1.3,
       shadows: shadows,
     );

@@ -403,7 +403,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             title: Text(
               festival.name,
               style: ArcadeStyle.pixel(
-                fontSize: 14,
+                fontSize: 16.5,
                 color: ArcadeStyle.yellow,
                 fontWeight: FontWeight.bold,
                 shadows: ArcadeStyle.yellowGlow,
@@ -427,8 +427,8 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                 indicatorColor: ArcadeStyle.yellow,
                 labelColor: ArcadeStyle.yellow,
                 unselectedLabelColor: Colors.white60,
-                labelStyle: ArcadeStyle.pixel(fontSize: 9, fontWeight: FontWeight.bold),
-                unselectedLabelStyle: ArcadeStyle.pixel(fontSize: 9),
+                labelStyle: ArcadeStyle.pixel(fontSize: 12, fontWeight: FontWeight.bold),
+                unselectedLabelStyle: ArcadeStyle.pixel(fontSize: 12),
                 tabs: const [
                   Tab(text: 'Description'),
                   Tab(text: 'Venue & Lineup'),
@@ -469,7 +469,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         Text(
                           '€${festival.priceEur.toInt()}',
                           style: ArcadeStyle.pixel(
-                            fontSize: 18,
+                            fontSize: 23,
                             color: ArcadeStyle.yellow,
                             fontWeight: FontWeight.bold,
                           ),
@@ -478,7 +478,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         Text(
                           '${festival.capacity - festival.ticketsSoldInApp} Ticket Left',
                           style: ArcadeStyle.pixel(
-                            fontSize: 9,
+                            fontSize: 12,
                             color: Colors.white,
                           ),
                         ),
@@ -499,7 +499,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                       child: Text(
                         'Buy',
                         style: ArcadeStyle.pixel(
-                          fontSize: 13,
+                          fontSize: 17,
                           color: Colors.black,
                           fontWeight: FontWeight.bold,
                         ),
@@ -602,7 +602,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                     Text(
                       festival.name,
                       style: ArcadeStyle.pixel(
-                        fontSize: 11,
+                        fontSize: 14.5,
                         color: ArcadeStyle.yellow,
                         fontWeight: FontWeight.bold,
                       ),
@@ -613,7 +613,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                     Text(
                       festival.dates,
                       style: ArcadeStyle.pixel(
-                        fontSize: 9,
+                        fontSize: 12,
                         color: Colors.white,
                       ),
                       maxLines: 1,
@@ -632,7 +632,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                           child: Text(
                             festival.city,
                             style: ArcadeStyle.pixel(
-                              fontSize: 9,
+                              fontSize: 12,
                               color: Colors.white,
                             ),
                             maxLines: 1,
@@ -656,7 +656,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         child: Text(
                           '€${festival.priceEur.toInt()}-Buy',
                           style: ArcadeStyle.pixel(
-                            fontSize: 9,
+                            fontSize: 12,
                             color: Colors.black,
                             fontWeight: FontWeight.bold,
                           ),
@@ -676,7 +676,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
         Text(
           'Festival Description',
           style: ArcadeStyle.pixel(
-            fontSize: 12,
+            fontSize: 15.5,
             color: ArcadeStyle.yellow,
             fontWeight: FontWeight.bold,
           ),
@@ -687,7 +687,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               ? festival.tagline
               : '${festival.name} brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
           style: ArcadeStyle.pixel(
-            fontSize: 9.5,
+            fontSize: 12.5,
             color: Colors.white,
             height: 1.5,
           ),
@@ -712,7 +712,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               Text(
                 'How to get there',
                 style: ArcadeStyle.pixel(
-                  fontSize: 11,
+                  fontSize: 14.5,
                   color: ArcadeStyle.yellow,
                   fontWeight: FontWeight.bold,
                 ),
@@ -738,7 +738,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                 child: Text(
                   '⌖ Open venue map',
                   style: ArcadeStyle.pixel(
-                    fontSize: 9.5,
+                    fontSize: 12.5,
                     color: ArcadeStyle.yellow,
                     fontWeight: FontWeight.bold,
                   ),
@@ -757,7 +757,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             Text(
               '🌱 Green commitments',
               style: ArcadeStyle.pixel(
-                fontSize: 11,
+                fontSize: 14.5,
                 color: ArcadeStyle.green,
                 fontWeight: FontWeight.bold,
               ),
@@ -766,7 +766,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             Text(
               'Small actions for a cleaner, safer festival.',
               style: ArcadeStyle.pixel(
-                fontSize: 9,
+                fontSize: 12,
                 color: ArcadeStyle.green,
               ),
             ),
@@ -813,7 +813,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               child: Text(
                 'Open Venue Map & Lineup',
                 style: ArcadeStyle.pixel(
-                  fontSize: 11,
+                  fontSize: 14.5,
                   color: Colors.black,
                   fontWeight: FontWeight.bold,
                 ),
@@ -829,7 +829,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     return Text(
       text,
       style: ArcadeStyle.pixel(
-        fontSize: 9,
+        fontSize: 12,
         color: Colors.white,
         height: 1.4,
       ),
@@ -851,7 +851,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
         child: Text(
           title,
           style: ArcadeStyle.pixel(
-            fontSize: 9.5,
+            fontSize: 12.5,
             color: ArcadeStyle.green,
           ),
         ),

@@ -1,16 +1,31 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'screens/main_shell.dart';
 import 'screens/web_admin_dashboard.dart';
 import 'services/app_state.dart';
+import 'theme/figma_assets.dart';
 
 const String kMapboxAccessToken =
     'pk.eyJ1IjoibWFydWZhdGZvbnR5cyIsImEiOiJjbXdiOWwybmMwZGw0MnhzZngxN2QxdHN2In0.neL9Qhxoz56PBPy1UQa1Yg';
 
-void main() {
+Future<void> _loadDynamicFonts() async {
+  try {
+    final fontLoader = FontLoader('PressStart2P');
+    final fontBytes = base64Decode(FigmaAssets.pressStart2PBase64);
+    fontLoader.addFont(Future.value(ByteData.view(fontBytes.buffer)));
+    await fontLoader.load();
+  } catch (e) {
+    debugPrint('Dynamic font loader warning: $e');
+  }
+}
+
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MapboxOptions.setAccessToken(kMapboxAccessToken);
+  await _loadDynamicFonts();
   runApp(FestivalBuddyApp());
 }
 
@@ -25,6 +40,11 @@ class FestivalBuddyApp extends StatefulWidget {
 }
 
 class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
+  @override
+  void initState() {
+    super.initState();
+    _loadDynamicFonts();
+  }
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
