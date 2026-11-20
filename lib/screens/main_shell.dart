@@ -206,8 +206,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: ArcadeStyle.background,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: ArcadeStyle.magenta, width: 2),
       ),
       builder: (ctx) => DraggableScrollableSheet(
         initialChildSize: 0.55,
@@ -220,39 +222,47 @@ class _MainShellScreenState extends State<MainShellScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: Row(
                 children: [
-                  const Icon(Icons.notifications_active_rounded, color: Color(0xFFFF2E93), size: 22),
+                  const Icon(Icons.notifications_active_rounded, color: ArcadeStyle.magenta, size: 22),
                   const SizedBox(width: 10),
-                  const Text(
-                    'Push Notifications',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  Text(
+                    'PUSH NOTIFICATIONS',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 11,
+                      color: ArcadeStyle.yellow,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
+            const Divider(color: Colors.white12, height: 1),
             Expanded(
               child: userNotifs.isEmpty
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.notifications_off_outlined, size: 48, color: Colors.grey.shade400),
+                          const Icon(Icons.notifications_off_outlined, size: 40, color: Colors.white30),
                           const SizedBox(height: 12),
-                          const Text(
-                            'No notifications right now',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                          Text(
+                            'NO NOTIFICATIONS YET',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 9,
+                              color: Colors.white70,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           Text(
                             role == 'organizer'
                                 ? 'You will be notified when your festival or account is approved.'
                                 : 'You will be notified when newly approved festivals drop!',
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                            style: ArcadeStyle.body(fontSize: 11, color: Colors.white38),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -2035,9 +2045,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5)),
                       ),
                       child: const Icon(
-                        Icons.history_rounded,
+                        Icons.qr_code_2_rounded,
                         color: ArcadeStyle.cyan,
-                        size: 30,
+                        size: 32,
                       ),
                     ),
                     const SizedBox(width: 14),

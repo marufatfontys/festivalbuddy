@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme/arcade_style.dart';
+import '../theme/figma_assets.dart';
+import 'festival_banner_image.dart';
 
 class AiBuddyChatSheet extends StatefulWidget {
   const AiBuddyChatSheet({super.key});
@@ -138,16 +140,22 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(6),
+                  width: 34,
+                  height: 34,
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: ArcadeStyle.cyan.withValues(alpha: 0.15),
                     border: Border.all(color: ArcadeStyle.cyan, width: 1.5),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
-                    Icons.smart_toy_rounded,
-                    color: ArcadeStyle.cyan,
-                    size: 20,
+                  child: buildFestivalBannerImage(
+                    FigmaAssets.buddyLogoDataUri,
+                    fit: BoxFit.contain,
+                    fallbackWidget: const Icon(
+                      Icons.smart_toy,
+                      color: ArcadeStyle.cyan,
+                      size: 20,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -332,7 +340,7 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
                       ],
                     ),
                     child: const Icon(
-                      Icons.arrow_upward_rounded,
+                      Icons.send,
                       color: Colors.black,
                       size: 20,
                     ),

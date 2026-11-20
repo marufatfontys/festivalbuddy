@@ -866,18 +866,31 @@ app.post('/api/chat', async (req, res) => {
     }
 
     // 2. Direct Google Gemini API call using GEMINI_API_KEY
-    const geminiKey = process.env.GEMINI_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY || 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
     if (geminiKey) {
-      const geminiModel = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+      const geminiModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
-      const systemContext = `You are Festival Buddy's official AI assistant. Help festivalgoers with festivals, navigation, sustainability, tickets, and event schedules in the Netherlands. Active festivals: RockFest (18-19 May, Waalre, €35, Rock, shuttle from Eindhoven Station, free water points), ArtFest (24-25 June, Delft, €25, illuminated galleries, 5-min walk from Delft Centraal), FoodFest (1-2-3 July, Amsterdam, €25, street food, Metro 52 North Gate). Be friendly and concise. User: ${message}`;
+      const systemContext = `You are Festival Buddy's AI companion ("AI Buddy") — a knowledgeable, enthusiastic, witty, and deeply helpful guide for festivals, music events, outdoor gatherings, and culture in the Netherlands and Europe.
+
+Current Featured In-App Festivals:
+- RockFest (18-19 May, Waalre, North Brabant): €35 entry. Stages: Main Stage & Rock Arena (The Electric Hawks, Neon Thunder). Shuttles every 15 mins from Eindhoven Central Station. 10 free tap water refill stations, first aid quiet zones, 100% reusable cups.
+- ArtFest (24-25 June, Delft, South Holland): €25 entry. Visual arts, illuminated galleries, interactive light sculptures, night market. 5-minute walk from Delft Centraal, free guarded bicycle parking, solar-powered installations.
+- FoodFest (1-2-3 July, Amsterdam): €25 entry. 40+ artisan food trucks, world cuisines, canal-side acoustic stage. Metro 52 direct to North Gate, discount transit pass included.
+
+Guidelines for "Outside the Box" & General Questions:
+- "When are there going to be more events?" / "More festivals?": Festival Buddy actively onboards Dutch and European organizers! New events (Summer outdoor raves, Autumn indie fests, King's Day specials, cultural showcases) are regularly verified by the admin team and drop live on the Discover tab. Organizers can also publish their own events directly through the Organizer Studio!
+- "Are there free festivals?" / "Is there a free festival?": In the Netherlands, there are fantastic free and open-access festivals! For example: Bevrijdingsfestival (May 5 nationwide on Liberation Day), King's Day outdoor street concerts (Koningsdag in Amsterdam, Utrecht, Eindhoven), the Vondelpark Open Air Theatre summer series, and Rotterdam Unlimited / Zomercarnaval. In Festival Buddy, keep an eye on upcoming community street fests and open-access stages, plus enjoy 100% free amenities (like chilled tap water refills and transit shuttles).
+- Camping, Weather & Tips: Offer practical advice on packing (ponchos, reusable earplugs, smart token cups), Dutch weather prep, NS group train tickets, accessibility, safe spaces, and sustainable festival habits.
+
+Tone: Warm, energetic, arcade-fun, and knowledgeable. Answer any question directly, creatively, and insightfully. Never give a generic refusal.
+User: ${message}`;
       const geminiRes = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: systemContext }] }]
         }),
-        signal: AbortSignal.timeout(25000)
+        signal: AbortSignal.timeout(12000)
       });
       if (geminiRes.ok) {
         const gData = await geminiRes.json();
@@ -890,8 +903,12 @@ app.post('/api/chat', async (req, res) => {
 
     // 3. Smart local offline fallback response
     const lower = message.toLowerCase();
-    let localReply = "Hey! I'm Festival Buddy AI. Ask me about RockFest, ArtFest, or FoodFest, lineups, tickets, or free water refill stations!";
-    if (lower.includes('water') || lower.includes('drink') || lower.includes('refill')) {
+    let localReply = "Hey! I'm Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!";
+    if (lower.includes('more') || lower.includes('next') || lower.includes('future') || lower.includes('when')) {
+      localReply = "🎉 More events are dropping soon! Festival Buddy is currently verifying new summer electronic raves, indie acoustic sessions, and city street fests. Event organizers also submit live listings weekly via the Organizer Studio — check the Discover feed regularly!";
+    } else if (lower.includes('free') || lower.includes('cheap') || lower.includes('budget') || lower.includes('no money')) {
+      localReply = "✨ Looking for free festivals? The Netherlands hosts world-class free events like Bevrijdingsfestival (May 5 nationwide), King's Day street stages across Amsterdam & Eindhoven, and Vondelpark Open Air in the summer! On Festival Buddy, we also highlight free water refills, bike parking, and transit discounts!";
+    } else if (lower.includes('water') || lower.includes('drink') || lower.includes('refill')) {
       localReply = "💧 Free Water Refills: RockFest has 10 free chilled tap water refill points, and ArtFest & FoodFest offer unlimited free drinking water. You can bring your own reusable cup or get a smart token cup at the entrance!";
     } else if (lower.includes('rock') || lower.includes('rockfest')) {
       localReply = "🎸 RockFest takes place on 18-19 May in Waalre, Netherlands! Admission is €35. Headliners include The Electric Hawks and Neon Thunder. Shuttles run regularly from Eindhoven Centraal.";
@@ -901,6 +918,8 @@ app.post('/api/chat', async (req, res) => {
       localReply = "🍔 FoodFest is on 1-2-3 July in Amsterdam! Admission is €25. Enjoy artisan food trucks, world flavors, and acoustic live sessions. Take Metro 52 directly to the North Gate!";
     } else if (lower.includes('cup') || lower.includes('reusable')) {
       localReply = "♻️ Festival Buddy events use 100% reusable cups! Return your cup at any recycling station across the grounds for a token refund.";
+    } else if (lower.includes('camp') || lower.includes('tent') || lower.includes('sleep')) {
+      localReply = "⛺ Camping Guide: Remember a lightweight waterproof tent, earplugs, portable charger, and warm layers for Dutch nights. Quiet zones and 24/7 first aid stewards are located near all campsite grounds!";
     }
 
     res.json({ reply: localReply, model: 'festival-buddy-assistant' });

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/app_state.dart';
+import '../theme/arcade_style.dart';
 
 class AuthModalSheet extends StatefulWidget {
   const AuthModalSheet({
@@ -20,9 +21,10 @@ class AuthModalSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: ArcadeStyle.background,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: ArcadeStyle.cyan, width: 2),
       ),
       builder: (_) => AuthModalSheet(
         appState: appState,
