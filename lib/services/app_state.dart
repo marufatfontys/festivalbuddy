@@ -107,10 +107,20 @@ class AppState extends ChangeNotifier {
         isProfileViewingOrganizer = false;
       }
 
-      // 2. Clear out legacy persisted festivals so only Figma festivals remain
-      await prefs.remove('saved_custom_festivals');
-      final allowedIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
-      _festivals = _festivals.where((f) => allowedIds.contains(f.id)).toList();
+      // 2. Restore Newly User-Created Festivals (fest_custom_*)
+      final savedCustomFestivalsJson = prefs.getString('saved_custom_festivals');
+      if (savedCustomFestivalsJson != null) {
+        final List<dynamic> decoded = jsonDecode(savedCustomFestivalsJson) as List<dynamic>;
+        for (final item in decoded) {
+          try {
+            final f = Festival.fromJson(item as Map<String, dynamic>);
+            // Allow newly user-created festivals while preventing old pre-seeded festivals
+            if (f.id.startsWith('fest_custom_') && !_festivals.any((existing) => existing.id == f.id)) {
+              _festivals.insert(0, f);
+            }
+          } catch (_) {}
+        }
+      }
 
       // 3. Restore Favorites
       final savedFavorites = prefs.getStringList('saved_favorite_ids');
