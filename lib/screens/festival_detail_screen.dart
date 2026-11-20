@@ -753,14 +753,33 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               const SizedBox(height: 8),
               _buildPixelBullet('🅿 Parking · Limited spaces available'),
               const SizedBox(height: 14),
-              GestureDetector(
-                onTap: () => _tabController.animateTo(1),
-                child: Text(
-                  '⌖ Open venue map',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 11,
-                    color: ArcadeStyle.yellow,
-                    fontWeight: FontWeight.bold,
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _tabController.animateTo(1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: ArcadeStyle.yellow.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: ArcadeStyle.yellow, width: 1.2),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '⌖ Open venue map',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 11,
+                            color: ArcadeStyle.yellow,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.arrow_forward_ios_rounded, color: ArcadeStyle.yellow, size: 12),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -770,7 +789,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
 
         const SizedBox(height: 22),
 
-        // 4. Green commitments Section
+        // 4. Green commitments Section (Clear Interactive Buttons)
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -786,56 +805,60 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             Text(
               'Small actions for a cleaner, safer festival.',
               style: ArcadeStyle.pixel(
-                fontSize: 11,
+                fontSize: 10,
                 color: ArcadeStyle.green,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             _buildGreenCommitmentTile(
-              '♻ Reuse & recycle',
-              '100% Circular reusable cups and waste sorting',
+              'Reuse & recycle',
+              '100% circular cups & sorting points',
               Icons.recycling_rounded,
             ),
-            const SizedBox(height: 6),
             _buildGreenCommitmentTile(
-              '💧 Refill water',
-              'Free fresh drinking water points across the venue',
+              'Refill water',
+              'Free drinking water across the venue',
               Icons.water_drop_rounded,
             ),
-            const SizedBox(height: 6),
             _buildGreenCommitmentTile(
-              '🚌 Greener travel',
-              'Zero-emission shuttles and guarded bike hubs',
+              'Greener travel',
+              'Zero-emission shuttles & bike hubs',
               Icons.directions_bus_rounded,
             ),
-            const SizedBox(height: 6),
             _buildGreenCommitmentTile(
-              '🩺 First aid',
-              '24/7 Red Cross medical and sensory chill-out space',
+              'First aid & sensory',
+              '24/7 Red Cross & calm chill space',
               Icons.medical_services_rounded,
             ),
           ],
         ),
 
-        const SizedBox(height: 26),
+        const SizedBox(height: 24),
 
         // 5. Big Action Button: Open Venue Map & Lineup
-        GestureDetector(
-          onTap: () => _tabController.animateTo(1),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: ArcadeStyle.magenta,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(
-              child: Text(
-                'Open Venue Map & Lineup',
-                style: ArcadeStyle.pixel(
-                  fontSize: 13,
-                  color: Colors.black,
-                  fontWeight: FontWeight.bold,
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _tabController.animateTo(1),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: BoxDecoration(
+                color: ArcadeStyle.magenta,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x66CB30E0), blurRadius: 8),
+                ],
+              ),
+              child: Center(
+                child: Text(
+                  'Open Venue Map & Lineup',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 13,
+                    color: Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
@@ -857,22 +880,90 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
   }
 
   Widget _buildGreenCommitmentTile(String title, String subtitle, IconData icon) {
-    return GestureDetector(
-      onTap: () => _showCommitmentDetailModal(
-        title: title,
-        subtitle: subtitle,
-        fullDetail: '$title: $subtitle. Fully verified on Festival Buddy.',
-        icon: icon,
-        color: ArcadeStyle.green,
-        sdgLabel: 'SDG Sustainable Festival',
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Text(
-          title,
-          style: ArcadeStyle.pixel(
-            fontSize: 11,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _showCommitmentDetailModal(
+            title: title,
+            subtitle: subtitle,
+            fullDetail: '$title: $subtitle. Fully verified on Festival Buddy.',
+            icon: icon,
             color: ArcadeStyle.green,
+            sdgLabel: 'SDG Sustainable Festival',
+          ),
+          splashColor: ArcadeStyle.green.withValues(alpha: 0.2),
+          highlightColor: ArcadeStyle.green.withValues(alpha: 0.1),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F1E15),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: ArcadeStyle.green.withValues(alpha: 0.7),
+                width: 1.4,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x2234C759),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: ArcadeStyle.green.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: ArcadeStyle.green, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: ArcadeStyle.pixel(
+                          fontSize: 11,
+                          color: ArcadeStyle.green,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.white70,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: ArcadeStyle.green.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    color: ArcadeStyle.green,
+                    size: 12,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

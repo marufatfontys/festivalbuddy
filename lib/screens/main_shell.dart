@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 import 'festival_detail_screen.dart';
@@ -1699,66 +1700,69 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.5),
                   strokeWidth: 1.5,
                   fillColor: const Color(0xFF131124),
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Attendee Name',
+                            'Name',
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
-                              color: Colors.white60,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              ticket.ownerName,
+                              style: ArcadeStyle.pixel(
+                                fontSize: 10,
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 18, color: Colors.white12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Shuttle Pass',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: Colors.white70,
                             ),
                           ),
                           Text(
-                            ticket.ownerName,
+                            ticket.includesFreeShuttlePass ? 'Yes' : 'No',
                             style: ArcadeStyle.pixel(
-                              fontSize: 11,
-                              color: Colors.white,
+                              fontSize: 10,
+                              color: ticket.includesFreeShuttlePass ? ArcadeStyle.green : Colors.white60,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],
                       ),
-                      const Divider(height: 20, color: Colors.white12),
+                      const Divider(height: 18, color: Colors.white12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Shuttle Pass Included',
+                            'Reusable Cup',
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
-                              color: Colors.white60,
+                              color: Colors.white70,
                             ),
                           ),
                           Text(
-                            ticket.includesFreeShuttlePass ? 'Yes (Unlimited) ✓' : 'Standard',
+                            ticket.reusableCupTokenIncluded ? '1' : '0',
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
-                              color: ArcadeStyle.green,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 20, color: Colors.white12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Reusable Cup Token',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: Colors.white60,
-                            ),
-                          ),
-                          Text(
-                            ticket.reusableCupTokenIncluded ? '1x Token Linked ✓' : 'None',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: ArcadeStyle.green,
+                              color: ArcadeStyle.yellow,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -1770,25 +1774,59 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
                 const SizedBox(height: 16),
 
-                // Venue & Location Details Section at Bottom
+                // Venue & Location Details Section at Bottom (Clickable to open Maps)
                 PixelCard(
-                  strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.5),
+                  strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
                   strokeWidth: 1.5,
                   fillColor: const Color(0xFF131124),
                   padding: const EdgeInsets.all(16),
+                  onTap: () async {
+                    final query = Uri.encodeComponent('${fest.name}, ${fest.venueAddress}, ${fest.city}');
+                    final appleMapsUrl = Uri.parse('https://maps.apple.com/?q=$query');
+                    final googleMapsUrl = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
+                    if (await canLaunchUrl(appleMapsUrl)) {
+                      await launchUrl(appleMapsUrl, mode: LaunchMode.externalApplication);
+                    } else if (await canLaunchUrl(googleMapsUrl)) {
+                      await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
+                    }
+                  },
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Icon(Icons.location_on_rounded, color: ArcadeStyle.magentaHot, size: 18),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Venue & Location',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 11,
-                              color: ArcadeStyle.yellow,
-                              fontWeight: FontWeight.bold,
+                          Row(
+                            children: [
+                              const Icon(Icons.location_on_rounded, color: ArcadeStyle.magentaHot, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Venue & Location',
+                                style: ArcadeStyle.pixel(
+                                  fontSize: 11,
+                                  color: ArcadeStyle.yellow,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: ArcadeStyle.magenta.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: ArcadeStyle.magenta, width: 1),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Maps',
+                                  style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.magentaHot),
+                                ),
+                                const SizedBox(width: 3),
+                                const Icon(Icons.open_in_new_rounded, size: 10, color: ArcadeStyle.magentaHot),
+                              ],
                             ),
                           ),
                         ],
@@ -1826,10 +1864,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
   // ============================================================================
   Widget _buildSavedAndTicketsTab(BuildContext context) {
     final appState = widget.appState;
-    final savedFestivals = appState.approvedFestivals
-        .where((f) => appState.isFavorite(f.id))
-        .toList();
     final myTickets = appState.currentUserTickets;
+    final pastTickets = appState.pastUserTickets;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
@@ -1863,7 +1899,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 Text(
                   'No festival passes yet',
                   style: ArcadeStyle.pixel(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
@@ -1873,7 +1909,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Tap any festival in Discover and click "Buy" to link your pass here.',
                   textAlign: TextAlign.center,
                   style: ArcadeStyle.pixel(
-                    fontSize: 9.5,
+                    fontSize: 10,
                     color: Colors.white70,
                     height: 1.4,
                   ),
@@ -1933,7 +1969,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           Text(
                             'Pass ID: ${tkt.ticketId}',
                             style: ArcadeStyle.pixel(
-                              fontSize: 8.5,
+                              fontSize: 9,
                               color: ArcadeStyle.cyanLight,
                             ),
                           ),
@@ -1952,7 +1988,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         const SizedBox(height: 24),
         Text(
-          'Saved Festivals (${savedFestivals.length})',
+          'Past Events (${pastTickets.length})',
           style: ArcadeStyle.pixel(
             fontSize: 14,
             color: ArcadeStyle.yellow,
@@ -1960,15 +1996,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (savedFestivals.isEmpty)
+        if (pastTickets.isEmpty)
           PixelCard(
-            strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.4),
+            strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
             strokeWidth: 1.5,
             fillColor: ArcadeStyle.background,
             padding: const EdgeInsets.all(16),
             child: Center(
               child: Text(
-                'No saved festivals yet.\nTap the heart on any card to save it.',
+                'No past event tickets yet.',
                 textAlign: TextAlign.center,
                 style: ArcadeStyle.pixel(
                   fontSize: 10,
@@ -1979,51 +2015,77 @@ class _MainShellScreenState extends State<MainShellScreen> {
             ),
           )
         else
-          ...savedFestivals.map(
-            (fest) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+          ...pastTickets.map(
+            (tkt) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
               child: PixelCard(
-                strokeColor: ArcadeStyle.cyan,
-                strokeWidth: 2.0,
+                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
+                strokeWidth: 1.8,
                 fillColor: ArcadeStyle.background,
-                padding: const EdgeInsets.all(10),
-                onTap: () => _openFestivalDetails(fest),
+                padding: const EdgeInsets.all(12),
+                onTap: () => _openTicketFullScreenModal(tkt),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: buildFestivalBannerImage(
-                          fest.bannerImagePath,
-                          fit: BoxFit.cover,
-                          fallbackWidget: Container(
-                            color: fest.primaryColor,
-                            child: const Icon(Icons.music_note_rounded, color: Colors.white),
-                          ),
-                        ),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: ArcadeStyle.cyan.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5)),
+                      ),
+                      child: const Icon(
+                        Icons.history_rounded,
+                        color: ArcadeStyle.cyan,
+                        size: 30,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  tkt.festivalName,
+                                  style: ArcadeStyle.pixel(
+                                    fontSize: 12,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: ArcadeStyle.green.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: ArcadeStyle.green, width: 1),
+                                ),
+                                child: Text(
+                                  'Attended ✓',
+                                  style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.green),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
                           Text(
-                            fest.name,
+                            '${tkt.dates} • ${tkt.city}',
                             style: ArcadeStyle.pixel(
-                              fontSize: 12,
-                              color: ArcadeStyle.yellow,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 10,
+                              color: Colors.white70,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${fest.dates} • ${fest.city}',
+                            'Pass ID: ${tkt.ticketId}',
                             style: ArcadeStyle.pixel(
-                              fontSize: 9.5,
-                              color: Colors.white,
+                              fontSize: 9,
+                              color: ArcadeStyle.cyanLight,
                             ),
                           ),
                         ],
@@ -2032,6 +2094,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     const Icon(
                       Icons.chevron_right_rounded,
                       color: ArcadeStyle.cyan,
+                      size: 24,
                     ),
                   ],
                 ),

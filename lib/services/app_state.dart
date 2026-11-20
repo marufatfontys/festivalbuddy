@@ -370,6 +370,36 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
+  /// Previous bought tickets from past events
+  List<UserTicket> get pastUserTickets => [
+    UserTicket(
+      ticketId: 'TKT-RF-90214',
+      festivalId: 'fest_rockfest_past',
+      festivalName: 'RockFest 2026',
+      dates: '18–19 May 2026',
+      city: 'Waalre',
+      ownerEmail: _currentUserEmail ?? 'visitor@fontys.nl',
+      ownerName: currentUser?.name ?? 'Festival Visitor',
+      purchasedAt: DateTime.now().subtract(const Duration(days: 180)),
+      securityHash: 'SHA256:7a92c019284bd',
+      includesFreeShuttlePass: true,
+      reusableCupTokenIncluded: true,
+    ),
+    UserTicket(
+      ticketId: 'TKT-AF-55219',
+      festivalId: 'fest_artfest_past',
+      festivalName: 'ArtFest 2026',
+      dates: '24–25 June 2026',
+      city: 'Delft',
+      ownerEmail: _currentUserEmail ?? 'visitor@fontys.nl',
+      ownerName: currentUser?.name ?? 'Festival Visitor',
+      purchasedAt: DateTime.now().subtract(const Duration(days: 140)),
+      securityHash: 'SHA256:3b18289410ea',
+      includesFreeShuttlePass: false,
+      reusableCupTokenIncluded: true,
+    ),
+  ];
+
   /// All issued tickets across festivals (for Organizer Gate Check-In verification)
   List<UserTicket> get allIssuedTickets => List.unmodifiable(_allTickets);
 
