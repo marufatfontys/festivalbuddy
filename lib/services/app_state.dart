@@ -2348,7 +2348,16 @@ class AppState extends ChangeNotifier {
   // ============================================================================
   // AI RECOMMENDATION ENGINE (Content-Based Similarity + Explainable AI Reasons)
   // ============================================================================
+  List<RecommendationResult>? _cachedRecommendedFestivals;
+
+  void invalidateRecommendationCache() {
+    _cachedRecommendedFestivals = null;
+  }
+
   List<RecommendationResult> getRecommendedFestivals() {
+    if (_cachedRecommendedFestivals != null) {
+      return _cachedRecommendedFestivals!;
+    }
     final results = <RecommendationResult>[];
 
     // Collect genres from previously attended festivals for collaborative/history boost
@@ -2440,6 +2449,7 @@ class AppState extends ChangeNotifier {
 
     // Requirement: "The system must show the most related festivals first to the users."
     results.sort((a, b) => b.matchPercentage.compareTo(a.matchPercentage));
+    _cachedRecommendedFestivals = results;
     return results;
   }
 }

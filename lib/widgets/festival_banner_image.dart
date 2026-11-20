@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+final Map<String, Uint8List> _base64ImageCache = {};
+
 /// Robust universal widget for displaying festival banner images.
 /// Safely handles:
 /// - Base64 Data URIs (`data:image/...;base64,...` and `data:application/octet-stream;base64,...`)
@@ -22,12 +24,16 @@ Widget buildFestivalBannerImage(
 
   final cleanPath = bannerPath.trim();
 
-  // 1. Data URI (Base64) - matches data:image/..., data:application/octet-stream, etc.
+  // 1. Data URI (Base64) - cached in memory to eliminate UI thread decode hitches
   if (cleanPath.startsWith('data:')) {
     try {
-      final base64String =
-          cleanPath.contains(',') ? cleanPath.split(',').last : cleanPath;
-      final bytes = base64Decode(base64String);
+      Uint8List? bytes = _base64ImageCache[cleanPath];
+      if (bytes == null) {
+        final base64String =
+            cleanPath.contains(',') ? cleanPath.split(',').last : cleanPath;
+        bytes = base64Decode(base64String);
+        _base64ImageCache[cleanPath] = bytes;
+      }
       return Image.memory(
         bytes,
         fit: fit,

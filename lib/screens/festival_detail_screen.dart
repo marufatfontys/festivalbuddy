@@ -28,15 +28,22 @@ class FestivalDetailScreen extends StatefulWidget {
 class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  bool _hasLoadedVenueMap = false;
 
   @override
   void initState() {
     super.initState();
+    _hasLoadedVenueMap = widget.initialTab == 1;
     _tabController = TabController(
       length: 2,
       vsync: this,
       initialIndex: widget.initialTab,
     );
+    _tabController.addListener(() {
+      if (_tabController.index == 1 && !_hasLoadedVenueMap) {
+        setState(() => _hasLoadedVenueMap = true);
+      }
+    });
   }
 
   @override
@@ -440,11 +447,15 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             controller: _tabController,
             children: [
               _buildOverviewTab(context, festival, recommendation),
-              CompanionView(
-                appState: widget.appState,
-                festival: festival,
-                showFestivalSelector: false,
-              ),
+              _hasLoadedVenueMap
+                  ? CompanionView(
+                      appState: widget.appState,
+                      festival: festival,
+                      showFestivalSelector: false,
+                    )
+                  : const Center(
+                      child: CircularProgressIndicator(color: ArcadeStyle.cyan),
+                    ),
             ],
           ),
           bottomNavigationBar: SafeArea(
