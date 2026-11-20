@@ -403,7 +403,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             title: Text(
               festival.name,
               style: ArcadeStyle.pixel(
-                fontSize: 14.5,
+                fontSize: 14,
                 color: ArcadeStyle.yellow,
                 fontWeight: FontWeight.bold,
                 shadows: ArcadeStyle.yellowGlow,
@@ -706,8 +706,8 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
           festival.tagline.isNotEmpty
               ? festival.tagline
               : '${festival.name} brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
-          style: ArcadeStyle.pixel(
-            fontSize: 11.2,
+          style: ArcadeStyle.body(
+            fontSize: 13,
             color: Colors.white,
             height: 1.5,
           ),
@@ -758,7 +758,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                 child: Text(
                   '⌖ Open venue map',
                   style: ArcadeStyle.pixel(
-                    fontSize: 11.2,
+                    fontSize: 11,
                     color: ArcadeStyle.yellow,
                     fontWeight: FontWeight.bold,
                   ),
@@ -871,7 +871,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
         child: Text(
           title,
           style: ArcadeStyle.pixel(
-            fontSize: 11.2,
+            fontSize: 11,
             color: ArcadeStyle.green,
           ),
         ),

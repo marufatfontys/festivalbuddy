@@ -16,7 +16,7 @@ class ArcadeStyle {
 
   /// Pixel Font Style using 'PressStart2P' with safe monospace fallback
   static TextStyle pixel({
-    double fontSize = 12.5,
+    double fontSize = 12.0,
     Color color = Colors.white,
     FontWeight fontWeight = FontWeight.normal,
     double? letterSpacing,
@@ -26,30 +26,43 @@ class ArcadeStyle {
     return TextStyle(
       fontFamily: 'PressStart2P',
       fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
-      fontSize: fontSize,
+      fontSize: fontSize.roundToDouble(), // Integer sizes prevent blurry subpixel antialiasing
       color: color,
       fontWeight: fontWeight,
-      letterSpacing: letterSpacing ?? -0.2,
-      height: height ?? 1.3,
+      letterSpacing: letterSpacing ?? 0.0, // Neutral spacing prevents glyph collision and squishing
+      height: height ?? 1.4, // Natural vertical line height
       shadows: shadows,
     );
   }
 
-  /// Neon Glow Shadow for Cyan
+  /// Clean, readable body text style for descriptions, dialogs, and settings
+  static TextStyle body({
+    double fontSize = 13.0,
+    Color color = Colors.white,
+    FontWeight fontWeight = FontWeight.normal,
+    double? height,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      color: color,
+      fontWeight: fontWeight,
+      height: height ?? 1.45,
+      letterSpacing: 0.2,
+    );
+  }
+
+  /// Neon Glow Shadow for Cyan (optimized for fast 60fps rendering without raster lag)
   static List<Shadow> get cyanGlow => const [
-        Shadow(color: Color(0xFF00FFFF), blurRadius: 4),
-        Shadow(color: Color(0xAA00FFFF), blurRadius: 10),
+        Shadow(color: Color(0xAA00FFFF), blurRadius: 4),
       ];
 
   /// Neon Glow Shadow for Magenta
   static List<Shadow> get magentaGlow => const [
-        Shadow(color: Color(0xFFFF04AD), blurRadius: 4),
-        Shadow(color: Color(0xAAFF04AD), blurRadius: 12),
+        Shadow(color: Color(0xAAFF04AD), blurRadius: 4),
       ];
 
   /// Neon Glow Shadow for Yellow
   static List<Shadow> get yellowGlow => const [
-        Shadow(color: Color(0xFFFFCC00), blurRadius: 4),
-        Shadow(color: Color(0x88FFCC00), blurRadius: 8),
+        Shadow(color: Color(0xAAFFCC00), blurRadius: 4),
       ];
 }

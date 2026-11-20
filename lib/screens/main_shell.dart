@@ -365,9 +365,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
     required VoidCallback onTap,
   }) {
     return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: InkResponse(
         onTap: onTap,
+        splashColor: ArcadeStyle.yellow.withValues(alpha: 0.2),
+        highlightColor: ArcadeStyle.cyan.withValues(alpha: 0.15),
+        radius: 32,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
@@ -381,7 +383,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: ArcadeStyle.pixel(
-                  fontSize: 9.5,
+                  fontSize: 10,
                   color: isSelected ? ArcadeStyle.yellow : Colors.white,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 ),
@@ -395,12 +397,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   void _onTabSelected(int idx) {
     widget.appState.recordUserActivity();
+    if (_currentIndex == idx) return;
     setState(() => _currentIndex = idx);
     if (_pageController.hasClients) {
       _pageController.animateToPage(
         idx,
         duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOutCubic,
+        curve: Curves.easeOutCubic,
       );
     }
   }
@@ -415,25 +418,27 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
     final bodyChildren = <Widget>[
       if (isOrganizer) ...[
-        _buildOrganizerPublishedTab(context),
-        OrganizerCreateStudioScreen(
-          appState: appState,
-          onEventSubmitted: () {
-            setState(() => _currentIndex = 0);
-            if (_pageController.hasClients) {
-              _pageController.animateToPage(
-                0,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOutCubic,
-              );
-            }
-          },
+        _KeepAliveTab(child: _buildOrganizerPublishedTab(context)),
+        _KeepAliveTab(
+          child: OrganizerCreateStudioScreen(
+            appState: appState,
+            onEventSubmitted: () {
+              setState(() => _currentIndex = 0);
+              if (_pageController.hasClients) {
+                _pageController.animateToPage(
+                  0,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                );
+              }
+            },
+          ),
         ),
-        OrganizerTicketCheckScreen(appState: appState),
+        _KeepAliveTab(child: OrganizerTicketCheckScreen(appState: appState)),
       ] else ...[
-        _buildSimpleVisualDiscoverTab(context),
-        _buildSavedAndTicketsTab(context),
-        if (showCommunity) FriendsChatScreen(appState: appState),
+        _KeepAliveTab(child: _buildSimpleVisualDiscoverTab(context)),
+        _KeepAliveTab(child: _buildSavedAndTicketsTab(context)),
+        if (showCommunity) _KeepAliveTab(child: FriendsChatScreen(appState: appState)),
       ],
     ];
 
@@ -1615,49 +1620,38 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Text(
-                              'VERIFIED ADMISSION',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ),
                           Text(
                             ticket.dates,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
+                            style: ArcadeStyle.pixel(
+                              fontSize: 11,
+                              color: ArcadeStyle.yellow,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: ArcadeStyle.cyan.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: ArcadeStyle.cyan, width: 1),
+                            ),
+                            child: Text(
+                              ticket.ticketId,
+                              style: ArcadeStyle.pixel(
+                                fontSize: 9,
+                                color: ArcadeStyle.cyan,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
                       Text(
                         ticket.festivalName,
-                        style: const TextStyle(
+                        style: ArcadeStyle.pixel(
+                          fontSize: 15,
                           color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 24,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Pass ID: ${ticket.ticketId}',
-                        style: const TextStyle(
-                          color: Colors.white70,
                           fontWeight: FontWeight.bold,
-                          fontSize: 12,
                         ),
                       ),
                     ],
@@ -1669,35 +1663,28 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
                 const SizedBox(height: 24),
 
-                // Large Central QR Code Section
+                // Large Central Retro Neon QR Code Section
                 Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 20,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
+                  child: PixelCard(
+                    strokeColor: ArcadeStyle.magentaHot,
+                    strokeWidth: 2.2,
+                    fillColor: const Color(0xFF0D0B18),
+                    stepSize: 6.0,
+                    padding: const EdgeInsets.all(20),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         CustomPaint(
                           size: const Size(200, 200),
                           painter: _TicketQrCodePainter(seed: ticket.ticketId.hashCode),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                         Text(
                           'HOLD NEAR GATE SCANNER',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.grey.shade700,
-                            letterSpacing: 0.8,
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10,
+                            color: ArcadeStyle.cyan,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
@@ -1708,62 +1695,71 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 const SizedBox(height: 24),
 
                 // Attendee Details
-                Container(
+                PixelCard(
+                  strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.5),
+                  strokeWidth: 1.5,
+                  fillColor: const Color(0xFF131124),
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Attendee Name',
-                            style: TextStyle(color: Colors.grey, fontSize: 13),
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
                           ),
                           Text(
                             ticket.ownerName,
-                            style: const TextStyle(
+                            style: ArcadeStyle.pixel(
+                              fontSize: 11,
+                              color: Colors.white,
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
                             ),
                           ),
                         ],
                       ),
-                      const Divider(height: 20),
+                      const Divider(height: 20, color: Colors.white12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Shuttle Pass Included',
-                            style: TextStyle(color: Colors.grey, fontSize: 13),
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
                           ),
                           Text(
                             ticket.includesFreeShuttlePass ? 'Yes (Unlimited) ✓' : 'Standard',
-                            style: const TextStyle(
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: ArcadeStyle.green,
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: Color(0xFF10B981),
                             ),
                           ),
                         ],
                       ),
-                      const Divider(height: 20),
+                      const Divider(height: 20, color: Colors.white12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Reusable Cup Token',
-                            style: TextStyle(color: Colors.grey, fontSize: 13),
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
                           ),
                           Text(
                             ticket.reusableCupTokenIncluded ? '1x Token Linked ✓' : 'None',
-                            style: const TextStyle(
+                            style: ArcadeStyle.pixel(
+                              fontSize: 10,
+                              color: ArcadeStyle.green,
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: Color(0xFF10B981),
                             ),
                           ),
                         ],
@@ -1772,27 +1768,27 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ),
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
                 // Venue & Location Details Section at Bottom
-                Container(
+                PixelCard(
+                  strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.5),
+                  strokeWidth: 1.5,
+                  fillColor: const Color(0xFF131124),
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.location_on_rounded, color: Color(0xFFFF2E93), size: 18),
-                          SizedBox(width: 8),
+                          const Icon(Icons.location_on_rounded, color: ArcadeStyle.magentaHot, size: 18),
+                          const SizedBox(width: 8),
                           Text(
-                            'Venue & Location Details',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
+                            'Venue & Location',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 11,
+                              color: ArcadeStyle.yellow,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],
@@ -1801,16 +1797,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       Text(
                         fest.venueAddress,
                         style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         '${fest.city} • ${fest.publicTransportInfo}',
                         style: const TextStyle(
-                          color: Colors.grey,
-                          fontSize: 12.5,
+                          color: Colors.white60,
+                          fontSize: 12,
                         ),
                       ),
                     ],
@@ -2095,8 +2092,14 @@ class _TicketQrCodePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF1E1B4B)
+    final magentaPaint = Paint()
+      ..color = ArcadeStyle.magentaHot
+      ..style = PaintingStyle.fill;
+    final cyanPaint = Paint()
+      ..color = ArcadeStyle.cyan
+      ..style = PaintingStyle.fill;
+    final darkPaint = Paint()
+      ..color = const Color(0xFF0D0B18)
       ..style = PaintingStyle.fill;
 
     final cellW = size.width / 16;
@@ -2104,10 +2107,9 @@ class _TicketQrCodePainter extends CustomPainter {
     final rnd = Random(seed);
 
     void drawMarker(double startX, double startY) {
-      canvas.drawRect(Rect.fromLTWH(startX, startY, cellW * 4, cellH * 4), paint);
-      final whitePaint = Paint()..color = Colors.white;
-      canvas.drawRect(Rect.fromLTWH(startX + cellW, startY + cellH, cellW * 2, cellH * 2), whitePaint);
-      canvas.drawRect(Rect.fromLTWH(startX + cellW * 1.5, startY + cellH * 1.5, cellW, cellH), paint);
+      canvas.drawRect(Rect.fromLTWH(startX, startY, cellW * 4, cellH * 4), magentaPaint);
+      canvas.drawRect(Rect.fromLTWH(startX + cellW, startY + cellH, cellW * 2, cellH * 2), darkPaint);
+      canvas.drawRect(Rect.fromLTWH(startX + cellW * 1.3, startY + cellH * 1.3, cellW * 1.4, cellH * 1.4), cyanPaint);
     }
 
     drawMarker(0, 0);
@@ -2121,12 +2123,9 @@ class _TicketQrCodePainter extends CustomPainter {
         final inBottomLeft = r > 10 && c < 5;
         if (!inTopLeft && !inTopRight && !inBottomLeft) {
           if (rnd.nextDouble() > 0.45) {
-            canvas.drawRRect(
-              RRect.fromRectAndRadius(
-                Rect.fromLTWH(c * cellW + 1, r * cellH + 1, cellW - 2, cellH - 2),
-                const Radius.circular(2),
-              ),
-              paint,
+            canvas.drawRect(
+              Rect.fromLTWH(c * cellW + 0.5, r * cellH + 0.5, cellW - 1, cellH - 1),
+              rnd.nextBool() ? cyanPaint : Paint()..color = ArcadeStyle.cyanLight,
             );
           }
         }
@@ -2137,4 +2136,25 @@ class _TicketQrCodePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TicketQrCodePainter oldDelegate) =>
       oldDelegate.seed != seed;
+}
+
+/// Keeps tabs alive across swipes so PageView does not drop frames or rebuild
+class _KeepAliveTab extends StatefulWidget {
+  final Widget child;
+  const _KeepAliveTab({required this.child});
+
+  @override
+  State<_KeepAliveTab> createState() => _KeepAliveTabState();
+}
+
+class _KeepAliveTabState extends State<_KeepAliveTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }

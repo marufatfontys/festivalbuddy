@@ -11,12 +11,16 @@ import 'theme/figma_assets.dart';
 const String kMapboxAccessToken =
     'pk.eyJ1IjoibWFydWZhdGZvbnR5cyIsImEiOiJjbXdiOWwybmMwZGw0MnhzZngxN2QxdHN2In0.neL9Qhxoz56PBPy1UQa1Yg';
 
+bool _fontsLoaded = false;
+
 Future<void> _loadDynamicFonts() async {
+  if (_fontsLoaded) return;
   try {
     final fontLoader = FontLoader('PressStart2P');
     final fontBytes = base64Decode(FigmaAssets.pressStart2PBase64);
     fontLoader.addFont(Future.value(ByteData.view(fontBytes.buffer)));
     await fontLoader.load();
+    _fontsLoaded = true;
   } catch (e) {
     debugPrint('Dynamic font loader warning: $e');
   }
@@ -66,10 +70,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           theme: ThemeData(
             useMaterial3: true,
             colorScheme: colorScheme,
-            fontFamily: 'PressStart2P',
-            fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
             textTheme: Typography.material2021().white.apply(
-              fontFamily: 'PressStart2P',
               bodyColor: Colors.white,
               displayColor: Colors.white,
             ),

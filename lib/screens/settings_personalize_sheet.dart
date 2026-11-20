@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/app_state.dart';
 import '../services/sample_data.dart';
+import '../theme/arcade_style.dart';
+import '../theme/pixel_border.dart';
 
 class SettingsPersonalizeSheet extends StatelessWidget {
   const SettingsPersonalizeSheet({
@@ -21,9 +23,10 @@ class SettingsPersonalizeSheet extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: ArcadeStyle.background,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: ArcadeStyle.cyan, width: 1.5),
       ),
       builder: (_) => DraggableScrollableSheet(
         expand: false,
@@ -71,7 +74,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.4),
+                    color: ArcadeStyle.cyan.withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
@@ -81,24 +84,25 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
+                      color: ArcadeStyle.magenta.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: ArcadeStyle.magenta, width: 1.2),
                     ),
                     child: const Icon(
                       Icons.tune_rounded,
-                      color: Colors.white,
+                      color: ArcadeStyle.yellow,
                       size: 20,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Settings & Personalize Discovery',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w900,
-                          ),
+                      'SETTINGS & PREFERENCES',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 12,
+                        color: ArcadeStyle.yellow,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -106,261 +110,346 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               const SizedBox(height: 18),
 
               // 1. Theme Option
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.palette_outlined, color: Color(0xFFA855F7)),
-                          SizedBox(width: 8),
-                          Text(
-                            'Theme Option',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
+              PixelCard(
+                strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
+                strokeWidth: 1.5,
+                fillColor: const Color(0xFF131124),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.palette_outlined, color: ArcadeStyle.cyan, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Theme Mode',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10,
+                            color: ArcadeStyle.cyan,
+                            fontWeight: FontWeight.bold,
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<bool>(
+                      style: SegmentedButton.styleFrom(
+                        backgroundColor: const Color(0xFF080713),
+                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: 0.3),
+                        selectedForegroundColor: ArcadeStyle.yellow,
+                        foregroundColor: Colors.white70,
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                       ),
-                      const SizedBox(height: 10),
-                      SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(
-                            value: true,
-                            icon: Icon(Icons.dark_mode_rounded),
-                            label: Text('Neon Dark'),
-                          ),
-                          ButtonSegment(
-                            value: false,
-                            icon: Icon(Icons.light_mode_rounded),
-                            label: Text('Daylight Clean'),
-                          ),
-                        ],
-                        selected: {isDark},
-                        onSelectionChanged: (sel) {
-                          if (sel.first != isDark) {
-                            appState.toggleNightMode();
-                          }
-                        },
-                      ),
-                    ],
-                  ),
+                      segments: const [
+                        ButtonSegment(
+                          value: true,
+                          icon: Icon(Icons.dark_mode_rounded, size: 16),
+                          label: Text('Neon Dark'),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          icon: Icon(Icons.light_mode_rounded, size: 16),
+                          label: Text('Daylight'),
+                        ),
+                      ],
+                      selected: {isDark},
+                      onSelectionChanged: (sel) {
+                        if (sel.first != isDark) {
+                          appState.toggleNightMode();
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ),
 
               const SizedBox(height: 12),
 
               // 2. Sound Settings
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(
-                          Icons.volume_up_rounded,
-                          color: Color(0xFF00E5FF),
-                        ),
-                        title: const Text(
-                          'App Sound & Alert Effects',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        value: appState.soundEffectsEnabled,
-                        onChanged: (v) =>
-                            appState.setSoundSettings(enabled: v),
+              PixelCard(
+                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
+                strokeWidth: 1.5,
+                fillColor: const Color(0xFF131124),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      activeThumbColor: ArcadeStyle.cyan,
+                      activeTrackColor: ArcadeStyle.cyan.withValues(alpha: 0.3),
+                      secondary: const Icon(
+                        Icons.volume_up_rounded,
+                        color: ArcadeStyle.cyan,
+                        size: 20,
                       ),
-                      if (appState.soundEffectsEnabled) ...[
-                        Row(
-                          children: [
-                            const Icon(Icons.volume_mute_rounded, size: 18),
-                            Expanded(
-                              child: Slider(
-                                value: appState.soundVolume,
-                                onChanged: (v) =>
-                                    appState.setSoundSettings(volume: v),
-                              ),
-                            ),
-                            Text(
-                              '${(appState.soundVolume * 100).round()}%',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                      title: Text(
+                        'Sound & Alert Effects',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 10,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
                         ),
-                      ],
+                      ),
+                      value: appState.soundEffectsEnabled,
+                      onChanged: (v) =>
+                          appState.setSoundSettings(enabled: v),
+                    ),
+                    if (appState.soundEffectsEnabled) ...[
+                      Row(
+                        children: [
+                          const Icon(Icons.volume_mute_rounded, size: 18, color: Colors.white60),
+                          Expanded(
+                            child: Slider(
+                              activeColor: ArcadeStyle.cyan,
+                              inactiveColor: Colors.white24,
+                              value: appState.soundVolume,
+                              onChanged: (v) =>
+                                  appState.setSoundSettings(volume: v),
+                            ),
+                          ),
+                          Text(
+                            '${(appState.soundVolume * 100).round()}%',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: ArcadeStyle.cyan,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
 
               const SizedBox(height: 12),
 
               // 3. Text Size Option
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.format_size_rounded,
-                            color: Color(0xFFFF2E93),
+              PixelCard(
+                strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
+                strokeWidth: 1.5,
+                fillColor: const Color(0xFF131124),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.format_size_rounded,
+                          color: ArcadeStyle.magentaHot,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Text Scale',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10,
+                            color: ArcadeStyle.magentaHot,
+                            fontWeight: FontWeight.bold,
                           ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Text Size',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
-                          ),
-                        ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<double>(
+                      style: SegmentedButton.styleFrom(
+                        backgroundColor: const Color(0xFF080713),
+                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: 0.3),
+                        selectedForegroundColor: ArcadeStyle.yellow,
+                        foregroundColor: Colors.white70,
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                       ),
-                      const SizedBox(height: 10),
-                      SegmentedButton<double>(
-                        segments: const [
-                          ButtonSegment(value: 0.9, label: Text('Small')),
-                          ButtonSegment(value: 1.0, label: Text('Normal')),
-                          ButtonSegment(value: 1.15, label: Text('Large')),
-                          ButtonSegment(value: 1.25, label: Text('XL')),
-                        ],
-                        selected: {appState.textScale},
-                        onSelectionChanged: (sel) =>
-                            appState.setTextScale(sel.first),
-                      ),
-                    ],
-                  ),
+                      segments: const [
+                        ButtonSegment(value: 0.9, label: Text('Small')),
+                        ButtonSegment(value: 1.0, label: Text('Normal')),
+                        ButtonSegment(value: 1.15, label: Text('Large')),
+                        ButtonSegment(value: 1.25, label: Text('XL')),
+                      ],
+                      selected: {appState.textScale},
+                      onSelectionChanged: (sel) =>
+                          appState.setTextScale(sel.first),
+                    ),
+                  ],
                 ),
               ),
 
               const SizedBox(height: 12),
 
               // 4. Personalize Discovery Page (Music Types + Location)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(
-                          Icons.auto_awesome_rounded,
-                          color: Color(0xFFFF2E93),
-                        ),
-                        title: const Text(
-                          'Personalized Discovery Feed',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 15.5,
-                          ),
-                        ),
-                        subtitle: const Text(
-                          'Filter Discover to only show your chosen music types & locations',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        value: appState.isPersonalizedDiscoveryEnabled,
-                        onChanged: (v) =>
-                            appState.setPersonalizedDiscovery(enabled: v),
+              PixelCard(
+                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.7),
+                strokeWidth: 1.8,
+                fillColor: const Color(0xFF131124),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      activeThumbColor: ArcadeStyle.yellow,
+                      activeTrackColor: ArcadeStyle.yellow.withValues(alpha: 0.3),
+                      secondary: const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: ArcadeStyle.yellow,
+                        size: 20,
                       ),
-                      const Divider(height: 18),
-                      const Text(
-                        'Choose Music & Festival Types:',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: SampleData.allGenres.map((genre) {
-                          final selected =
-                              appState.selectedGenres.contains(genre);
-                          return FilterChip(
-                            selected: selected,
-                            label: Text(genre),
-                            onSelected: (_) {
-                              appState.togglePreferredGenre(genre);
-                              appState.setPersonalizedDiscovery(enabled: true);
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 14),
-                      const Text(
-                        'Preferred Location / City:',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _cities.map((city) {
-                          final isSelected =
-                              appState.preferredDiscoveryCity == city;
-                          return ChoiceChip(
-                            selected: isSelected,
-                            label: Text(city),
-                            onSelected: (_) {
-                              appState.setPersonalizedDiscovery(
-                                enabled: true,
-                                preferredCity: city,
-                              );
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Max Distance: ${appState.maxPreferredDistanceKm.round()} km',
-                        style: const TextStyle(
+                      title: Text(
+                        'Personalized Feed',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 10,
+                          color: ArcadeStyle.yellow,
                           fontWeight: FontWeight.bold,
-                          fontSize: 13,
                         ),
                       ),
-                      Slider(
-                        value: appState.maxPreferredDistanceKm,
-                        min: 10,
-                        max: 150,
-                        divisions: 14,
-                        onChanged: (v) {
-                          appState.updateAiPreferences(maxDistanceKm: v);
-                          appState.setPersonalizedDiscovery(enabled: true);
-                        },
+                      subtitle: const Text(
+                        'Show only your preferred genres and cities',
+                        style: TextStyle(fontSize: 12, color: Colors.white60),
                       ),
-                      const SizedBox(height: 8),
-                      SizedBox(
+                      value: appState.isPersonalizedDiscoveryEnabled,
+                      onChanged: (v) =>
+                          appState.setPersonalizedDiscovery(enabled: v),
+                    ),
+                    const Divider(height: 18, color: Colors.white12),
+                    Text(
+                      'Favorite Genres:',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 9.5,
+                        color: ArcadeStyle.cyan,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: SampleData.allGenres.map((genre) {
+                        final selected =
+                            appState.selectedGenres.contains(genre);
+                        return FilterChip(
+                          selected: selected,
+                          selectedColor: ArcadeStyle.magenta.withValues(alpha: 0.3),
+                          checkmarkColor: ArcadeStyle.yellow,
+                          side: BorderSide(
+                            color: selected ? ArcadeStyle.magentaHot : Colors.white24,
+                            width: 1.2,
+                          ),
+                          label: Text(
+                            genre,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: selected ? ArcadeStyle.yellow : Colors.white70,
+                              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                          onSelected: (_) {
+                            appState.togglePreferredGenre(genre);
+                            appState.setPersonalizedDiscovery(enabled: true);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Preferred City:',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 9.5,
+                        color: ArcadeStyle.cyan,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _cities.map((city) {
+                        final isSelected =
+                            appState.preferredDiscoveryCity == city;
+                        return ChoiceChip(
+                          selected: isSelected,
+                          selectedColor: ArcadeStyle.cyan.withValues(alpha: 0.25),
+                          side: BorderSide(
+                            color: isSelected ? ArcadeStyle.cyan : Colors.white24,
+                            width: 1.2,
+                          ),
+                          label: Text(
+                            city,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isSelected ? ArcadeStyle.cyanLight : Colors.white70,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                          onSelected: (_) {
+                            appState.setPersonalizedDiscovery(
+                              enabled: true,
+                              preferredCity: city,
+                            );
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Max Distance:',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 9.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                        Text(
+                          '${appState.maxPreferredDistanceKm.round()} km',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10,
+                            color: ArcadeStyle.yellow,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      activeColor: ArcadeStyle.yellow,
+                      inactiveColor: Colors.white24,
+                      value: appState.maxPreferredDistanceKm,
+                      min: 10,
+                      max: 150,
+                      divisions: 14,
+                      onChanged: (v) {
+                        appState.updateAiPreferences(maxDistanceKm: v);
+                        appState.setPersonalizedDiscovery(enabled: true);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    GestureDetector(
+                      onTap: onApplyPersonalizedFeed,
+                      child: Container(
                         width: double.infinity,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFFF2E93),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                          ),
-                          onPressed: onApplyPersonalizedFeed,
-                          icon: const Icon(Icons.bolt_rounded),
-                          label: const Text(
-                            'Show My Personalized Discovery Page',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        decoration: BoxDecoration(
+                          color: ArcadeStyle.yellow,
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x66FFCC00), blurRadius: 8),
+                          ],
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Apply Filter & Show Feed',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 11,
+                              color: Colors.black,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ],

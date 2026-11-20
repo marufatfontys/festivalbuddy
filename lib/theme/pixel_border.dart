@@ -87,7 +87,7 @@ class PixelBorderPainter extends CustomPainter {
 }
 
 /// Reusable Pixel Card container wrapping child with the stepped pixel border
-class PixelCard extends StatelessWidget {
+class PixelCard extends StatefulWidget {
   final Widget child;
   final Color strokeColor;
   final double strokeWidth;
@@ -108,25 +108,40 @@ class PixelCard extends StatelessWidget {
   });
 
   @override
+  State<PixelCard> createState() => _PixelCardState();
+}
+
+class _PixelCardState extends State<PixelCard> {
+  bool _isPressed = false;
+
+  @override
   Widget build(BuildContext context) {
     Widget content = CustomPaint(
       painter: PixelBorderPainter(
-        strokeColor: strokeColor,
-        strokeWidth: strokeWidth,
-        fillColor: fillColor,
-        stepSize: stepSize,
+        strokeColor: widget.strokeColor,
+        strokeWidth: widget.strokeWidth,
+        fillColor: widget.fillColor,
+        stepSize: widget.stepSize,
       ),
       child: Padding(
-        padding: padding,
-        child: child,
+        padding: widget.padding,
+        child: widget.child,
       ),
     );
 
-    if (onTap != null) {
+    if (widget.onTap != null) {
       return GestureDetector(
-        onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: content,
+        onTapDown: (_) => setState(() => _isPressed = true),
+        onTapUp: (_) => setState(() => _isPressed = false),
+        onTapCancel: () => setState(() => _isPressed = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _isPressed ? 0.97 : 1.0,
+          duration: const Duration(milliseconds: 90),
+          curve: Curves.easeOutCubic,
+          child: content,
+        ),
       );
     }
 
