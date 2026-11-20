@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -139,13 +138,6 @@ class AppState extends ChangeNotifier {
 
       // 5. Sync from Online SQLite Server concurrently in background
       refreshFromBackend();
-
-      // 6. If on Web, populate initial festivals to the SQLite database so mobile clients can fetch them
-      if (kIsWeb) {
-        for (final f in _festivals) {
-          ApiService.publishFestival(f);
-        }
-      }
     } catch (_) {}
   }
 
@@ -1248,6 +1240,7 @@ class AppState extends ChangeNotifier {
       );
       _savePersistedState();
       // Ensure the full festival object is saved/inserted into SQLite so mobile phones fetch it
+      ApiService.approveFestival(festivalId);
       ApiService.publishFestival(updated);
 
       // Trigger dual role-specific Push Notifications
@@ -1715,7 +1708,6 @@ class AppState extends ChangeNotifier {
             body: 'Your submission was reviewed and rejected by the admin team. You may review your business credentials and submit a new application.',
             targetRole: 'organizer',
           );
-          signOutToGuest();
         }
       }
 

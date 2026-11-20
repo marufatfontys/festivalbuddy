@@ -98,6 +98,17 @@ class ApiService {
     }
   }
 
+  /// Explicitly approves a pending festival in the backend database
+  static Future<bool> approveFestival(String festivalId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/festivals/$festivalId/approve');
+      final response = await http.post(uri).timeout(const Duration(seconds: 5));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Fetches registered organizers for admin review
   static Future<List<Map<String, dynamic>>> fetchOrganizers() async {
     try {
