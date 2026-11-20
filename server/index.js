@@ -313,7 +313,7 @@ async function ensureDbInitialized() {
         }
       }
 
-      // Seed initial 4 approved festivals into published_events if empty
+      // Seed initial 3 approved festivals into published_events if empty
       const pubFestCount = await dbGet('SELECT COUNT(*) AS count FROM published_events');
       if (!pubFestCount || Number(pubFestCount.count) === 0) {
         const defaultEco = JSON.stringify({
@@ -329,40 +329,31 @@ async function ensureDbInitialized() {
         });
         const initialFestivals = [
           [
-            'fest_greenpulse', 'GreenPulse Open Air', 'Solar-Powered Electronic & Indie Weekend',
-            'Electronic • Indie', '18–20 Jul', 'Eindhoven', 'Strijp-S & Karpendonkse Plas, Eindhoven',
-            4, 79.0, 3420, 4000, JSON.stringify(['Electronic & Techno', 'Indie & Alternative', 'Pop & Dance']),
-            '12-min walk or 4-min bike ride from Eindhoven Centraal.',
-            'NS Trains every 10 mins to Eindhoven Centraal.',
-            'Free electric shuttle bus included with ticket.',
-            'Pulse Live Events', defaultEco, 0xFF7C3AED, 0xFFFF2E93, 1, 51.4508, 5.4560, 'Neon Laser Mainstage Cover', null
+            'fest_rockfest', 'RockFest', 'RockFest brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
+            'Music', '18-19 May', 'Waalre', 'Waalre, Netherlands',
+            6, 35.0, 944, 1000, JSON.stringify(['Music', 'Rock', 'Live Music']),
+            'Location · Waalre, Netherlands\nPublic transport · Trains and buses nearby\nFestival shuttle · Available from Eindhoven Station\nParking · Limited spaces available',
+            'Trains and buses nearby',
+            'Festival shuttle available from Eindhoven Station',
+            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.3867, 5.4450, 'RockFest Banner', null
           ],
           [
-            'fest_neon_horizon', 'Horizon Beats Festival', 'Zero-Waste Waterfront Bass & Hip-Hop',
-            'Hip-Hop • Dance', '02–03 Aug', 'Rotterdam', 'Zuiderpark Festival Grounds, Rotterdam',
-            58, 69.0, 4150, 5000, JSON.stringify(['Hip-Hop & R&B', 'Pop & Dance', 'Electronic & Techno']),
-            'Take Metro Line D or E from Rotterdam Centraal to Zuidplein.',
-            'RET Metro & Night Buses run until 02:30.',
-            '20% NS Group Ticket discount code + Free OV-fiets bike lockup.',
-            'MaasLive Entertainment', defaultEco, 0xFFFF512F, 0xFFDD2476, 1, 51.8860, 4.4886, 'Sunset Harbor Stage Cover', null
+            'fest_artfest', 'ArtFest', 'Visual arts, interactive sculptures, illuminated galleries & night market.',
+            'Arts', '24-25 June', 'Delft', 'Delft, Netherlands',
+            42, 25.0, 750, 1000, JSON.stringify(['Arts', 'Creative', 'Sculpture']),
+            'Location · Delft, Netherlands\nPublic transport · NS Train to Delft Centraal\nBikes & walking · 5 min walk from station',
+            'Delft Centraal station 5-min walk',
+            'Free guarded bicycle parking included',
+            'Delft Arts Foundation', defaultEco, 0xFFFFCC00, 0xFF00FFFF, 1, 52.0116, 4.3571, 'ArtFest Banner', null
           ],
           [
-            'fest_canal_roots', 'Dommel Sunset Sessions', 'Acoustic, Folk & World Music by the River',
-            'Acoustic • World', '15–16 Aug', 'Tilburg', 'Spoorpark Amphitheatre, Tilburg',
-            22, 48.0, 1890, 2500, JSON.stringify(['Acoustic & Folk', 'World & Jazz', 'Indie & Alternative']),
-            '8-minute walk from Tilburg Centraal Station via Westpoint exit.',
-            'NS Sprinters & Intercities every 15 mins toward Eindhoven, Breda & Den Bosch.',
-            'Free guarded bicycle garage & organic welcome drink for cyclists.',
-            'Brabant Cultural Collective', defaultEco, 0xFF10B981, 0xFF059669, 1, 51.5606, 5.0761, 'Botanical Park Stage Cover', null
-          ],
-          [
-            'fest_veluwe_bloom', 'Veluwe Night Bloom', 'Immersive Forest Art, Jazz & Ambient Electronic',
-            'Jazz • Electronic', '29–31 Aug', 'Arnhem', 'Park Sonsbeek Amphitheatre, Arnhem',
-            68, 84.0, 2100, 3000, JSON.stringify(['World & Jazz', 'Electronic & Techno', 'Acoustic & Folk']),
-            '10-minute scenic walk from Arnhem Centraal.',
-            'Direct Intercity trains from Utrecht, Nijmegen & Zutphen.',
-            'Zero-emission trolleybus pass included in festival wristband.',
-            'Sonsbeek Eco Arts', defaultEco, 0xFF00E5FF, 0xFF7C3AED, 1, 51.9922, 5.9038, 'Bioluminescent Forest Cover', null
+            'fest_foodfest', 'FoodFest', 'Artisan street food trucks, world flavors & acoustic live sessions.',
+            'Food', '1-2-3 July', 'Amsterdam', 'Amsterdam, Netherlands',
+            110, 25.0, 1250, 1500, JSON.stringify(['Food', 'Street Food', 'Culinary']),
+            'Location · Amsterdam, Netherlands\nPublic transport · Metro 52 or Tram 4\nBikes · Dedicated canal bike route',
+            'Metro 52 stops directly at North Gate',
+            'City transit discount pass with ticket',
+            'Amsterdam Culinary Beats', defaultEco, 0xFFFFCC00, 0xFFFF2E93, 1, 52.3676, 4.9041, 'FoodFest Banner', null
           ]
         ];
 
