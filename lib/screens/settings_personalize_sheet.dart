@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../services/app_state.dart';
-import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 
@@ -46,14 +45,6 @@ class SettingsPersonalizeSheet extends StatelessWidget {
       ),
     );
   }
-
-  static const List<String> _cities = [
-    'All Cities',
-    'Eindhoven',
-    'Rotterdam',
-    'Tilburg',
-    'Arnhem',
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +269,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
 
               const SizedBox(height: 12),
 
-              // 4. Personalize Discovery Page (Music Types + Location)
+              // 4. About Us Section
               PixelCard(
                 strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.7),
                 strokeWidth: 1.8,
@@ -287,167 +278,145 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      activeThumbColor: ArcadeStyle.yellow,
-                      activeTrackColor: ArcadeStyle.yellow.withValues(alpha: 0.3),
-                      secondary: const Icon(
-                        Icons.auto_awesome_rounded,
-                        color: ArcadeStyle.yellow,
-                        size: 20,
-                      ),
-                      title: Text(
-                        'Personalized Feed',
-                        style: ArcadeStyle.pixel(
-                          fontSize: 10,
-                          color: ArcadeStyle.yellow,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Show only your preferred genres and cities',
-                        style: TextStyle(fontSize: 12, color: Colors.white60),
-                      ),
-                      value: appState.isPersonalizedDiscoveryEnabled,
-                      onChanged: (v) =>
-                          appState.setPersonalizedDiscovery(enabled: v),
-                    ),
-                    const Divider(height: 18, color: Colors.white12),
-                    Text(
-                      'Favorite Genres:',
-                      style: ArcadeStyle.pixel(
-                        fontSize: 9.5,
-                        color: ArcadeStyle.cyan,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: SampleData.allGenres.map((genre) {
-                        final selected =
-                            appState.selectedGenres.contains(genre);
-                        return FilterChip(
-                          selected: selected,
-                          selectedColor: ArcadeStyle.magenta.withValues(alpha: 0.3),
-                          checkmarkColor: ArcadeStyle.yellow,
-                          side: BorderSide(
-                            color: selected ? ArcadeStyle.magentaHot : Colors.white24,
-                            width: 1.2,
-                          ),
-                          label: Text(
-                            genre,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: selected ? ArcadeStyle.yellow : Colors.white70,
-                              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                            ),
-                          ),
-                          onSelected: (_) {
-                            appState.togglePreferredGenre(genre);
-                            appState.setPersonalizedDiscovery(enabled: true);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Preferred City:',
-                      style: ArcadeStyle.pixel(
-                        fontSize: 9.5,
-                        color: ArcadeStyle.cyan,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _cities.map((city) {
-                        final isSelected =
-                            appState.preferredDiscoveryCity == city;
-                        return ChoiceChip(
-                          selected: isSelected,
-                          selectedColor: ArcadeStyle.cyan.withValues(alpha: 0.25),
-                          side: BorderSide(
-                            color: isSelected ? ArcadeStyle.cyan : Colors.white24,
-                            width: 1.2,
-                          ),
-                          label: Text(
-                            city,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isSelected ? ArcadeStyle.cyanLight : Colors.white70,
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                            ),
-                          ),
-                          onSelected: (_) {
-                            appState.setPersonalizedDiscovery(
-                              enabled: true,
-                              preferredCity: city,
-                            );
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 14),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        const Icon(Icons.info_outline_rounded, color: ArcadeStyle.yellow, size: 20),
+                        const SizedBox(width: 8),
                         Text(
-                          'Max Distance:',
+                          'ABOUT FESTIVAL BUDDY',
                           style: ArcadeStyle.pixel(
-                            fontSize: 9.5,
-                            color: Colors.white,
-                          ),
-                        ),
-                        Text(
-                          '${appState.maxPreferredDistanceKm.round()} km',
-                          style: ArcadeStyle.pixel(
-                            fontSize: 10,
+                            fontSize: 10.5,
                             color: ArcadeStyle.yellow,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
                     ),
-                    Slider(
-                      activeColor: ArcadeStyle.yellow,
-                      inactiveColor: Colors.white24,
-                      value: appState.maxPreferredDistanceKm,
-                      min: 10,
-                      max: 150,
-                      divisions: 14,
-                      onChanged: (v) {
-                        appState.updateAiPreferences(maxDistanceKm: v);
-                        appState.setPersonalizedDiscovery(enabled: true);
-                      },
-                    ),
                     const SizedBox(height: 10),
-                    GestureDetector(
-                      onTap: onApplyPersonalizedFeed,
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        decoration: BoxDecoration(
-                          color: ArcadeStyle.yellow,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: const [
-                            BoxShadow(color: Color(0x66FFCC00), blurRadius: 8),
-                          ],
-                        ),
-                        child: Center(
-                          child: Text(
-                            'Apply Filter & Show Feed',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 11,
-                              color: Colors.black,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    Text(
+                      'Festival Buddy is your ultimate festival companion across the Netherlands. We bring you verified live festival discoveries, seamless digital ticketing, eco-points, and smart on-site crowd perks — all wrapped in our signature retro arcade vibe.',
+                      style: ArcadeStyle.body(fontSize: 12, color: Colors.white70, height: 1.45),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _buildAboutBadge('⚡ 100% VERIFIED EVENTS', ArcadeStyle.cyan),
+                        _buildAboutBadge('🌱 ECO REUSABLE CUPS', ArcadeStyle.green),
+                        _buildAboutBadge('🎟️ SMART PASS WALLET', ArcadeStyle.magenta),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // 5. Help & Contact Section
+              PixelCard(
+                strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.7),
+                strokeWidth: 1.8,
+                fillColor: const Color(0xFF131124),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.support_agent_rounded, color: ArcadeStyle.magenta, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          'HELP & CONTACT',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10.5,
+                            color: ArcadeStyle.magenta,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _buildContactRow(
+                      icon: Icons.email_outlined,
+                      label: 'SUPPORT EMAIL',
+                      value: 'support@festivalbuddy.nl',
+                      iconColor: ArcadeStyle.cyan,
+                    ),
+                    const Divider(color: Colors.white12, height: 16),
+                    _buildContactRow(
+                      icon: Icons.health_and_safety_outlined,
+                      label: 'SAFETY & FIRST AID',
+                      value: '24/7 Stewards & Quiet Zones on venue grounds',
+                      iconColor: ArcadeStyle.green,
+                    ),
+                    const Divider(color: Colors.white12, height: 16),
+                    _buildContactRow(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      label: 'AI BUDDY CHATBOT',
+                      value: 'Tap the bottom AI Buddy banner for 24/7 answers',
+                      iconColor: ArcadeStyle.yellow,
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // 6. Social Media Section (Icons ONLY, NO texts as requested)
+              PixelCard(
+                strokeColor: ArcadeStyle.yellow.withValues(alpha: 0.7),
+                strokeWidth: 1.8,
+                fillColor: const Color(0xFF131124),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.share_rounded, color: ArcadeStyle.yellow, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          'FOLLOW OUR SOCIALS',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10.5,
+                            color: ArcadeStyle.yellow,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    // Icons ONLY with NO text labels
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _buildSocialIconTile(
+                          child: const Icon(Icons.camera_alt_rounded, color: ArcadeStyle.magentaHot, size: 22),
+                          glowColor: ArcadeStyle.magentaHot,
+                          onTap: () {},
+                        ),
+                        _buildSocialIconTile(
+                          child: const Icon(Icons.music_note_rounded, color: ArcadeStyle.cyan, size: 22),
+                          glowColor: ArcadeStyle.cyan,
+                          onTap: () {},
+                        ),
+                        _buildSocialIconTile(
+                          child: const Icon(Icons.play_arrow_rounded, color: Colors.redAccent, size: 24),
+                          glowColor: Colors.redAccent,
+                          onTap: () {},
+                        ),
+                        _buildSocialIconTile(
+                          child: const Icon(Icons.headphones_rounded, color: Color(0xFF1DB954), size: 22),
+                          glowColor: const Color(0xFF1DB954),
+                          onTap: () {},
+                        ),
+                        _buildSocialIconTile(
+                          child: const Icon(Icons.forum_rounded, color: Color(0xFF5865F2), size: 22),
+                          glowColor: const Color(0xFF5865F2),
+                          onTap: () {},
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -456,6 +425,99 @@ class SettingsPersonalizeSheet extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildAboutBadge(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.7), width: 1),
+      ),
+      child: Text(
+        label,
+        style: ArcadeStyle.pixel(
+          fontSize: 7.5,
+          color: color,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContactRow({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color iconColor,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: iconColor.withValues(alpha: 0.4), width: 1),
+          ),
+          child: Icon(icon, color: iconColor, size: 16),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: ArcadeStyle.pixel(
+                  fontSize: 7.5,
+                  color: iconColor,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                value,
+                style: ArcadeStyle.body(
+                  fontSize: 12,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSocialIconTile({
+    required Widget child,
+    required Color glowColor,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: glowColor.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: glowColor.withValues(alpha: 0.8), width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: glowColor.withValues(alpha: 0.3),
+              blurRadius: 8,
+            ),
+          ],
+        ),
+        child: Center(child: child),
+      ),
     );
   }
 }

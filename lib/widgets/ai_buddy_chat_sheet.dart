@@ -339,10 +339,12 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
                         ),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.send,
-                      color: Colors.black,
-                      size: 20,
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CustomPaint(
+                        painter: const RetroSendPaperPlanePainter(color: Colors.black),
+                      ),
                     ),
                   ),
                 ),
@@ -424,4 +426,41 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
       ),
     );
   }
+}
+
+/// Custom vector painter for the AI chat send icon (paper airplane).
+/// Bypasses font tree-shaking completely so it is guaranteed visible across all builds.
+class RetroSendPaperPlanePainter extends CustomPainter {
+  final Color color;
+  const RetroSendPaperPlanePainter({this.color = Colors.black});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    final path = Path();
+    path.moveTo(size.width * 0.12, size.height * 0.12);
+    path.lineTo(size.width * 0.95, size.height * 0.50);
+    path.lineTo(size.width * 0.12, size.height * 0.88);
+    path.lineTo(size.width * 0.36, size.height * 0.50);
+    path.close();
+
+    canvas.drawPath(path, paint);
+
+    final linePaint = Paint()
+      ..color = color.withValues(alpha: 0.35)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    canvas.drawLine(
+      Offset(size.width * 0.36, size.height * 0.50),
+      Offset(size.width * 0.95, size.height * 0.50),
+      linePaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

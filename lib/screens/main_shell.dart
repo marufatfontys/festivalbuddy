@@ -10,6 +10,7 @@ import 'profile_security_screen.dart';
 import 'settings_personalize_sheet.dart';
 import '../widgets/festival_banner_image.dart';
 import '../widgets/ai_buddy_chat_sheet.dart';
+import '../widgets/search_filter_sheet.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
@@ -112,6 +113,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   int _currentIndex = 0;
   late final PageController _pageController;
   final _searchCtrl = TextEditingController();
+  SearchFilterState _searchFilter = SearchFilterState();
   String? _selectedGenreFilter;
   bool _showFavoritesOnly = false;
 
@@ -370,6 +372,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
     );
   }
 
+  void _openSearchFilter() {
+    SearchFilterSheet.show(
+      context,
+      currentFilter: _searchFilter,
+      allFestivals: widget.appState.approvedFestivals,
+      currentQuery: _searchCtrl.text,
+      onApply: (updated) {
+        setState(() {
+          _searchFilter = updated;
+        });
+      },
+    );
+  }
+
   Widget _buildArcadeTabItem({
     required Widget icon,
     required String label,
@@ -599,7 +615,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 onTap: () => AiBuddyChatSheet.show(context),
                 child: SizedBox(
                   width: double.infinity,
-                  height: (MediaQuery.sizeOf(context).width * (237 / 852)).clamp(100.0, 130.0),
+                  height: (MediaQuery.sizeOf(context).width * (185 / 852)).clamp(78.0, 98.0),
                   child: buildFestivalBannerImage(
                     FigmaAssets.aiBuddyBannerDataUri,
                     fit: BoxFit.fill,
@@ -612,9 +628,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ),
                 ),
               ),
-              // Sleek, compact bottom navigation tab row matching Figma (no unused gaps or extra black padding)
+              // Sleek, compact bottom navigation tab row matching Figma (snug against Chat Buddy)
               Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                padding: const EdgeInsets.only(top: 1, bottom: 3),
                 child: Row(
                   children: [
                     if (isOrganizer) ...[
@@ -1014,45 +1030,23 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   // ============================================================================
-  // TAB 1: CLEAN, FLASHY VISUAL DISCOVERY FEED (WITH PERSONALIZED VIEW SUPPORT)
+  // TAB 1: CLEAN, FLASHY VISUAL DISCOVERY FEED (POWERED BY SEARCH & FILTERS)
   // ============================================================================
   Widget _buildSimpleVisualDiscoverTab(BuildContext context) {
     final appState = widget.appState;
-    final cleanQuery = AppState.sanitizeAndValidateInput(
-      _searchCtrl.text,
-      maxLength: 80,
-    ).toLowerCase();
 
-    final rankedRecommendations = appState.getRecommendedFestivals().where((rec) {
-      final f = rec.festival;
+    // Apply the robust search & filter engine
+    final filteredFestivals = _searchFilter.apply(
+      appState.approvedFestivals,
+      _searchCtrl.text,
+    ).where((f) {
       if (_showFavoritesOnly && !appState.isFavorite(f.id)) {
         return false;
       }
-      if (cleanQuery.isNotEmpty) {
-        final matchesBasic =
-            '${f.name} ${f.city} ${f.categoryLabel}'.toLowerCase().contains(cleanQuery);
-        final matchesLineupArtist =
-            f.lineup.any((slot) => slot.artist.toLowerCase().contains(cleanQuery));
-        if (!matchesBasic && !matchesLineupArtist) return false;
-      }
-      if (_selectedGenreFilter != null &&
-          !f.genres.contains(_selectedGenreFilter)) {
-        return false;
-      }
-
-      // Personalized Discovery Filter (configured from the 3-dot bottom-right button)
-      if (appState.isPersonalizedDiscoveryEnabled) {
-        final matchesGenre =
-            f.genres.any((g) => appState.selectedGenres.contains(g));
-        final matchesCity = appState.preferredDiscoveryCity == 'All Cities' ||
-            f.city
-                .toLowerCase()
-                .contains(appState.preferredDiscoveryCity.toLowerCase());
-        final matchesDistance =
-            f.distanceKm <= appState.maxPreferredDistanceKm;
-        if (!matchesGenre || !matchesCity || !matchesDistance) {
-          return false;
-        }
+      if (_selectedGenreFilter != null) {
+        final matchesGenre = f.genres.any((g) => g.toLowerCase() == _selectedGenreFilter!.toLowerCase());
+        final matchesCategory = f.categoryLabel.toLowerCase() == _selectedGenreFilter!.toLowerCase();
+        if (!matchesGenre && !matchesCategory) return false;
       }
       return true;
     }).toList();
@@ -1065,7 +1059,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-        // Sleek Search Bar (Festivals, Cities & Artist Lineups)
+        // Sleek Search Bar with Filter System (Festivals, Cities, Genres & Lineups)
         TextField(
           controller: _searchCtrl,
           onChanged: (_) => setState(() {}),
@@ -1087,10 +1081,35 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     },
                     icon: const Icon(Icons.clear_rounded, color: ArcadeStyle.cyan, size: 20),
                   ),
-                IconButton(
-                  tooltip: 'Personalize & Filter',
-                  onPressed: () => _openThreeDotSettingsMenu(),
-                  icon: const Icon(Icons.tune_rounded, color: ArcadeStyle.cyan, size: 20),
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: 'Filter Festivals',
+                      onPressed: () => _openSearchFilter(),
+                      icon: Icon(
+                        Icons.tune_rounded,
+                        color: _searchFilter.hasActiveFilters ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                        size: 20,
+                      ),
+                    ),
+                    if (_searchFilter.hasActiveFilters)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: ArcadeStyle.magentaHot,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(color: ArcadeStyle.magentaHot, blurRadius: 4, spreadRadius: 1),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -1098,7 +1117,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
             fillColor: ArcadeStyle.background,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(20),
-              borderSide: const BorderSide(color: ArcadeStyle.cyan, width: 1.5),
+              borderSide: BorderSide(
+                color: _searchFilter.hasActiveFilters ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                width: 1.5,
+              ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(20),
@@ -1108,56 +1130,53 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ),
 
-        // Personalized Discovery Active Banner (when enabled via 3-dot menu)
-        if (appState.isPersonalizedDiscoveryEnabled) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  const Color(0xFF7C3AED).withValues(alpha: 0.25),
-                  const Color(0xFFFF2E93).withValues(alpha: 0.25),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: const Color(0xFFFF2E93).withValues(alpha: 0.4),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 16,
-                  color: Color(0xFFFF2E93),
+        // Active Filter Indicators / Clear Pill
+        if (_searchFilter.hasActiveFilters) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: ArcadeStyle.magentaHot.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: ArcadeStyle.magentaHot, width: 1.2),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Personalized: ${appState.preferredDiscoveryCity} • ≤${appState.maxPreferredDistanceKm.round()} km',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.tune_rounded, size: 13, color: ArcadeStyle.magentaHot),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${_searchFilter.activeFilterCount} Active Filter${_searchFilter.activeFilterCount > 1 ? "s" : ""}',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 10,
+                        color: ArcadeStyle.yellow,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => setState(() => _searchFilter.reset()),
+                child: Text(
+                  'Reset Filters',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 10.5,
+                    color: ArcadeStyle.cyan,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: () =>
-                      appState.setPersonalizedDiscovery(enabled: false),
-                  child: const Text('Show All', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
 
         const SizedBox(height: 14),
 
-        // Simple Genre Pills matching Figma
+        // Simple Genre Pills matching Figma + Filter Pill
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1197,9 +1216,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
               _buildVibePill(
                 context,
-                label: 'Genres',
-                isSelected: false,
-                onTap: () => _openThreeDotSettingsMenu(),
+                label: 'Filters',
+                isSelected: _searchFilter.hasActiveFilters,
+                onTap: () => _openSearchFilter(),
               ),
             ],
           ),
@@ -1207,8 +1226,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         const SizedBox(height: 18),
 
-        if (rankedRecommendations.isEmpty)
+        if (filteredFestivals.isEmpty)
           Card(
+            color: ArcadeStyle.background,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: ArcadeStyle.magenta, width: 1.5),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -1216,20 +1240,34 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   const Icon(
                     Icons.tune_rounded,
                     size: 40,
-                    color: Color(0xFFA855F7),
+                    color: ArcadeStyle.cyan,
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'No festivals match your custom filter',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  Text(
+                    'No festivals match your search & filters',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ArcadeStyle.yellow,
+                      foregroundColor: Colors.black,
+                    ),
                     onPressed: () {
-                      setState(() => _selectedGenreFilter = null);
-                      appState.setPersonalizedDiscovery(enabled: false);
+                      setState(() {
+                        _selectedGenreFilter = null;
+                        _searchCtrl.clear();
+                        _searchFilter.reset();
+                      });
                     },
-                    child: const Text('Reset Personalized Filter'),
+                    child: Text(
+                      'Reset All Filters',
+                      style: ArcadeStyle.pixel(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
               ),
@@ -1237,8 +1275,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
 
         // Scrollable Feed of Flashy Visual Festival Cards
-        ...rankedRecommendations.map(
-          (rec) => _buildVisualFestivalThumbnailCard(context, rec),
+        ...filteredFestivals.map(
+          (fest) => _buildVisualFestivalThumbnailCard(context, fest),
         ),
 
         const SizedBox(height: 16),
@@ -1283,9 +1321,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   Widget _buildVisualFestivalThumbnailCard(
     BuildContext context,
-    RecommendationResult rec,
+    Festival festival,
   ) {
-    final festival = rec.festival;
     final isFav = widget.appState.isFavorite(festival.id);
     final cleanQuery = AppState.sanitizeAndValidateInput(
       _searchCtrl.text,
