@@ -848,41 +848,42 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Message is required' });
     }
 
-    // 1. If Python chatbot is running (e.g. on localhost:5000 or CHATBOT_URL), try forwarding
-    const chatbotUrl = process.env.CHATBOT_URL || 'http://127.0.0.1:5000/chat';
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      const pyRes = await fetch(chatbotUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message }),
-        signal: controller.signal
-      });
-      clearTimeout(timeout);
-      if (pyRes.ok) {
-        const pyData = await pyRes.json();
-        return res.json(pyData);
-      }
-    } catch (_) {}
+    // 1. If Python chatbot is running (e.g. configured via CHATBOT_URL), forward to it
+    const chatbotUrl = process.env.CHATBOT_URL;
+    if (chatbotUrl) {
+      try {
+        const pyRes = await fetch(chatbotUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message }),
+          signal: AbortSignal.timeout(3000)
+        });
+        if (pyRes.ok) {
+          const pyData = await pyRes.json();
+          return res.json(pyData);
+        }
+      } catch (_) {}
+    }
 
-    // 2. Direct Google Gemini 2.5 Flash API fallback using GEMINI_API_KEY if configured
+    // 2. Direct Google Gemini API call using GEMINI_API_KEY
     const geminiKey = process.env.GEMINI_API_KEY;
     if (geminiKey) {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+      const geminiModel = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
       const systemContext = `You are Festival Buddy's official AI assistant. Help festivalgoers with festivals, navigation, sustainability, tickets, and event schedules in the Netherlands. Active festivals: RockFest (18-19 May, Waalre, €35, Rock, shuttle from Eindhoven Station, free water points), ArtFest (24-25 June, Delft, €25, illuminated galleries, 5-min walk from Delft Centraal), FoodFest (1-2-3 July, Amsterdam, €25, street food, Metro 52 North Gate). Be friendly and concise. User: ${message}`;
       const geminiRes = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: systemContext }] }]
-        })
+        }),
+        signal: AbortSignal.timeout(25000)
       });
       if (geminiRes.ok) {
         const gData = await geminiRes.json();
         const replyText = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (replyText) {
-          return res.json({ reply: replyText, model: 'gemini-2.5-flash' });
+          return res.json({ reply: replyText, model: geminiModel });
         }
       }
     }

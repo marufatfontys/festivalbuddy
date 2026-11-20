@@ -211,8 +211,60 @@ class ApiService {
     }
   }
 
-  /// Sends a user question to the Festival Buddy AI Chatbot (Gemini 2.5 Flash)
+  static const String _geminiApiKey = 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
+
+  static Future<String> _callDirectGemini(String message) async {
+    const models = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+    final prompt = '''
+You are Festival Buddy's official AI assistant.
+Help festivalgoers with festivals, navigation, sustainability, tickets, and event schedules in the Netherlands.
+Active festivals:
+- RockFest (18-19 May, Waalre, €35, Rock music, live acts: The Electric Hawks, Neon Thunder. Shuttles from Eindhoven Station, 10 free tap water refill stations).
+- ArtFest (24-25 June, Delft, €25, illuminated galleries, visual arts, interactive sculptures. 5-min walk from Delft Centraal, free guarded bicycle parking).
+- FoodFest (1-2-3 July, Amsterdam, €25, artisan street food, culinary beats, acoustic live sessions. Metro 52 North Gate connection, public transit discount).
+
+Be friendly, concise, and helpful.
+User: $message
+''';
+
+    for (final model in models) {
+      try {
+        final uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$_geminiApiKey',
+        );
+        final res = await http.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'contents': [
+              {
+                'parts': [{'text': prompt}]
+              }
+            ]
+          }),
+        ).timeout(const Duration(seconds: 12));
+
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final text = data['candidates']?[0]?['content']?['parts']?[0]?['text'] as String?;
+          if (text != null && text.trim().isNotEmpty) {
+            return text.trim();
+          }
+        }
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  /// Sends a user question to the Festival Buddy AI Chatbot (Gemini)
   static Future<String> sendChatMessage(String message) async {
+    // 1. Direct call to Google Gemini with your API key
+    final directReply = await _callDirectGemini(message);
+    if (directReply.isNotEmpty) {
+      return directReply;
+    }
+
+    // 2. Fallback to Cloud Backend
     try {
       final uri = Uri.parse('$baseUrl/api/chat');
       final response = await http
@@ -221,13 +273,34 @@ class ApiService {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'message': message}),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        return data['reply'] as String? ?? 'I received your message!';
+        final reply = data['reply'] as String?;
+        if (reply != null && reply.trim().isNotEmpty) {
+          return reply.trim();
+        }
       }
     } catch (_) {}
+
+    // 3. Smart offline festival assistant fallback
+    final lower = message.toLowerCase();
+    if (lower.contains('water') || lower.contains('refill') || lower.contains('drink')) {
+      return '💧 Free Water Refills: RockFest has 10 free chilled tap water refill points, and ArtFest & FoodFest offer unlimited free drinking water. You can bring your own reusable cup or get a smart token cup at the entrance!';
+    }
+    if (lower.contains('rock') || lower.contains('rockfest')) {
+      return '🎸 RockFest is on 18-19 May in Waalre, Netherlands! Admission is €35. Headliners: The Electric Hawks & Neon Thunder. Shuttles run regularly from Eindhoven Centraal.';
+    }
+    if (lower.contains('art') || lower.contains('artfest')) {
+      return '🎨 ArtFest is on 24-25 June in Delft, Netherlands! Admission is €25. Features illuminated galleries and interactive sculptures, 5 min from Delft Centraal with free guarded bike parking.';
+    }
+    if (lower.contains('food') || lower.contains('foodfest')) {
+      return '🍔 FoodFest is on 1-2-3 July in Amsterdam! Admission is €25. Enjoy artisan food trucks and acoustic live sessions. Metro 52 connects right to the North Gate!';
+    }
+    if (lower.contains('cup') || lower.contains('reusable')) {
+      return '♻️ All Festival Buddy events use 100% reusable cups! Return your cup at any recycling station across the grounds for a token refund.';
+    }
 
     return 'Hey! I am Festival Buddy AI. Ask me about RockFest, ArtFest, or FoodFest, stages, lineups, tickets, or free water refill stations!';
   }
