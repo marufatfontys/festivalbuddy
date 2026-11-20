@@ -837,6 +837,77 @@ app.delete('/api/announcements/:id', async (req, res) => {
   }
 });
 
+// ============================================================================
+// 6. AI CHATBOT ROUTE (`/api/chat`)
+// Connects to Gemini 2.5 Flash / Chatbot Microservice
+// ============================================================================
+app.post('/api/chat', async (req, res) => {
+  try {
+    const { message } = req.body;
+    if (!message || !message.trim()) {
+      return res.status(400).json({ error: 'Message is required' });
+    }
+
+    // 1. If Python chatbot is running (e.g. on localhost:5000 or CHATBOT_URL), try forwarding
+    const chatbotUrl = process.env.CHATBOT_URL || 'http://127.0.0.1:5000/chat';
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const pyRes = await fetch(chatbotUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+      if (pyRes.ok) {
+        const pyData = await pyRes.json();
+        return res.json(pyData);
+      }
+    } catch (_) {}
+
+    // 2. Direct Google Gemini 2.5 Flash API fallback using GEMINI_API_KEY if configured
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey) {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+      const systemContext = `You are Festival Buddy's official AI assistant. Help festivalgoers with festivals, navigation, sustainability, tickets, and event schedules in the Netherlands. Active festivals: RockFest (18-19 May, Waalre, €35, Rock, shuttle from Eindhoven Station, free water points), ArtFest (24-25 June, Delft, €25, illuminated galleries, 5-min walk from Delft Centraal), FoodFest (1-2-3 July, Amsterdam, €25, street food, Metro 52 North Gate). Be friendly and concise. User: ${message}`;
+      const geminiRes = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: systemContext }] }]
+        })
+      });
+      if (geminiRes.ok) {
+        const gData = await geminiRes.json();
+        const replyText = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (replyText) {
+          return res.json({ reply: replyText, model: 'gemini-2.5-flash' });
+        }
+      }
+    }
+
+    // 3. Smart local offline fallback response
+    const lower = message.toLowerCase();
+    let localReply = "Hey! I'm Festival Buddy AI. Ask me about RockFest, ArtFest, or FoodFest, lineups, tickets, or free water refill stations!";
+    if (lower.includes('water') || lower.includes('drink') || lower.includes('refill')) {
+      localReply = "💧 Free Water Refills: RockFest has 10 free chilled tap water refill points, and ArtFest & FoodFest offer unlimited free drinking water. You can bring your own reusable cup or get a smart token cup at the entrance!";
+    } else if (lower.includes('rock') || lower.includes('rockfest')) {
+      localReply = "🎸 RockFest takes place on 18-19 May in Waalre, Netherlands! Admission is €35. Headliners include The Electric Hawks and Neon Thunder. Shuttles run regularly from Eindhoven Centraal.";
+    } else if (lower.includes('art') || lower.includes('artfest')) {
+      localReply = "🎨 ArtFest is on 24-25 June in Delft, Netherlands! Admission is €25. Features illuminated galleries, visual arts, and interactive sculptures, just a 5-min walk from Delft Centraal with free guarded bicycle parking.";
+    } else if (lower.includes('food') || lower.includes('foodfest')) {
+      localReply = "🍔 FoodFest is on 1-2-3 July in Amsterdam! Admission is €25. Enjoy artisan food trucks, world flavors, and acoustic live sessions. Take Metro 52 directly to the North Gate!";
+    } else if (lower.includes('cup') || lower.includes('reusable')) {
+      localReply = "♻️ Festival Buddy events use 100% reusable cups! Return your cup at any recycling station across the grounds for a token refund.";
+    }
+
+    res.json({ reply: localReply, model: 'festival-buddy-assistant' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = app;
 
 if (require.main === module && !process.env.VERCEL) {

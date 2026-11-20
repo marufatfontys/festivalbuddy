@@ -9,6 +9,7 @@ import 'organizer_studio_and_scanner.dart';
 import 'profile_security_screen.dart';
 import 'settings_personalize_sheet.dart';
 import '../widgets/festival_banner_image.dart';
+import '../widgets/ai_buddy_chat_sheet.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
@@ -585,7 +586,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               // Permanent AI Buddy Banner above tabs on ALL pages
               // Exact 852:237 aspect ratio extracted directly from Figma SVG ensures pixel-perfect proportion
               GestureDetector(
-                onTap: () => _openThreeDotSettingsMenu(),
+                onTap: () => AiBuddyChatSheet.show(context),
                 child: SizedBox(
                   width: double.infinity,
                   height: (MediaQuery.sizeOf(context).width * (237 / 852)).clamp(100.0, 130.0),

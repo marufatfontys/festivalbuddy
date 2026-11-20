@@ -210,4 +210,25 @@ class ApiService {
       return false;
     }
   }
+
+  /// Sends a user question to the Festival Buddy AI Chatbot (Gemini 2.5 Flash)
+  static Future<String> sendChatMessage(String message) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/chat');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'message': message}),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['reply'] as String? ?? 'I received your message!';
+      }
+    } catch (_) {}
+
+    return 'Hey! I am Festival Buddy AI. Ask me about RockFest, ArtFest, or FoodFest, stages, lineups, tickets, or free water refill stations!';
+  }
 }
