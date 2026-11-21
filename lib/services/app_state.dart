@@ -127,11 +127,13 @@ class AppState extends ChangeNotifier {
         _favoriteFestivalIds.addAll(savedFavorites);
       }
 
-      // 4. Restore Theme Preference
+      // 4. Restore Theme Preference, Avatar & Location Sharing
       final savedDark = prefs.getBool('saved_night_mode');
       if (savedDark != null) {
         isHighContrastNightMode = savedDark;
       }
+      visitorAvatarBase64 = prefs.getString('saved_visitor_avatar_base64');
+      isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? true;
 
       // Notify immediately so UI reflects saved state instantly (0ms lag)
       notifyListeners();
@@ -252,6 +254,12 @@ class AppState extends ChangeNotifier {
       }
 
       // Save Custom / Published Festivals (Festivals not originally in SampleData)
+      if (visitorAvatarBase64 != null) {
+        await prefs.setString('saved_visitor_avatar_base64', visitorAvatarBase64!);
+      } else {
+        await prefs.remove('saved_visitor_avatar_base64');
+      }
+      await prefs.setBool('saved_share_location_friends', isSharingLocationWithFriends);
       final sampleIds = SampleData.initialFestivals.map((f) => f.id).toSet();
       final customFestivals = _festivals.where((f) => !sampleIds.contains(f.id)).toList();
       final encoded = jsonEncode(customFestivals.map((f) => f.toJson()).toList());
@@ -1788,12 +1796,28 @@ class AppState extends ChangeNotifier {
   }
   String visitorAuthMethod = 'Google';
   String visitorUsername = '@maruf_fb84';
+  String? visitorAvatarBase64;
   String organizerAuthMethod = 'Email (Verified)';
   String? _pendingEmailVerificationCode;
   OrganizerKvkVerification? organizerKvkVerification;
 
-  // Device Location Service Toggle (Required for Auto-Pinning & Friend Map Pins)
+  // Device Location Service Toggle (Required for Pinning & Map)
   bool isDeviceLocationEnabled = true;
+
+  // Share My Location Toggle (Snapchat-style visibility to connected friends)
+  bool isSharingLocationWithFriends = true;
+
+  void setVisitorAvatar(String? base64) {
+    visitorAvatarBase64 = base64;
+    _savePersistedState();
+    notifyListeners();
+  }
+
+  void setLocationSharingWithFriends(bool enabled) {
+    isSharingLocationWithFriends = enabled;
+    _savePersistedState();
+    notifyListeners();
+  }
 
   void setDeviceLocationEnabled(bool enabled) {
     isDeviceLocationEnabled = enabled;
@@ -2088,7 +2112,7 @@ class AppState extends ChangeNotifier {
         avatarColor: const Color(0xFFFF2E93),
         statusText: 'At GreenPulse Open Air 🎶',
         isAddedFriend: true,
-        sharedLocation: 'Eindhoven • Kinetic Mainstage (80m)',
+        sharedLocation: null,
         latitude: 51.4518,
         longitude: 5.4572,
         venueX: 0.30,
@@ -2101,7 +2125,7 @@ class AppState extends ChangeNotifier {
         avatarColor: const Color(0xFF00E5FF),
         statusText: 'Heading to Neon Forest Stage',
         isAddedFriend: true,
-        sharedLocation: 'Eindhoven • North Gate Bike Hub',
+        sharedLocation: null,
         latitude: 51.4480,
         longitude: 5.4610,
         venueX: 0.58,
@@ -2114,7 +2138,7 @@ class AppState extends ChangeNotifier {
         avatarColor: const Color(0xFFA855F7),
         statusText: 'Chilling at Sunset Sessions ✨',
         isAddedFriend: true,
-        sharedLocation: 'Tilburg • Spoorpark Stage',
+        sharedLocation: null,
         latitude: 51.5612,
         longitude: 5.0770,
         venueX: 0.68,
@@ -2127,7 +2151,7 @@ class AppState extends ChangeNotifier {
         avatarColor: const Color(0xFF10B981),
         statusText: 'Ready for Horizon Beats!',
         isAddedFriend: true,
-        sharedLocation: 'Rotterdam • Harbor Arena',
+        sharedLocation: null,
         latitude: 51.8870,
         longitude: 4.4895,
         venueX: 0.78,

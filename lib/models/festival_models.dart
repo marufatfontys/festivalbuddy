@@ -190,13 +190,13 @@ class EcoCommitments {
 }
 
 enum MapPinCategory {
-  water('Free Water', Icons.water_drop_rounded, Color(0xFF00E5FF)),
+  water('Water Spots', Icons.water_drop_rounded, Color(0xFF00E5FF)),
   firstAid('First Aid', Icons.medical_services_rounded, Color(0xFFFF2E93)),
   quietZone('Quiet Zone', Icons.self_improvement_rounded, Color(0xFFA855F7)),
   stage('Stages', Icons.music_note_rounded, Color(0xFFFF8A00)),
-  recycling('Cups & Recycle', Icons.recycling_rounded, Color(0xFF10B981)),
+  recycling('Garbage Disposal', Icons.delete_rounded, Color(0xFF10B981)),
   toilet('Toilets', Icons.wc_rounded, Color(0xFF38BDF8)),
-  bikeParking('Bike & Shuttle', Icons.pedal_bike_rounded, Color(0xFFFBBF24));
+  bikeParking('Parking', Icons.local_parking_rounded, Color(0xFFFBBF24));
 
   const MapPinCategory(this.label, this.icon, this.color);
   final String label;
@@ -225,10 +225,10 @@ class MapPinPoint {
 }
 
 enum PersonalPinType {
-  tent('My Tent', Icons.holiday_village_rounded, Color(0xFF10B981)),
+  tent('Tent', Icons.holiday_village_rounded, Color(0xFF10B981)),
   car('Parked Car', Icons.directions_car_filled_rounded, Color(0xFF3B82F6)),
-  bike('My Bicycle', Icons.pedal_bike_rounded, Color(0xFFF59E0B)),
-  meetup('Friend Meetup', Icons.groups_rounded, Color(0xFFFF2E93));
+  bike('Bike', Icons.pedal_bike_rounded, Color(0xFFF59E0B)),
+  meetup('Meetup Point', Icons.handshake_rounded, Color(0xFFFF2E93));
 
   const PersonalPinType(this.label, this.icon, this.color);
   final String label;

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/festival_models.dart';
@@ -737,15 +738,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
             ),
           ),
 
-          // 3. Neon Glowing Profile Avatar Icon
+          // 3. Neon Glowing Profile Avatar Icon (with uploaded Profile Picture if set)
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: IconButton(
               tooltip: 'Profile & Security',
               onPressed: _openProfileScreen,
               icon: Container(
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
@@ -753,14 +754,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     width: 1.8,
                   ),
                 ),
-                child: const Icon(
-                  Icons.person_outline_rounded,
-                  size: 20,
-                  color: ArcadeStyle.magenta,
-                  shadows: [
-                    Shadow(color: Color(0xFFA855F7), blurRadius: 8),
-                  ],
-                ),
+                clipBehavior: Clip.antiAlias,
+                child: (appState.isVisitorAuthenticated &&
+                        appState.visitorAvatarBase64 != null &&
+                        appState.visitorAvatarBase64!.isNotEmpty)
+                    ? Image.memory(
+                        base64Decode(appState.visitorAvatarBase64!),
+                        fit: BoxFit.cover,
+                      )
+                    : const Icon(
+                        Icons.person_outline_rounded,
+                        size: 20,
+                        color: ArcadeStyle.magenta,
+                        shadows: [
+                          Shadow(color: Color(0xFFA855F7), blurRadius: 8),
+                        ],
+                      ),
               ),
             ),
           ),

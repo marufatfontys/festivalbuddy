@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -1130,6 +1131,8 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               '${appState.visitorEmail} • Signed in via ${appState.visitorAuthMethod}',
           icon: Icons.person_rounded,
           glowColor: ArcadeStyle.cyan,
+          avatarBase64: appState.visitorAvatarBase64,
+          onTapAvatar: _pickProfileAvatar,
         ),
         const SizedBox(height: 18),
         Row(
@@ -2058,13 +2061,52 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     );
   }
 
+  Future<void> _pickProfileAvatar() async {
+    try {
+      final picker = ImagePicker();
+      final XFile? picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 400,
+        maxHeight: 400,
+        imageQuality: 85,
+      );
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        widget.appState.setVisitorAvatar(base64Encode(bytes));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Profile picture updated! Visible to friends and on the map.'),
+              backgroundColor: Color(0xFF10B981),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')),
+        );
+      }
+    }
+  }
+
   Widget _buildProfileBanner({
     required String title,
     required String subtitle,
     String? badge,
     required IconData icon,
     Color glowColor = ArcadeStyle.magenta,
+    String? avatarBase64,
+    VoidCallback? onTapAvatar,
   }) {
+    Uint8List? avatarBytes;
+    if (avatarBase64 != null && avatarBase64.isNotEmpty) {
+      try {
+        avatarBytes = base64Decode(avatarBase64);
+      } catch (_) {}
+    }
+
     return PixelCard(
       strokeColor: glowColor,
       strokeWidth: 2,
@@ -2072,21 +2114,50 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: glowColor.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: glowColor, width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: glowColor.withValues(alpha: 0.3),
-                  blurRadius: 8,
+          GestureDetector(
+            onTap: onTapAvatar,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: glowColor.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: glowColor, width: 2.0),
+                    boxShadow: [
+                      BoxShadow(
+                        color: glowColor.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: avatarBytes != null
+                      ? Image.memory(avatarBytes, fit: BoxFit.cover)
+                      : Icon(icon, color: Colors.white, size: 28),
                 ),
+                if (onTapAvatar != null)
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: ArcadeStyle.magentaHot,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFF131124), width: 1.5),
+                      ),
+                      child: const Icon(
+                        Icons.camera_alt_rounded,
+                        color: Colors.white,
+                        size: 11,
+                      ),
+                    ),
+                  ),
               ],
             ),
-            child: Icon(icon, color: Colors.white, size: 26),
           ),
           const SizedBox(width: 14),
           Expanded(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -10,74 +11,74 @@ import '../services/app_state.dart';
 const String kCustomFestivalMapboxStyleUri =
     'mapbox://styles/marufatfontys/cmwbaxrda008e01s82twlb0i7';
 
-Future<Uint8List> _generatePinMarkerPng({
-  required String symbol,
+Future<Uint8List> _generateIconMarkerPng({
+  required IconData icon,
   required Color color,
   bool isStage = false,
-  bool isFriend = false,
 }) async {
-  // Woov-style 3D floating badge marker
   final recorder = ui.PictureRecorder();
-  // 108x120 canvas to include drop shadow, 3D pill badge, and ground pointer
   final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 108, 120));
 
-  // 1. Ground contact shadow (isometric oval)
+  // 1. Ground contact shadow
   final groundShadowPaint = Paint()
     ..color = Colors.black.withValues(alpha: 0.45)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0);
   canvas.drawOval(
-    Rect.fromCenter(center: const Offset(54, 110), width: 36, height: 14),
+    Rect.fromCenter(center: const Offset(54, 110), width: 34, height: 12),
     groundShadowPaint,
   );
 
-  // 2. Glow aura behind the badge (neon glow)
+  // 2. Glow aura behind the badge
   final glowPaint = Paint()
-    ..color = color.withValues(alpha: 0.50)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8.0);
-  canvas.drawCircle(const Offset(54, 48), 38, glowPaint);
+    ..color = color.withValues(alpha: 0.45)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.0);
+  canvas.drawCircle(const Offset(54, 48), 36, glowPaint);
 
-  // 3. Pointer pin tip pointing to ground
+  // 3. Pointer pin tip
   final pointerPath = Path()
     ..moveTo(54, 104)
-    ..lineTo(40, 68)
-    ..lineTo(68, 68)
+    ..lineTo(41, 68)
+    ..lineTo(67, 68)
     ..close();
-  final pointerPaint = Paint()..color = color;
-  canvas.drawPath(pointerPath, pointerPaint);
-
-  final pointerBorderPaint = Paint()
-    ..color = Colors.white
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 3.0;
-  canvas.drawPath(pointerPath, pointerBorderPaint);
-
-  // 4. Main 3D Floating Circle Badge
-  final mainCirclePaint = Paint()..color = color;
-  canvas.drawCircle(const Offset(54, 48), 36, mainCirclePaint);
-
-  // 5. White glossy border
-  final borderPaint = Paint()
-    ..color = Colors.white
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 4.0;
-  canvas.drawCircle(const Offset(54, 48), 36, borderPaint);
-
-  // 6. Stage crown or special ring indicator
-  if (isStage) {
-    final stageRingPaint = Paint()
-      ..color = const Color(0xFFFFD700)
+  canvas.drawPath(pointerPath, Paint()..color = color);
+  canvas.drawPath(
+    pointerPath,
+    Paint()
+      ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5;
-    canvas.drawCircle(const Offset(54, 48), 30, stageRingPaint);
+      ..strokeWidth = 2.8,
+  );
+
+  // 4. Main Floating Circle Badge
+  canvas.drawCircle(const Offset(54, 48), 34, Paint()..color = color);
+  canvas.drawCircle(
+    const Offset(54, 48),
+    34,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.8,
+  );
+
+  if (isStage) {
+    canvas.drawCircle(
+      const Offset(54, 48),
+      28,
+      Paint()
+        ..color = const Color(0xFFFFD700)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
+    );
   }
 
-  // 7. Inner Symbol / Emoji
+  // 5. Crisp Material Vector Icon
   final textPainter = TextPainter(
     text: TextSpan(
-      text: symbol,
+      text: String.fromCharCode(icon.codePoint),
       style: TextStyle(
-        fontSize: isFriend ? 24 : 26,
-        fontWeight: FontWeight.w900,
+        fontSize: 34,
+        fontFamily: icon.fontFamily,
+        package: icon.fontPackage,
         color: Colors.white,
       ),
     ),
@@ -94,23 +95,109 @@ Future<Uint8List> _generatePinMarkerPng({
   return byteData!.buffer.asUint8List();
 }
 
-String _categorySymbol(MapPinCategory cat) {
-  switch (cat) {
-    case MapPinCategory.water:
-      return '💧';
-    case MapPinCategory.firstAid:
-      return '🏥';
-    case MapPinCategory.stage:
-      return '🎵';
-    case MapPinCategory.quietZone:
-      return '🧘';
-    case MapPinCategory.toilet:
-      return '🚻';
-    case MapPinCategory.recycling:
-      return '♻️';
-    case MapPinCategory.bikeParking:
-      return '🚲';
+Future<Uint8List> _generateAvatarMarkerPng({
+  String? avatarBase64,
+  Color borderColor = const Color(0xFF00E5FF),
+  String fallbackInitial = '',
+}) async {
+  const double size = 104;
+  const double radius = 40;
+  const Offset center = Offset(size / 2, size / 2);
+
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, size, size));
+
+  // Glow aura
+  canvas.drawCircle(
+    center,
+    radius + 7,
+    Paint()
+      ..color = borderColor.withValues(alpha: 0.45)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.0),
+  );
+
+  // Base circle background
+  canvas.drawCircle(center, radius, Paint()..color = const Color(0xFF131124));
+
+  bool drewPhoto = false;
+  if (avatarBase64 != null && avatarBase64.isNotEmpty) {
+    try {
+      final bytes = base64Decode(avatarBase64);
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final srcImg = frame.image;
+
+      canvas.save();
+      canvas.clipPath(
+        Path()..addOval(Rect.fromCircle(center: center, radius: radius - 2)),
+      );
+      final srcRect = Rect.fromLTWH(
+        0,
+        0,
+        srcImg.width.toDouble(),
+        srcImg.height.toDouble(),
+      );
+      final dstRect = Rect.fromCircle(center: center, radius: radius - 2);
+      canvas.drawImageRect(srcImg, srcRect, dstRect, Paint()..filterQuality = FilterQuality.high);
+      canvas.restore();
+      drewPhoto = true;
+    } catch (_) {}
   }
+
+  if (!drewPhoto) {
+    canvas.drawCircle(center, radius - 2, Paint()..color = borderColor);
+    if (fallbackInitial.isNotEmpty) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: fallbackInitial.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+    } else {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(Icons.person_rounded.codePoint),
+          style: TextStyle(
+            fontSize: 38,
+            fontFamily: Icons.person_rounded.fontFamily,
+            package: Icons.person_rounded.fontPackage,
+            color: Colors.white,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+    }
+  }
+
+  // Crisp White + Neon Ring
+  canvas.drawCircle(
+    center,
+    radius,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.5,
+  );
+  canvas.drawCircle(
+    center,
+    radius + 2.5,
+    Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5,
+  );
+
+  final picture = recorder.endRecording();
+  final img = await picture.toImage(size.toInt(), size.toInt());
+  final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+  return byteData!.buffer.asUint8List();
 }
 
 class CompanionView extends StatefulWidget {
@@ -137,12 +224,16 @@ class _CompanionViewState extends State<CompanionView> {
   PersonalSavedPin? _selectedPersonalPin;
   BuddyFriend? _selectedFriendPin;
   StreamSubscription<Position>? _positionSub;
-  Position? _currentLiveGpsPosition;
   mbx.PointAnnotationManager? _pointManager;
   mbx.PointAnnotation? _userGpsAnnotation;
   mbx.CircleAnnotationManager? _circleManager;
   mbx.CircleAnnotation? _userCircleHalo;
   mbx.CircleAnnotation? _userCircleCore;
+
+  final Map<String, MapPinPoint> _annotationToMapPin = {};
+  final Map<String, PersonalSavedPin> _annotationToPersonalPin = {};
+  final Map<String, BuddyFriend> _annotationToFriendPin = {};
+  final List<mbx.PointAnnotation> _personalPinAnnotations = [];
 
   @override
   void dispose() {
@@ -173,7 +264,6 @@ class _CompanionViewState extends State<CompanionView> {
         ),
       );
       if (mounted) {
-        setState(() => _currentLiveGpsPosition = pos);
         _updateUserLiveMarker(pos.latitude, pos.longitude);
       }
     } catch (_) {}
@@ -185,9 +275,6 @@ class _CompanionViewState extends State<CompanionView> {
       ),
     ).listen((pos) {
       if (mounted) {
-        setState(() {
-          _currentLiveGpsPosition = pos;
-        });
         _updateUserLiveMarker(pos.latitude, pos.longitude);
       }
     });
@@ -226,7 +313,7 @@ class _CompanionViewState extends State<CompanionView> {
       } catch (_) {}
     }
 
-    // 2. High visibility pin badge
+    // 2. User Profile Picture Circle on the Map
     if (_pointManager != null) {
       try {
         final pt = mbx.Point(coordinates: mbx.Position(lng, lat));
@@ -234,19 +321,15 @@ class _CompanionViewState extends State<CompanionView> {
           _userGpsAnnotation!.geometry = pt;
           await _pointManager!.update(_userGpsAnnotation!);
         } else {
-          final gpsBytes = await _generatePinMarkerPng(
-            symbol: '📍',
-            color: const Color(0xFF00E5FF),
+          final avatarBytes = await _generateAvatarMarkerPng(
+            avatarBase64: widget.appState.visitorAvatarBase64,
+            borderColor: const Color(0xFF00E5FF),
           );
           _userGpsAnnotation = await _pointManager!.create(
             mbx.PointAnnotationOptions(
               geometry: pt,
-              image: gpsBytes,
-              iconSize: 0.75,
-              textField: 'You',
-              textColor: const Color(0xFF00E5FF).toARGB32(),
-              textSize: 12.0,
-              textOffset: [0.0, 1.8],
+              image: avatarBytes,
+              iconSize: 0.65,
             ),
           );
         }
@@ -288,7 +371,7 @@ class _CompanionViewState extends State<CompanionView> {
     try {
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight the whole Festival Area Perimeter with glowing purple polygon
+      // 1. Highlight the whole Festival Area Perimeter (Event Grounds Polygon)
       final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
       const deltaLat = 0.0035;
       const deltaLng = 0.0055;
@@ -303,73 +386,83 @@ class _CompanionViewState extends State<CompanionView> {
               mbx.Position(lng - deltaLng, lat - deltaLat),
             ]
           ]),
-          fillColor: const Color(0xFF7C3AED).withValues(alpha: 0.28).toARGB32(),
+          fillColor: const Color(0xFF7C3AED).withValues(alpha: 0.24).toARGB32(),
           fillOutlineColor: const Color(0xFFFF2E93).toARGB32(),
         ),
       );
 
-      // 2. Add visual icons with symbols for every venue spot (water, toilets, stages, medical)
+      // 2. Add clickable icon-only venue spots (stages can show name, facilities are icon-only)
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
+      _pointManager!.tapEvents(
+        onTap: (annotation) {
+          final mPin = _annotationToMapPin[annotation.id];
+          if (mPin != null) {
+            setState(() {
+              _selectedMapPin = mPin;
+              _selectedPersonalPin = null;
+              _selectedFriendPin = null;
+            });
+            return;
+          }
+          final pPin = _annotationToPersonalPin[annotation.id];
+          if (pPin != null) {
+            setState(() {
+              _selectedPersonalPin = pPin;
+              _selectedMapPin = null;
+              _selectedFriendPin = null;
+            });
+            return;
+          }
+          final fPin = _annotationToFriendPin[annotation.id];
+          if (fPin != null) {
+            setState(() {
+              _selectedFriendPin = fPin;
+              _selectedMapPin = null;
+              _selectedPersonalPin = null;
+            });
+          }
+        },
+      );
+
+      _annotationToMapPin.clear();
       for (final pin in widget.festival.mapPins) {
         final pLat = lat + (pin.y - 0.5) * 0.005;
         final pLng = lng + (pin.x - 0.5) * 0.007;
-        final symbol = _categorySymbol(pin.category);
-        final iconBytes = await _generatePinMarkerPng(
-          symbol: symbol,
+        final isStage = pin.category == MapPinCategory.stage;
+        final iconBytes = await _generateIconMarkerPng(
+          icon: pin.category.icon,
           color: pin.category.color,
+          isStage: isStage,
         );
 
-        _pointManager!.create(
+        final created = await _pointManager!.create(
           mbx.PointAnnotationOptions(
             geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
             image: iconBytes,
             iconSize: 0.65,
-            textField: pin.title,
+            textField: isStage ? pin.title : null,
             textColor: Colors.white.toARGB32(),
-            textSize: 11.5,
-            textOffset: [0.0, 1.8],
-          ),
-        );
-      }
-
-      // 3. Add Personal Pins (Car, Tent) with icon badges
-      final myPins = widget.appState.getPersonalPins(widget.festival.id);
-      for (final pPin in myPins) {
-        final pLat = lat + (pPin.y - 0.5) * 0.005;
-        final pLng = lng + (pPin.x - 0.5) * 0.007;
-        final symbol = pPin.type == PersonalPinType.car
-            ? '🚗'
-            : pPin.type == PersonalPinType.bike
-                ? '🚲'
-                : '⛺';
-        final iconBytes = await _generatePinMarkerPng(
-          symbol: symbol,
-          color: pPin.type.color,
-        );
-        _pointManager!.create(
-          mbx.PointAnnotationOptions(
-            geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-            image: iconBytes,
-            iconSize: 0.65,
-            textField: pPin.zoneLabel,
-            textColor: const Color(0xFF00E5FF).toARGB32(),
             textSize: 11.0,
-            textOffset: [0.0, 1.8],
+            textOffset: const [0.0, 1.8],
           ),
         );
+        _annotationToMapPin[created.id] = pin;
       }
 
-      // 4. Add Friend Pins & User GPS marker if location enabled
+      // 3. Add Personal Pins (Car, Bike, Meetup, Tent) with vector icon badges
+      await _refreshPersonalPinsOnMap();
+
+      // 4. Add Friend Pins ONLY if they have real shared locations
       if (widget.appState.isDeviceLocationEnabled) {
         for (final friend in widget.appState.myFriends) {
-          if (friend.sharedLocation != null) {
+          if (friend.sharedLocation != null && friend.sharedLocation!.isNotEmpty) {
             final fLat = lat + (friend.venueY - 0.5) * 0.005;
             final fLng = lng + (friend.venueX - 0.5) * 0.007;
-            final iconBytes = await _generatePinMarkerPng(
-              symbol: friend.name.characters.first,
-              color: friend.avatarColor,
+            final iconBytes = await _generateAvatarMarkerPng(
+              borderColor: friend.avatarColor,
+              fallbackInitial: friend.name.characters.first,
             );
-            _pointManager!.create(
+            final created = await _pointManager!.create(
               mbx.PointAnnotationOptions(
                 geometry: mbx.Point(coordinates: mbx.Position(fLng, fLat)),
                 image: iconBytes,
@@ -377,15 +470,48 @@ class _CompanionViewState extends State<CompanionView> {
                 textField: friend.name,
                 textColor: Colors.white.toARGB32(),
                 textSize: 11.0,
-                textOffset: [0.0, 1.8],
+                textOffset: const [0.0, 1.8],
               ),
             );
+            _annotationToFriendPin[created.id] = friend;
           }
         }
       }
     } catch (_) {}
 
     _listenToLiveLocation();
+  }
+
+  Future<void> _refreshPersonalPinsOnMap() async {
+    if (_pointManager == null) return;
+    try {
+      for (final ann in _personalPinAnnotations) {
+        await _pointManager!.delete(ann);
+        _annotationToPersonalPin.remove(ann.id);
+      }
+      _personalPinAnnotations.clear();
+
+      final lat = widget.festival.latitude;
+      final lng = widget.festival.longitude;
+      final myPins = widget.appState.getPersonalPins(widget.festival.id);
+      for (final pPin in myPins) {
+        final pLat = lat + (pPin.y - 0.5) * 0.005;
+        final pLng = lng + (pPin.x - 0.5) * 0.007;
+        final iconBytes = await _generateIconMarkerPng(
+          icon: pPin.type.icon,
+          color: pPin.type.color,
+        );
+        final created = await _pointManager!.create(
+          mbx.PointAnnotationOptions(
+            geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+            image: iconBytes,
+            iconSize: 0.68,
+          ),
+        );
+        _personalPinAnnotations.add(created);
+        _annotationToPersonalPin[created.id] = pPin;
+      }
+    } catch (_) {}
   }
 
   void _openFullScreenMapModal(BuildContext context, Festival fest) {
@@ -404,6 +530,7 @@ class _CompanionViewState extends State<CompanionView> {
       festivalId: widget.festival.id,
       type: type,
     );
+    _refreshPersonalPinsOnMap();
     if (_selectedPersonalPin?.type == type) {
       setState(() => _selectedPersonalPin = null);
     }
@@ -412,78 +539,56 @@ class _CompanionViewState extends State<CompanionView> {
     );
   }
 
-  // Requirement #6: Auto-detect location & pin spot (requires device location enabled)
-  void _triggerAutoDetectPin(PersonalPinType type, PersonalSavedPin? existing) async {
+  Future<void> _triggerPinSpot(PersonalPinType type, PersonalSavedPin? existing) async {
+    if (existing != null) {
+      setState(() {
+        _selectedPersonalPin = existing;
+        _selectedMapPin = null;
+        _selectedFriendPin = null;
+      });
+      _mapboxMap?.flyTo(
+        mbx.CameraOptions(
+          center: mbx.Point(coordinates: mbx.Position(existing.longitude, existing.latitude)),
+          zoom: 17.5,
+          pitch: 50.0,
+        ),
+        mbx.MapAnimationOptions(duration: 800),
+      );
+      return;
+    }
+
     if (!widget.appState.isDeviceLocationEnabled) {
       _showEnableLocationDialog(type);
       return;
     }
 
-    final autoPin = await widget.appState.autoDetectAndPinSpot(
+    final savedPin = await widget.appState.autoDetectAndPinSpot(
       festival: widget.festival,
       type: type,
     );
 
-    if (autoPin != null) {
+    if (savedPin != null) {
+      await _refreshPersonalPinsOnMap();
       setState(() {
-        _selectedPersonalPin = autoPin;
+        _selectedPersonalPin = savedPin;
         _selectedMapPin = null;
         _selectedFriendPin = null;
       });
+      _mapboxMap?.flyTo(
+        mbx.CameraOptions(
+          center: mbx.Point(coordinates: mbx.Position(savedPin.longitude, savedPin.latitude)),
+          zoom: 17.5,
+          pitch: 50.0,
+        ),
+        mbx.MapAnimationOptions(duration: 800),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              '📍 GPS Auto-Detected: ${autoPin.zoneLabel} pinned!',
-            ),
+            content: Text('${type.label}: ${savedPin.zoneLabel} pinned on map!'),
           ),
         );
       }
-    }
-  }
-
-  void _toggleGpsWithPermission(bool enable) async {
-    if (enable) {
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.deniedForever) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Location permission is permanently denied. Please enable in Settings.'),
-            ),
-          );
-        }
-        return;
-      }
-      widget.appState.setDeviceLocationEnabled(true);
-      _mapboxMap?.location.updateSettings(
-        mbx.LocationComponentSettings(
-          enabled: true,
-          pulsingEnabled: true,
-          pulsingColor: const Color(0xFF00E5FF).toARGB32(),
-          showAccuracyRing: true,
-          accuracyRingColor: const Color(0x3300E5FF).toARGB32(),
-          puckBearingEnabled: true,
-        ),
-      );
-      _listenToLiveLocation();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('📍 Live GPS Tracking & Auto-Pinning active!'),
-            backgroundColor: Color(0xFF10B981),
-          ),
-        );
-      }
-    } else {
-      widget.appState.setDeviceLocationEnabled(false);
-      _mapboxMap?.location.updateSettings(
-        mbx.LocationComponentSettings(enabled: false),
-      );
-      _positionSub?.cancel();
     }
   }
 
@@ -514,10 +619,10 @@ class _CompanionViewState extends State<CompanionView> {
             onPressed: () {
               widget.appState.setDeviceLocationEnabled(true);
               Navigator.pop(ctx);
-              _triggerAutoDetectPin(type, null);
+              _triggerPinSpot(type, null);
             },
-            icon: const Icon(Icons.gps_fixed_rounded),
-            label: const Text('Enable Location & Auto-Pin'),
+            icon: const Icon(Icons.location_on_rounded),
+            label: Text('Enable & Pin ${type.label}'),
           ),
         ],
       ),
@@ -583,47 +688,6 @@ class _CompanionViewState extends State<CompanionView> {
         ),
 
         const SizedBox(height: 12),
-
-        // Device Location Status Banner
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  widget.appState.isDeviceLocationEnabled
-                      ? Icons.gps_fixed_rounded
-                      : Icons.gps_off_rounded,
-                  size: 16,
-                  color: widget.appState.isDeviceLocationEnabled
-                      ? const Color(0xFF10B981)
-                      : Colors.orange,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  widget.appState.isDeviceLocationEnabled
-                      ? (_currentLiveGpsPosition != null
-                          ? 'GPS Live: ${_currentLiveGpsPosition!.latitude.toStringAsFixed(4)}°, ${_currentLiveGpsPosition!.longitude.toStringAsFixed(4)}°'
-                          : 'Live iPhone GPS Active')
-                      : 'GPS Disabled (Enable for Live Location)',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: widget.appState.isDeviceLocationEnabled
-                        ? const Color(0xFF10B981)
-                        : Colors.orange,
-                  ),
-                ),
-              ],
-            ),
-            Switch(
-              value: widget.appState.isDeviceLocationEnabled,
-              onChanged: (v) => _toggleGpsWithPermission(v),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 10),
 
         // Pure Interactive Vector Mapbox Canvas (Tapping opens Fullscreen)
         GestureDetector(
@@ -715,61 +779,79 @@ class _CompanionViewState extends State<CompanionView> {
                   ),
                 ),
 
-                // Quick Center on My Location Button
-                if (widget.appState.isDeviceLocationEnabled)
-                  Positioned(
-                    bottom: 12,
-                    right: 12,
-                    child: FloatingActionButton.small(
-                      heroTag: 'recenter_gps_mini_${widget.festival.id}',
-                      backgroundColor: const Color(0xFF131124),
-                      foregroundColor: const Color(0xFF00E5FF),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
-                          color: const Color(0xFF00E5FF).withValues(alpha: 0.6),
-                          width: 1.2,
-                        ),
-                      ),
-                      onPressed: () {
-                        if (_currentLiveGpsPosition != null) {
-                          _mapboxMap?.flyTo(
-                            mbx.CameraOptions(
-                              center: mbx.Point(
-                                coordinates: mbx.Position(
-                                  _currentLiveGpsPosition!.longitude,
-                                  _currentLiveGpsPosition!.latitude,
-                                ),
-                              ),
-                              zoom: 17.5,
-                              pitch: 45.0,
-                              bearing: 0.0,
-                            ),
-                            mbx.MapAnimationOptions(duration: 1000),
-                          );
-                        } else {
-                          _listenToLiveLocation();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Acquiring live GPS fix...')),
-                          );
-                        }
-                      },
-                      child: const Icon(Icons.my_location_rounded, size: 20),
+                // Transparent Tap Interceptor so tapping the map expands to full screen
+                Positioned.fill(
+                  bottom: 52,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => _openFullScreenMapModal(context, fest),
                     ),
                   ),
+                ),
 
-                // Transparent Tap Interceptor so tapping anywhere expands to full screen (ignoring FAB area)
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: 0.82,
-                      heightFactor: 0.85,
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: () => _openFullScreenMapModal(context, fest),
+                // Share My Location Toggle at bottom right of minimized map
+                Positioned(
+                  bottom: 12,
+                  right: 12,
+                  child: GestureDetector(
+                    onTap: () {
+                      final next = !widget.appState.isSharingLocationWithFriends;
+                      widget.appState.setLocationSharingWithFriends(next);
+                      setState(() {});
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            next
+                                ? 'Sharing location & pins with connected friends.'
+                                : 'Location & pins hidden from others.',
+                          ),
+                          duration: const Duration(seconds: 2),
                         ),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: widget.appState.isSharingLocationWithFriends
+                            ? const Color(0xFF10B981).withValues(alpha: 0.92)
+                            : const Color(0xFF131124).withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: widget.appState.isSharingLocationWithFriends
+                              ? Colors.white
+                              : Colors.white38,
+                          width: 1.2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            widget.appState.isSharingLocationWithFriends
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded,
+                            color: Colors.white,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            widget.appState.isSharingLocationWithFriends
+                                ? 'Share My Location'
+                                : 'Location Hidden',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -861,30 +943,13 @@ class _CompanionViewState extends State<CompanionView> {
 
         const SizedBox(height: 16),
 
-        // Auto-Detect Pin My Spot Row (with Location Enabled requirement)
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Auto-Detect & Pin Location',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-              ),
-            ),
-            Text(
-              widget.appState.isDeviceLocationEnabled
-                  ? 'GPS Ready'
-                  : 'Requires Location',
-              style: TextStyle(
-                fontSize: 12,
-                color: widget.appState.isDeviceLocationEnabled
-                    ? const Color(0xFF10B981)
-                    : Colors.orange,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
+        // Quick Pin Buttons (No "Auto" prefix)
+        const Text(
+          'Pin Locations',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 15,
+          ),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -893,17 +958,21 @@ class _CompanionViewState extends State<CompanionView> {
           children: PersonalPinType.values.map((type) {
             final existing =
                 personalPins.where((p) => p.type == type).firstOrNull;
+            final labelText = switch (type) {
+              PersonalPinType.car => existing != null ? 'Parked Car ✓' : 'Pin Parked Car',
+              PersonalPinType.bike => existing != null ? 'Bike ✓' : 'Pin Bike',
+              PersonalPinType.meetup => existing != null ? 'Meetup Point ✓' : 'Meetup Point',
+              PersonalPinType.tent => existing != null ? 'Tent ✓' : 'Pin Tent',
+            };
             return InputChip(
               avatar: Icon(type.icon, size: 17, color: type.color),
               selected: existing != null,
               showCheckmark: false,
               label: Text(
-                existing != null
-                    ? '${type.label} ✓ (Auto-Pinned)'
-                    : 'Auto-Pin ${type.label}',
+                labelText,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              onPressed: () => _triggerAutoDetectPin(type, existing),
+              onPressed: () => _triggerPinSpot(type, existing),
               onDeleted:
                   existing != null ? () => _unpinLocation(type) : null,
               deleteIcon: const Icon(Icons.close_rounded, size: 16),
@@ -978,6 +1047,13 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
   mbx.CircleAnnotationManager? _circleManager;
   mbx.CircleAnnotation? _userCircleHalo;
   mbx.CircleAnnotation? _userCircleCore;
+
+  MapPinPoint? _selectedMapPin;
+  PersonalSavedPin? _selectedPersonalPin;
+  BuddyFriend? _selectedFriendPin;
+  final Map<String, MapPinPoint> _annotationToMapPin = {};
+  final Map<String, PersonalSavedPin> _annotationToPersonalPin = {};
+  final Map<String, BuddyFriend> _annotationToFriendPin = {};
 
   @override
   void initState() {
@@ -1063,7 +1139,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       } catch (_) {}
     }
 
-    // 2. You pin badge
+    // 2. User Profile Picture Circle on the Map
     if (_pointManager != null) {
       try {
         final pt = mbx.Point(coordinates: mbx.Position(lng, lat));
@@ -1071,19 +1147,15 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
           _userGpsAnnotation!.geometry = pt;
           await _pointManager!.update(_userGpsAnnotation!);
         } else {
-          final gpsBytes = await _generatePinMarkerPng(
-            symbol: '📍',
-            color: const Color(0xFF00E5FF),
+          final avatarBytes = await _generateAvatarMarkerPng(
+            avatarBase64: widget.appState.visitorAvatarBase64,
+            borderColor: const Color(0xFF00E5FF),
           );
           _userGpsAnnotation = await _pointManager!.create(
             mbx.PointAnnotationOptions(
               geometry: pt,
-              image: gpsBytes,
-              iconSize: 0.75,
-              textField: 'You',
-              textColor: const Color(0xFF00E5FF).toARGB32(),
-              textSize: 12.0,
-              textOffset: [0.0, 1.8],
+              image: avatarBytes,
+              iconSize: 0.70,
             ),
           );
         }
@@ -1144,68 +1216,95 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       );
 
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
+      _pointManager!.tapEvents(
+        onTap: (annotation) {
+          final mPin = _annotationToMapPin[annotation.id];
+          if (mPin != null) {
+            setState(() {
+              _selectedMapPin = mPin;
+              _selectedPersonalPin = null;
+              _selectedFriendPin = null;
+            });
+            return;
+          }
+          final pPin = _annotationToPersonalPin[annotation.id];
+          if (pPin != null) {
+            setState(() {
+              _selectedPersonalPin = pPin;
+              _selectedMapPin = null;
+              _selectedFriendPin = null;
+            });
+            return;
+          }
+          final fPin = _annotationToFriendPin[annotation.id];
+          if (fPin != null) {
+            setState(() {
+              _selectedFriendPin = fPin;
+              _selectedMapPin = null;
+              _selectedPersonalPin = null;
+            });
+          }
+        },
+      );
 
-      // 2. Add visual icons for spots (venue facilities: water, toilet, stage, etc.)
+      // 2. Add clickable vector icons for venue spots (stages show name, facilities are icon-only)
+      _annotationToMapPin.clear();
       for (final pin in widget.festival.mapPins) {
         final pLat = lat + (pin.y - 0.5) * 0.005;
         final pLng = lng + (pin.x - 0.5) * 0.007;
-        final symbol = _categorySymbol(pin.category);
-        final iconBytes = await _generatePinMarkerPng(
-          symbol: symbol,
+        final isStage = pin.category == MapPinCategory.stage;
+        final iconBytes = await _generateIconMarkerPng(
+          icon: pin.category.icon,
           color: pin.category.color,
+          isStage: isStage,
         );
 
-        _pointManager!.create(
+        final created = await _pointManager!.create(
           mbx.PointAnnotationOptions(
             geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
             image: iconBytes,
             iconSize: 0.70,
-            textField: pin.title,
+            textField: isStage ? pin.title : null,
             textColor: Colors.white.toARGB32(),
-            textSize: 12.0,
-            textOffset: [0.0, 1.8],
+            textSize: 11.5,
+            textOffset: const [0.0, 1.8],
           ),
         );
+        _annotationToMapPin[created.id] = pin;
       }
 
-      // 3. Add personal pins (car, tent, bike)
+      // 3. Add personal pins (car, bike, meetup, tent)
+      _annotationToPersonalPin.clear();
       final myPins = widget.appState.getPersonalPins(widget.festival.id);
       for (final pPin in myPins) {
         final pLat = lat + (pPin.y - 0.5) * 0.005;
         final pLng = lng + (pPin.x - 0.5) * 0.007;
-        final symbol = pPin.type == PersonalPinType.car
-            ? '🚗'
-            : pPin.type == PersonalPinType.bike
-                ? '🚲'
-                : '⛺';
-        final iconBytes = await _generatePinMarkerPng(
-          symbol: symbol,
+        final iconBytes = await _generateIconMarkerPng(
+          icon: pPin.type.icon,
           color: pPin.type.color,
         );
-        _pointManager!.create(
+        final created = await _pointManager!.create(
           mbx.PointAnnotationOptions(
             geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
             image: iconBytes,
-            iconSize: 0.70,
-            textField: pPin.zoneLabel,
-            textColor: const Color(0xFF00E5FF).toARGB32(),
-            textSize: 11.5,
-            textOffset: [0.0, 1.8],
+            iconSize: 0.72,
           ),
         );
+        _annotationToPersonalPin[created.id] = pPin;
       }
 
-      // 4. Add friend pins if location enabled
+      // 4. Add friend pins ONLY if they have active real shared locations
+      _annotationToFriendPin.clear();
       if (widget.appState.isDeviceLocationEnabled) {
         for (final friend in widget.appState.myFriends) {
-          if (friend.sharedLocation != null) {
+          if (friend.sharedLocation != null && friend.sharedLocation!.isNotEmpty) {
             final fLat = lat + (friend.venueY - 0.5) * 0.005;
             final fLng = lng + (friend.venueX - 0.5) * 0.007;
-            final iconBytes = await _generatePinMarkerPng(
-              symbol: friend.name.characters.first,
-              color: friend.avatarColor,
+            final iconBytes = await _generateAvatarMarkerPng(
+              borderColor: friend.avatarColor,
+              fallbackInitial: friend.name.characters.first,
             );
-            _pointManager!.create(
+            final created = await _pointManager!.create(
               mbx.PointAnnotationOptions(
                 geometry: mbx.Point(coordinates: mbx.Position(fLng, fLat)),
                 image: iconBytes,
@@ -1213,9 +1312,10 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                 textField: friend.name,
                 textColor: Colors.white.toARGB32(),
                 textSize: 11.0,
-                textOffset: [0.0, 1.8],
+                textOffset: const [0.0, 1.8],
               ),
             );
+            _annotationToFriendPin[created.id] = friend;
           }
         }
       }
@@ -1238,65 +1338,20 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
           '${fest.name} Venue Map',
           style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Recenter Venue',
-            onPressed: () {
-              _mapboxMap?.setCamera(
-                mbx.CameraOptions(
-                  center: mbx.Point(
-                    coordinates: mbx.Position(fest.longitude, fest.latitude),
-                  ),
-                  zoom: 16.5,
-                  pitch: 58.0,
-                  bearing: -25.0,
-                ),
-              );
-            },
-            icon: const Icon(Icons.my_location_rounded, color: Color(0xFF00E5FF)),
-          ),
-        ],
       ),
       body: Column(
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             color: const Color(0xFF161426),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: const Row(
               children: [
-                const Row(
-                  children: [
-                    Icon(Icons.pinch_rounded, color: Color(0xFF00E5FF), size: 16),
-                    SizedBox(width: 6),
-                    Text(
-                      'Pinch or scroll to zoom & explore',
-                      style: TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
-                  ],
+                Icon(Icons.pinch_rounded, color: Color(0xFF00E5FF), size: 16),
+                SizedBox(width: 6),
+                Text(
+                  'Pinch or tap any icon for details',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
                 ),
-                if (widget.appState.isDeviceLocationEnabled)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.my_location_rounded, size: 12, color: Color(0xFF10B981)),
-                        SizedBox(width: 4),
-                        Text(
-                          'GPS Live',
-                          style: TextStyle(
-                            color: Color(0xFF10B981),
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
               ],
             ),
           ),
@@ -1309,58 +1364,68 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                     styleUri: kCustomFestivalMapboxStyleUri,
                     viewport: mbx.CameraViewportState(
                       center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
-                      zoom: 16.5,
-                      pitch: 58.0,
-                      bearing: -25.0,
+                      zoom: 15.6,
+                      pitch: 42.0,
+                      bearing: -15.0,
                     ),
                     onMapCreated: _onFullScreenMapboxCreated,
                   ),
                 ),
 
-                // Floating Locate Me FAB
-                if (widget.appState.isDeviceLocationEnabled)
+                // Selected Pin Detail Card in Fullscreen
+                if (_selectedMapPin != null || _selectedPersonalPin != null || _selectedFriendPin != null)
                   Positioned(
                     bottom: 76,
+                    left: 14,
                     right: 14,
-                    child: FloatingActionButton.small(
-                      heroTag: 'fullscreen_gps_fab_${widget.festival.id}',
-                      backgroundColor: const Color(0xFF131124),
-                      foregroundColor: const Color(0xFF00E5FF),
+                    child: Card(
+                      color: const Color(0xFF131124).withValues(alpha: 0.96),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
-                          color: const Color(0xFF00E5FF).withValues(alpha: 0.6),
-                          width: 1.2,
+                        borderRadius: BorderRadius.circular(18),
+                        side: const BorderSide(color: Color(0xFF00E5FF), width: 1.5),
+                      ),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: _selectedMapPin?.category.color ??
+                              _selectedPersonalPin?.type.color ??
+                              _selectedFriendPin!.avatarColor,
+                          child: _selectedMapPin != null
+                              ? Icon(_selectedMapPin!.category.icon, color: Colors.white)
+                              : _selectedPersonalPin != null
+                                  ? Icon(_selectedPersonalPin!.type.icon, color: Colors.white)
+                                  : Text(
+                                      _selectedFriendPin!.name.characters.first,
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                    ),
+                        ),
+                        title: Text(
+                          _selectedMapPin?.title ??
+                              (_selectedPersonalPin != null
+                                  ? '${_selectedPersonalPin!.type.label}: ${_selectedPersonalPin!.zoneLabel}'
+                                  : 'Friend: ${_selectedFriendPin!.name}'),
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                        subtitle: Text(
+                          _selectedMapPin != null
+                              ? '${_selectedMapPin!.subtitle} • ${_selectedMapPin!.statusBadge}'
+                              : _selectedPersonalPin != null
+                                  ? '${_selectedPersonalPin!.note} • ${_selectedPersonalPin!.latitude.toStringAsFixed(4)}° N, ${_selectedPersonalPin!.longitude.toStringAsFixed(4)}° E'
+                                  : '${_selectedFriendPin!.sharedLocation}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                          onPressed: () => setState(() {
+                            _selectedMapPin = null;
+                            _selectedPersonalPin = null;
+                            _selectedFriendPin = null;
+                          }),
                         ),
                       ),
-                      onPressed: () {
-                        if (_liveGpsPosition != null) {
-                          _mapboxMap?.flyTo(
-                            mbx.CameraOptions(
-                              center: mbx.Point(
-                                coordinates: mbx.Position(
-                                  _liveGpsPosition!.longitude,
-                                  _liveGpsPosition!.latitude,
-                                ),
-                              ),
-                              zoom: 17.5,
-                              pitch: 45.0,
-                              bearing: 0.0,
-                            ),
-                            mbx.MapAnimationOptions(duration: 1000),
-                          );
-                        } else {
-                          _startLocationTracking();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Acquiring live GPS fix...')),
-                          );
-                        }
-                      },
-                      child: const Icon(Icons.my_location_rounded, size: 20),
                     ),
                   ),
 
-                // Woov-style Floating Quick-Jump Stage & Spot Bar
+                // Floating Quick-Jump Bottom Bar: Event, Water Spots, Garbage Disposal, Toilets, Parking + Stages
                 Positioned(
                   bottom: 24,
                   left: 12,
@@ -1370,57 +1435,138 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                     child: Row(
                       children: [
                         _buildQuickFocusPill(
-                          icon: '🏟️',
-                          label: 'Overview',
+                          iconData: Icons.festival_rounded,
+                          label: 'Event',
                           onTap: () {
                             _mapboxMap?.flyTo(
                               mbx.CameraOptions(
                                 center: mbx.Point(
                                   coordinates: mbx.Position(fest.longitude, fest.latitude),
                                 ),
-                                zoom: 16.5,
-                                pitch: 58.0,
-                                bearing: -25.0,
+                                zoom: 15.6,
+                                pitch: 42.0,
+                                bearing: -15.0,
                               ),
                               mbx.MapAnimationOptions(duration: 1200),
                             );
                           },
                         ),
-                        if (widget.appState.isDeviceLocationEnabled)
-                          _buildQuickFocusPill(
-                            icon: '📍',
-                            label: 'My Location',
-                            onTap: () {
-                              if (_liveGpsPosition != null) {
-                                _mapboxMap?.flyTo(
-                                  mbx.CameraOptions(
-                                    center: mbx.Point(
-                                      coordinates: mbx.Position(
-                                        _liveGpsPosition!.longitude,
-                                        _liveGpsPosition!.latitude,
-                                      ),
-                                    ),
-                                    zoom: 17.5,
-                                    pitch: 45.0,
-                                    bearing: 0.0,
-                                  ),
-                                  mbx.MapAnimationOptions(duration: 1000),
-                                );
-                              } else {
-                                _startLocationTracking();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Acquiring live GPS fix...')),
-                                );
-                              }
-                            },
-                          ),
+                        _buildQuickFocusPill(
+                          iconData: Icons.water_drop_rounded,
+                          label: 'Water Spots',
+                          onTap: () {
+                            final pin = fest.mapPins.firstWhere(
+                              (p) => p.category == MapPinCategory.water,
+                              orElse: () => fest.mapPins.first,
+                            );
+                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
+                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
+                            setState(() {
+                              _selectedMapPin = pin;
+                              _selectedPersonalPin = null;
+                              _selectedFriendPin = null;
+                            });
+                            _mapboxMap?.flyTo(
+                              mbx.CameraOptions(
+                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+                                zoom: 17.8,
+                                pitch: 52.0,
+                                bearing: 0.0,
+                              ),
+                              mbx.MapAnimationOptions(duration: 1000),
+                            );
+                          },
+                        ),
+                        _buildQuickFocusPill(
+                          iconData: Icons.delete_rounded,
+                          label: 'Garbage Disposal',
+                          onTap: () {
+                            final pin = fest.mapPins.firstWhere(
+                              (p) => p.category == MapPinCategory.recycling,
+                              orElse: () => fest.mapPins.first,
+                            );
+                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
+                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
+                            setState(() {
+                              _selectedMapPin = pin;
+                              _selectedPersonalPin = null;
+                              _selectedFriendPin = null;
+                            });
+                            _mapboxMap?.flyTo(
+                              mbx.CameraOptions(
+                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+                                zoom: 17.8,
+                                pitch: 52.0,
+                                bearing: 0.0,
+                              ),
+                              mbx.MapAnimationOptions(duration: 1000),
+                            );
+                          },
+                        ),
+                        _buildQuickFocusPill(
+                          iconData: Icons.wc_rounded,
+                          label: 'Toilets',
+                          onTap: () {
+                            final pin = fest.mapPins.firstWhere(
+                              (p) => p.category == MapPinCategory.toilet,
+                              orElse: () => fest.mapPins.first,
+                            );
+                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
+                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
+                            setState(() {
+                              _selectedMapPin = pin;
+                              _selectedPersonalPin = null;
+                              _selectedFriendPin = null;
+                            });
+                            _mapboxMap?.flyTo(
+                              mbx.CameraOptions(
+                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+                                zoom: 17.8,
+                                pitch: 52.0,
+                                bearing: 0.0,
+                              ),
+                              mbx.MapAnimationOptions(duration: 1000),
+                            );
+                          },
+                        ),
+                        _buildQuickFocusPill(
+                          iconData: Icons.local_parking_rounded,
+                          label: 'Parking',
+                          onTap: () {
+                            final pin = fest.mapPins.firstWhere(
+                              (p) => p.category == MapPinCategory.bikeParking,
+                              orElse: () => fest.mapPins.first,
+                            );
+                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
+                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
+                            setState(() {
+                              _selectedMapPin = pin;
+                              _selectedPersonalPin = null;
+                              _selectedFriendPin = null;
+                            });
+                            _mapboxMap?.flyTo(
+                              mbx.CameraOptions(
+                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+                                zoom: 17.8,
+                                pitch: 52.0,
+                                bearing: 0.0,
+                              ),
+                              mbx.MapAnimationOptions(duration: 1000),
+                            );
+                          },
+                        ),
                         ...fest.mapPins.where((p) => p.category == MapPinCategory.stage).map((stage) {
                           return _buildQuickFocusPill(
-                            icon: '🎵',
+                            iconData: Icons.music_note_rounded,
                             label: stage.title,
                             onTap: () {
                               final sLat = fest.latitude + (stage.y - 0.5) * 0.005;
                               final sLng = fest.longitude + (stage.x - 0.5) * 0.007;
+                              setState(() {
+                                _selectedMapPin = stage;
+                                _selectedPersonalPin = null;
+                                _selectedFriendPin = null;
+                              });
                               _mapboxMap?.flyTo(
                                 mbx.CameraOptions(
                                   center: mbx.Point(coordinates: mbx.Position(sLng, sLat)),
@@ -1433,47 +1579,6 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                             },
                           );
                         }),
-                        _buildQuickFocusPill(
-                          icon: '💧',
-                          label: 'Water Points',
-                          onTap: () {
-                            final waterPin = fest.mapPins.firstWhere(
-                              (p) => p.category == MapPinCategory.water,
-                              orElse: () => fest.mapPins.first,
-                            );
-                            final wLat = fest.latitude + (waterPin.y - 0.5) * 0.005;
-                            final wLng = fest.longitude + (waterPin.x - 0.5) * 0.007;
-                            _mapboxMap?.flyTo(
-                              mbx.CameraOptions(
-                                center: mbx.Point(coordinates: mbx.Position(wLng, wLat)),
-                                zoom: 17.8,
-                                pitch: 55.0,
-                                bearing: 0.0,
-                              ),
-                              mbx.MapAnimationOptions(duration: 1200),
-                            );
-                          },
-                        ),
-                        if (widget.appState.isDeviceLocationEnabled)
-                          _buildQuickFocusPill(
-                            icon: '📍',
-                            label: 'My Spot',
-                            onTap: () {
-                              final targetLng = _liveGpsPosition?.longitude ?? fest.longitude;
-                              final targetLat = _liveGpsPosition?.latitude ?? fest.latitude;
-                              _mapboxMap?.flyTo(
-                                mbx.CameraOptions(
-                                  center: mbx.Point(
-                                    coordinates: mbx.Position(targetLng, targetLat),
-                                  ),
-                                  zoom: 18.0,
-                                  pitch: 60.0,
-                                  bearing: 0.0,
-                                ),
-                                mbx.MapAnimationOptions(duration: 1000),
-                              );
-                            },
-                          ),
                       ],
                     ),
                   ),
@@ -1487,7 +1592,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
   }
 
   Widget _buildQuickFocusPill({
-    required String icon,
+    required IconData iconData,
     required String label,
     required VoidCallback onTap,
   }) {
@@ -1518,7 +1623,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(icon, style: const TextStyle(fontSize: 14)),
+                Icon(iconData, size: 15, color: const Color(0xFF00E5FF)),
                 const SizedBox(width: 6),
                 Text(
                   label,
