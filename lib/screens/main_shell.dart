@@ -1,6 +1,5 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 import 'festival_detail_screen.dart';
@@ -11,6 +10,7 @@ import 'settings_personalize_sheet.dart';
 import '../widgets/festival_banner_image.dart';
 import '../widgets/ai_buddy_chat_sheet.dart';
 import '../widgets/search_filter_sheet.dart';
+import '../widgets/digital_pass_sheet.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
@@ -200,23 +200,28 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   void _openNotificationsSheet(BuildContext context) {
     final appState = widget.appState;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
     final userNotifs = appState.notifications
         .where((n) => n.targetRole == role || n.targetRole == 'all')
         .toList();
+    final announcements = appState.systemAnnouncements.where((a) => a.isActive).toList();
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: ArcadeStyle.background,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: ArcadeStyle.magenta, width: 2),
+      backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(
+          color: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
+          width: 2,
+        ),
       ),
       builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.55,
-        minChildSize: 0.35,
-        maxChildSize: 0.85,
+        initialChildSize: 0.65,
+        minChildSize: 0.40,
+        maxChildSize: 0.90,
         expand: false,
         builder: (_, scrollController) => Column(
           children: [
@@ -224,38 +229,52 @@ class _MainShellScreenState extends State<MainShellScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: Row(
                 children: [
-                  const Icon(Icons.notifications_active_rounded, color: ArcadeStyle.magenta, size: 22),
+                  Icon(
+                    Icons.notifications_active_rounded,
+                    color: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
+                    size: 22,
+                  ),
                   const SizedBox(width: 10),
                   Text(
-                    'PUSH NOTIFICATIONS',
+                    'NOTIFICATIONS & ANNOUNCEMENTS',
                     style: ArcadeStyle.pixel(
-                      fontSize: 11,
-                      color: ArcadeStyle.yellow,
+                      fontSize: 10,
+                      color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const Spacer(),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                    ),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(color: Colors.white12, height: 1),
+            Divider(
+              color: isDark ? Colors.white12 : const Color(0xFFCBD5E1),
+              height: 1,
+            ),
             Expanded(
-              child: userNotifs.isEmpty
+              child: (userNotifs.isEmpty && announcements.isEmpty)
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.notifications_off_outlined, size: 40, color: Colors.white30),
+                          Icon(
+                            Icons.notifications_off_outlined,
+                            size: 40,
+                            color: isDark ? Colors.white30 : const Color(0xFF94A3B8),
+                          ),
                           const SizedBox(height: 12),
                           Text(
                             'NO NOTIFICATIONS YET',
                             style: ArcadeStyle.pixel(
                               fontSize: 9,
-                              color: Colors.white70,
+                              color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -263,55 +282,198 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           Text(
                             role == 'organizer'
                                 ? 'You will be notified when your festival or account is approved.'
-                                : 'You will be notified when newly approved festivals drop!',
-                            style: ArcadeStyle.body(fontSize: 11, color: Colors.white38),
+                                : 'You will be notified when newly approved festivals or announcements drop!',
+                            style: ArcadeStyle.body(
+                              fontSize: 11,
+                              color: isDark ? Colors.white38 : ArcadeStyle.daylightTextSecondary,
+                            ),
                             textAlign: TextAlign.center,
                           ),
                         ],
                       ),
                     )
-                  : ListView.separated(
+                  : ListView(
                       controller: scrollController,
                       padding: const EdgeInsets.all(16),
-                      itemCount: userNotifs.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, idx) {
-                        final notif = userNotifs[idx];
-                        return Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: const Color(0xFF7C3AED).withValues(alpha: 0.2),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 1. Official Admin System Announcements Section
+                        if (announcements.isNotEmpty) ...[
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      notif.title,
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                    ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF2E93).withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: const Color(0xFFFF2E93), width: 1.2),
+                                ),
+                                child: Text(
+                                  'OFFICIAL BROADCAST',
+                                  style: ArcadeStyle.pixel(
+                                    fontSize: 8,
+                                    color: const Color(0xFFFF2E93),
+                                    fontWeight: FontWeight.bold,
                                   ),
-                                  Text(
-                                    '${notif.timestamp.hour.toString().padLeft(2, '0')}:${notif.timestamp.minute.toString().padLeft(2, '0')}',
-                                    style: const TextStyle(fontSize: 11, color: Colors.grey),
-                                  ),
-                                ],
+                                ),
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(width: 8),
                               Text(
-                                notif.body,
-                                style: const TextStyle(fontSize: 12.5, height: 1.4),
+                                'ADMIN ANNOUNCEMENTS',
+                                style: ArcadeStyle.pixel(
+                                  fontSize: 9,
+                                  color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
-                        );
-                      },
+                          const SizedBox(height: 10),
+                          ...announcements.map((ann) => Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF1E1B2E)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: const Color(0xFFFF2E93).withValues(alpha: 0.6),
+                                    width: 1.5,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFFFF2E93).withValues(alpha: 0.12),
+                                      blurRadius: 10,
+                                      spreadRadius: 1,
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.campaign_rounded,
+                                          color: Color(0xFFFF2E93),
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            ann.title,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 14.5,
+                                              color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                            ),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF7C3AED).withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            ann.category,
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF7C3AED),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      ann.message,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                        color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Published ${ann.createdAt.day}/${ann.createdAt.month}/${ann.createdAt.year} • Admin Desk',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                          const SizedBox(height: 10),
+                          Divider(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+                          const SizedBox(height: 10),
+                        ],
+
+                        // 2. Standard Push Notifications
+                        if (userNotifs.isNotEmpty) ...[
+                          Text(
+                            'ACTIVITY ALERTS',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 9,
+                              color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ...userNotifs.map((notif) => Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF161426)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFF7C3AED).withValues(alpha: 0.3)
+                                        : const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            notif.title,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13.5,
+                                              color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${notif.timestamp.hour.toString().padLeft(2, '0')}:${notif.timestamp.minute.toString().padLeft(2, '0')}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: isDark ? Colors.grey : ArcadeStyle.daylightTextSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      notif.body,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                        color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                        ],
+                      ],
                     ),
             ),
           ],
@@ -392,6 +554,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Expanded(
       child: InkResponse(
         onTap: onTap,
@@ -410,9 +573,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: ArcadeStyle.pixel(
-                  fontSize: 10,
-                  color: isSelected ? ArcadeStyle.yellow : Colors.white,
+                  fontSize: 8.5,
+                  letterSpacing: -0.2,
+                  color: isSelected
+                      ? (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                      : (isDark ? Colors.white : ArcadeStyle.daylightTextSecondary),
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
@@ -439,6 +606,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = widget.appState;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     // Requirement 1: Guest mode and Visitor mode MUST show Discover tab!
     // Only an explicitly authenticated Organizer sees the "Published" tab.
     final isOrganizer = appState.isOrganizerAuthenticated;
@@ -507,16 +675,16 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'FESTIVAL',
                   style: ArcadeStyle.pixel(
                     fontSize: 12,
-                    color: ArcadeStyle.cyanLight,
-                    shadows: ArcadeStyle.cyanGlow,
+                    color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
+                    shadows: isDark ? ArcadeStyle.cyanGlow : null,
                   ),
                 ),
                 Text(
                   'BUDDY',
                   style: ArcadeStyle.pixel(
                     fontSize: 14,
-                    color: ArcadeStyle.magentaHot,
-                    shadows: ArcadeStyle.magentaGlow,
+                    color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
+                    shadows: isDark ? ArcadeStyle.magentaGlow : null,
                   ),
                 ),
               ],
@@ -534,11 +702,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
             },
             icon: Icon(
               _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              color: ArcadeStyle.magentaHot,
+              color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
               size: 24,
-              shadows: const [
-                Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
-              ],
+              shadows: isDark
+                  ? const [
+                      Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
+                    ]
+                  : null,
             ),
           ),
 
@@ -547,19 +717,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
             tooltip: 'Notifications',
             onPressed: () => _openNotificationsSheet(context),
             icon: Badge(
-              backgroundColor: ArcadeStyle.yellow,
+              backgroundColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
               textColor: Colors.black,
-              isLabelVisible: appState.notifications.any((n) {
-                final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
-                return n.targetRole == role || n.targetRole == 'all';
-              }),
-              child: const Icon(
+              isLabelVisible: appState.systemAnnouncements.any((a) => a.isActive) ||
+                  appState.notifications.any((n) {
+                    final role = appState.isOrganizerAuthenticated ? 'organizer' : 'visitor';
+                    return n.targetRole == role || n.targetRole == 'all';
+                  }),
+              child: Icon(
                 Icons.notifications_none_rounded,
                 size: 24,
-                color: ArcadeStyle.yellow,
-                shadows: [
-                  Shadow(color: Color(0xFFFFCC00), blurRadius: 10),
-                ],
+                color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
+                shadows: isDark
+                    ? const [
+                        Shadow(color: Color(0xFFFFCC00), blurRadius: 10),
+                      ]
+                    : null,
               ),
             ),
           ),
@@ -603,7 +776,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         children: bodyChildren,
       ),
       bottomNavigationBar: Container(
-        color: ArcadeStyle.background,
+        color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
         child: SafeArea(
           top: false,
           child: Column(
@@ -612,7 +785,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               // Permanent AI Buddy Banner above tabs on ALL pages
               // Exact 852:237 aspect ratio extracted directly from Figma SVG ensures pixel-perfect proportion
               GestureDetector(
-                onTap: () => AiBuddyChatSheet.show(context),
+                onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
                 child: SizedBox(
                   width: double.infinity,
                   height: (MediaQuery.sizeOf(context).width * (185 / 852)).clamp(78.0, 98.0),
@@ -650,7 +823,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
                           size: 22,
                         ),
-                        label: 'Create Studio',
+                        label: 'Create',
                         isSelected: safeIndex == 1,
                         onTap: () => _onTabSelected(1),
                       ),
@@ -761,27 +934,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
         children: [
           // Header Card
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: isAccountApproved
-                    ? const [Color(0xFF7C3AED), Color(0xFFFF2E93)]
-                    : [Colors.amber.shade800, Colors.deepOrange.shade700],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
+          PixelCard(
+            strokeColor: isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber,
+            strokeWidth: 2.0,
+            fillColor: const Color(0xFF131124),
+            padding: const EdgeInsets.all(16),
             child: Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    shape: BoxShape.circle,
+                    color: (isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber).withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber,
+                      width: 1.2,
+                    ),
                   ),
                   child: Icon(
                     isAccountApproved ? Icons.stadium_rounded : Icons.hourglass_top_rounded,
-                    color: Colors.white,
+                    color: isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber,
                     size: 24,
                   ),
                 ),
@@ -792,21 +964,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     children: [
                       Text(
                         appState.organizerName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 17,
+                        style: ArcadeStyle.pixel(
+                          color: ArcadeStyle.yellow,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 6),
                       Text(
                         isAccountApproved
-                            ? 'Account Approved ✓ • ${approved.length} Live • ${pending.length} Pending'
-                            : '⏳ Account Pending Admin Approval — Pull down to refresh status',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                            ? 'Approved ✓ • ${approved.length} Live • ${pending.length} Pending'
+                            : '⏳ Pending Admin Approval — Pull down to refresh',
+                        style: ArcadeStyle.pixel(
+                          color: Colors.white70,
+                          fontSize: 9,
                         ),
                       ),
                     ],
@@ -819,53 +990,54 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
           // If Organizer Account is NOT yet approved by Admin, show Pending Account Approval Notice
           if (!isAccountApproved) ...[
-            Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Colors.amber, width: 1.5),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.pending_actions_rounded, color: Colors.amber),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text(
-                            'Organizer Account Pending Approval',
-                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
+            PixelCard(
+              strokeColor: Colors.amber,
+              strokeWidth: 1.8,
+              fillColor: const Color(0xFF131124),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.pending_actions_rounded, color: Colors.amber, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'ORGANIZER PENDING APPROVAL',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10,
+                            color: Colors.amber,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Your KVK registration and Government ID application has been sent to the Admin Panel (pending_organizer_accounts database).\n\nYou can navigate through the app, but publishing new festival events is locked until an administrator approves your organizer account.',
-                      style: TextStyle(fontSize: 13, height: 1.4),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          await appState.refreshFromBackend();
-                        },
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('Check Approval Status Now'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Your KVK registration has been sent to the Admin Panel.\n\nYou can explore the app, but publishing new events will unlock once an administrator approves your organizer profile.',
+                    style: ArcadeStyle.body(fontSize: 12, color: Colors.white70),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: ArcadeStyle.cyan),
+                        foregroundColor: ArcadeStyle.cyan,
+                      ),
+                      onPressed: () async {
+                        await appState.refreshFromBackend();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: Text(
+                        'CHECK STATUS NOW',
+                        style: ArcadeStyle.pixel(fontSize: 9.5, fontWeight: FontWeight.bold),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 20),
@@ -877,70 +1049,95 @@ class _MainShellScreenState extends State<MainShellScreen> {
               const Icon(Icons.pending_actions_rounded, color: Colors.amber, size: 18),
               const SizedBox(width: 8),
               Text(
-                'Pending Admin Approval (${pending.length})',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                'PENDING APPROVAL (${pending.length})',
+                style: ArcadeStyle.pixel(
+                  fontSize: 10.5,
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           if (pending.isEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF10B981), size: 20),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'All your festivals have been approved and published to the public Discover feed!',
-                        style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-                      ),
+            PixelCard(
+              strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
+              strokeWidth: 1.2,
+              fillColor: const Color(0xFF0D0B18),
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle_outline_rounded, color: ArcadeStyle.green, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'All your festivals have been verified and published to Discover!',
+                      style: ArcadeStyle.pixel(color: Colors.white70, fontSize: 9.5),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             )
           else
             ...pending.map(
-              (f) => Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: Colors.amber.withValues(alpha: 0.5)),
-                ),
-                child: ListTile(
+              (f) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: PixelCard(
+                  strokeColor: Colors.amber.withValues(alpha: 0.7),
+                  strokeWidth: 1.5,
+                  fillColor: const Color(0xFF131124),
+                  padding: const EdgeInsets.all(12),
                   onTap: () => _openFestivalDetails(f),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: buildFestivalBannerImage(
-                        f.bannerImagePath,
-                        fallbackWidget: Container(
-                          color: Colors.amber.withValues(alpha: 0.2),
-                          child: const Icon(Icons.hourglass_top_rounded, color: Colors.amber),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: buildFestivalBannerImage(
+                            f.bannerImagePath,
+                            fallbackWidget: Container(
+                              color: Colors.amber.withValues(alpha: 0.2),
+                              child: const Icon(Icons.hourglass_top_rounded, color: Colors.amber),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  title: Text(f.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(
-                    '${f.city} • ${f.dates} • €${f.priceEur.toStringAsFixed(0)}\nStatus: Awaiting Admin Verification',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'Pending',
-                      style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 11),
-                    ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              f.name,
+                              style: ArcadeStyle.pixel(
+                                fontSize: 11,
+                                color: ArcadeStyle.yellow,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${f.city} • ${f.dates} • €${f.priceEur.toStringAsFixed(0)}',
+                              style: ArcadeStyle.body(fontSize: 11, color: Colors.white60),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.amber, width: 1),
+                        ),
+                        child: Text(
+                          'PENDING',
+                          style: ArcadeStyle.pixel(fontSize: 8.5, color: Colors.amber, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -951,76 +1148,94 @@ class _MainShellScreenState extends State<MainShellScreen> {
           // Live Published Section
           Row(
             children: [
-              const Icon(Icons.verified_rounded, color: Color(0xFF10B981), size: 18),
+              const Icon(Icons.verified_rounded, color: ArcadeStyle.green, size: 18),
               const SizedBox(width: 8),
               Text(
-                'Live Published Festivals (${approved.length})',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                'LIVE FESTIVALS (${approved.length})',
+                style: ArcadeStyle.pixel(
+                  fontSize: 10.5,
+                  color: ArcadeStyle.green,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           if (approved.isEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Center(
-                  child: Text(
-                    'No published festivals yet. Submit a new event to publish!',
-                    style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-                  ),
+            PixelCard(
+              strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.4),
+              strokeWidth: 1.2,
+              fillColor: const Color(0xFF0D0B18),
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: Text(
+                  'No published festivals yet. Tap "Create" tab to submit a new event!',
+                  style: ArcadeStyle.pixel(color: Colors.white70, fontSize: 9.5),
+                  textAlign: TextAlign.center,
                 ),
               ),
             )
           else
             ...approved.map(
-              (f) => Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: ListTile(
+              (f) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: PixelCard(
+                  strokeColor: ArcadeStyle.magenta,
+                  strokeWidth: 1.8,
+                  fillColor: const Color(0xFF131124),
+                  padding: const EdgeInsets.all(12),
                   onTap: () => _openFestivalDetails(f),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: buildFestivalBannerImage(
-                        f.bannerImagePath,
-                        fallbackWidget: Container(
-                          color: f.primaryColor.withValues(alpha: 0.2),
-                          child: Icon(f.coverIcon, color: f.primaryColor),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: buildFestivalBannerImage(
+                            f.bannerImagePath,
+                            fallbackWidget: Container(
+                              color: f.primaryColor.withValues(alpha: 0.2),
+                              child: Icon(f.coverIcon, color: f.primaryColor),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  title: Row(
-                    children: [
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: Text(f.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              f.name,
+                              style: ArcadeStyle.pixel(
+                                fontSize: 11.5,
+                                color: ArcadeStyle.yellow,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${f.city} • ${f.dates} • €${f.priceEur.toStringAsFixed(0)}',
+                              style: ArcadeStyle.body(fontSize: 11, color: Colors.white60),
+                            ),
+                          ],
+                        ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
+                          color: ArcadeStyle.green.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: ArcadeStyle.green, width: 1),
                         ),
-                        child: const Text(
-                          'Public Live',
-                          style: TextStyle(
-                            color: Color(0xFF10B981),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 10.5,
-                          ),
+                        child: Text(
+                          'LIVE',
+                          style: ArcadeStyle.pixel(fontSize: 8.5, color: ArcadeStyle.green, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
                   ),
-                  subtitle: Text(
-                    '${f.city} • ${f.dates} • €${f.priceEur.toStringAsFixed(0)} • ${f.ticketsSoldInApp} tickets reserved',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
                 ),
               ),
             ),
@@ -1062,14 +1277,25 @@ class _MainShellScreenState extends State<MainShellScreen> {
         // Sleek Search Bar with Filter System (Festivals, Cities, Genres & Lineups)
         TextField(
           controller: _searchCtrl,
+          style: TextStyle(
+            color: Theme.of(context).brightness == Brightness.dark ? Colors.white : ArcadeStyle.daylightText,
+            fontSize: 14,
+          ),
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             hintText: 'Search festivals, artists, or cities...',
             hintStyle: ArcadeStyle.pixel(
-              fontSize: 11,
-              color: Colors.white54,
+              fontSize: 10,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? Colors.white54
+                  : ArcadeStyle.daylightTextSecondary,
             ),
-            prefixIcon: const Icon(Icons.search_rounded, color: ArcadeStyle.cyan),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? ArcadeStyle.cyan
+                  : ArcadeStyle.daylightCyan,
+            ),
             suffixIcon: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1079,7 +1305,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       _searchCtrl.clear();
                       setState(() {});
                     },
-                    icon: const Icon(Icons.clear_rounded, color: ArcadeStyle.cyan, size: 20),
+                    icon: Icon(
+                      Icons.clear_rounded,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? ArcadeStyle.cyan
+                          : ArcadeStyle.daylightCyan,
+                      size: 20,
+                    ),
                   ),
                 Stack(
                   alignment: Alignment.center,
@@ -1089,7 +1321,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       onPressed: () => _openSearchFilter(),
                       icon: Icon(
                         Icons.tune_rounded,
-                        color: _searchFilter.hasActiveFilters ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                        color: _searchFilter.hasActiveFilters
+                            ? (Theme.of(context).brightness == Brightness.dark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                            : (Theme.of(context).brightness == Brightness.dark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan),
                         size: 20,
                       ),
                     ),
@@ -1114,17 +1348,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ],
             ),
             filled: true,
-            fillColor: ArcadeStyle.background,
+            fillColor: Theme.of(context).brightness == Brightness.dark
+                ? ArcadeStyle.background
+                : Colors.white,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(20),
               borderSide: BorderSide(
-                color: _searchFilter.hasActiveFilters ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+                color: _searchFilter.hasActiveFilters
+                    ? (Theme.of(context).brightness == Brightness.dark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                    : (Theme.of(context).brightness == Brightness.dark ? ArcadeStyle.cyan : const Color(0xFFCBD5E1)),
                 width: 1.5,
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(20),
-              borderSide: const BorderSide(color: ArcadeStyle.cyanBright, width: 2),
+              borderSide: BorderSide(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? ArcadeStyle.cyanBright
+                    : ArcadeStyle.daylightCyan,
+                width: 2,
+              ),
             ),
             contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
           ),
@@ -1543,368 +1786,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   void _openTicketFullScreenModal(UserTicket ticket) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _buildTicketFullScreenView(ctx, ticket),
-    );
-  }
-
-  Widget _buildTicketFullScreenView(BuildContext ctx, UserTicket ticket) {
-    final theme = Theme.of(ctx);
-    final isDark = theme.brightness == Brightness.dark;
     final fest = widget.appState.allFestivals.firstWhere(
       (f) => f.id == ticket.festivalId,
       orElse: () => widget.appState.allFestivals.first,
     );
-
-    return Container(
-      height: MediaQuery.of(ctx).size.height * 0.90,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131124) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        border: Border.all(
-          color: const Color(0xFF7C3AED).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Column(
-        children: [
-          // Drag handle
-          Container(
-            margin: const EdgeInsets.only(top: 12, bottom: 8),
-            width: 44,
-            height: 5,
-            decoration: BoxDecoration(
-              color: Colors.grey.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          // Header Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.confirmation_number_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Text(
-                      'Official Digital Pass',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 18,
-                      ),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          // Ticket Body
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-              children: [
-                // Top Visual Header Card
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [fest.primaryColor, fest.secondaryColor],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: fest.primaryColor.withValues(alpha: 0.3),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    children: [
-                      if (fest.bannerImagePath != null)
-                        Positioned.fill(
-                          child: buildFestivalBannerImage(fest.bannerImagePath, fit: BoxFit.cover),
-                        ),
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          gradient: fest.bannerImagePath != null
-                              ? LinearGradient(
-                                  colors: [
-                                    Colors.black.withValues(alpha: 0.8),
-                                    Colors.black.withValues(alpha: 0.4),
-                                  ],
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                )
-                              : null,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            ticket.dates,
-                            style: ArcadeStyle.pixel(
-                              fontSize: 11,
-                              color: ArcadeStyle.yellow,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: ArcadeStyle.cyan.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: ArcadeStyle.cyan, width: 1),
-                            ),
-                            child: Text(
-                              ticket.ticketId,
-                              style: ArcadeStyle.pixel(
-                                fontSize: 9,
-                                color: ArcadeStyle.cyan,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        ticket.festivalName,
-                        style: ArcadeStyle.pixel(
-                          fontSize: 15,
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-                const SizedBox(height: 24),
-
-                // Large Central Retro Neon QR Code Section
-                Center(
-                  child: PixelCard(
-                    strokeColor: ArcadeStyle.magentaHot,
-                    strokeWidth: 2.2,
-                    fillColor: const Color(0xFF0D0B18),
-                    stepSize: 6.0,
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CustomPaint(
-                          size: const Size(200, 200),
-                          painter: _TicketQrCodePainter(seed: ticket.ticketId.hashCode),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'HOLD NEAR GATE SCANNER',
-                          style: ArcadeStyle.pixel(
-                            fontSize: 10,
-                            color: ArcadeStyle.cyan,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // Attendee Details
-                PixelCard(
-                  strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.5),
-                  strokeWidth: 1.5,
-                  fillColor: const Color(0xFF131124),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Name',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: Colors.white70,
-                            ),
-                          ),
-                          Flexible(
-                            child: Text(
-                              ticket.ownerName,
-                              style: ArcadeStyle.pixel(
-                                fontSize: 10,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 18, color: Colors.white12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Shuttle Pass',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: Colors.white70,
-                            ),
-                          ),
-                          Text(
-                            ticket.includesFreeShuttlePass ? 'Yes' : 'No',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: ticket.includesFreeShuttlePass ? ArcadeStyle.green : Colors.white60,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 18, color: Colors.white12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Reusable Cup',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: Colors.white70,
-                            ),
-                          ),
-                          Text(
-                            ticket.reusableCupTokenIncluded ? '1' : '0',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              color: ArcadeStyle.yellow,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Venue & Location Details Section at Bottom (Clickable to open Maps)
-                PixelCard(
-                  strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
-                  strokeWidth: 1.5,
-                  fillColor: const Color(0xFF131124),
-                  padding: const EdgeInsets.all(16),
-                  onTap: () async {
-                    final query = Uri.encodeComponent('${fest.name}, ${fest.venueAddress}, ${fest.city}');
-                    final appleMapsUrl = Uri.parse('https://maps.apple.com/?q=$query');
-                    final googleMapsUrl = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-                    if (await canLaunchUrl(appleMapsUrl)) {
-                      await launchUrl(appleMapsUrl, mode: LaunchMode.externalApplication);
-                    } else if (await canLaunchUrl(googleMapsUrl)) {
-                      await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
-                    }
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.location_on_rounded, color: ArcadeStyle.magentaHot, size: 18),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Venue & Location',
-                                style: ArcadeStyle.pixel(
-                                  fontSize: 11,
-                                  color: ArcadeStyle.yellow,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: ArcadeStyle.magenta.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: ArcadeStyle.magenta, width: 1),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Maps',
-                                  style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.magentaHot),
-                                ),
-                                const SizedBox(width: 3),
-                                const Icon(Icons.open_in_new_rounded, size: 10, color: ArcadeStyle.magentaHot),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        fest.venueAddress,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${fest.city} • ${fest.publicTransportInfo}',
-                        style: const TextStyle(
-                          color: Colors.white60,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+    DigitalPassSheet.show(context, ticket: ticket, festival: fest);
   }
 
   // ============================================================================
@@ -2194,58 +2080,6 @@ class _FestivalThumbnailPosterPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FestivalThumbnailPosterPainter oldDelegate) =>
-      oldDelegate.seed != seed;
-}
-
-class _TicketQrCodePainter extends CustomPainter {
-  const _TicketQrCodePainter({required this.seed});
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final magentaPaint = Paint()
-      ..color = ArcadeStyle.magentaHot
-      ..style = PaintingStyle.fill;
-    final cyanPaint = Paint()
-      ..color = ArcadeStyle.cyan
-      ..style = PaintingStyle.fill;
-    final darkPaint = Paint()
-      ..color = const Color(0xFF0D0B18)
-      ..style = PaintingStyle.fill;
-
-    final cellW = size.width / 16;
-    final cellH = size.height / 16;
-    final rnd = Random(seed);
-
-    void drawMarker(double startX, double startY) {
-      canvas.drawRect(Rect.fromLTWH(startX, startY, cellW * 4, cellH * 4), magentaPaint);
-      canvas.drawRect(Rect.fromLTWH(startX + cellW, startY + cellH, cellW * 2, cellH * 2), darkPaint);
-      canvas.drawRect(Rect.fromLTWH(startX + cellW * 1.3, startY + cellH * 1.3, cellW * 1.4, cellH * 1.4), cyanPaint);
-    }
-
-    drawMarker(0, 0);
-    drawMarker(size.width - cellW * 4, 0);
-    drawMarker(0, size.height - cellH * 4);
-
-    for (int r = 0; r < 16; r++) {
-      for (int c = 0; c < 16; c++) {
-        final inTopLeft = r < 5 && c < 5;
-        final inTopRight = r < 5 && c > 10;
-        final inBottomLeft = r > 10 && c < 5;
-        if (!inTopLeft && !inTopRight && !inBottomLeft) {
-          if (rnd.nextDouble() > 0.45) {
-            canvas.drawRect(
-              Rect.fromLTWH(c * cellW + 0.5, r * cellH + 0.5, cellW - 1, cellH - 1),
-              rnd.nextBool() ? cyanPaint : Paint()..color = ArcadeStyle.cyanLight,
-            );
-          }
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _TicketQrCodePainter oldDelegate) =>
       oldDelegate.seed != seed;
 }
 

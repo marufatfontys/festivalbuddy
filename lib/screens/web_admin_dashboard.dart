@@ -17,9 +17,10 @@ class WebAdminDashboardScreen extends StatefulWidget {
 }
 
 class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
-  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Reports, 4: Audit Logs
+  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs
   String _festivalSearchQuery = '';
   String _organizerFilter = 'All';
+  bool _isDarkMode = false; // Default: clean, professional enterprise light theme
 
   @override
   void initState() {
@@ -45,177 +46,217 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = widget.appState.isHighContrastNightMode;
+    final isDark = _isDarkMode;
     final screenWidth = MediaQuery.of(context).size.width;
     final isWide = screenWidth >= 900;
 
-    return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0F0D1C) : const Color(0xFFF4F3FA),
-      body: Row(
-        children: [
-          // Left Sidebar for Admin Navigation
-          NavigationRail(
-            backgroundColor: isDark ? const Color(0xFF161426) : Colors.white,
-            extended: isWide,
-            selectedIndex: _selectedNavIndex,
-            onDestinationSelected: (idx) => setState(() => _selectedNavIndex = idx),
-            leading: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.shield_rounded, color: Colors.white, size: 22),
-                  ),
-                  if (isWide) ...[
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    return Theme(
+      data: isDark
+          ? ThemeData.dark().copyWith(
+              scaffoldBackgroundColor: const Color(0xFF0F172A),
+              cardColor: const Color(0xFF1E293B),
+              dividerColor: const Color(0xFF334155),
+              colorScheme: ColorScheme.dark(
+                primary: const Color(0xFF7C3AED),
+                surface: const Color(0xFF1E293B),
+              ),
+            )
+          : ThemeData.light().copyWith(
+              scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+              cardColor: Colors.white,
+              dividerColor: const Color(0xFFE2E8F0),
+              colorScheme: const ColorScheme.light(
+                primary: Color(0xFF7C3AED),
+                surface: Colors.white,
+              ),
+            ),
+      child: Builder(
+        builder: (ctx) {
+          final currentTheme = Theme.of(ctx);
+          return Scaffold(
+            backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+            body: Row(
+              children: [
+                // Left Sidebar for Admin Navigation
+                NavigationRail(
+                  backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  extended: isWide,
+                  selectedIndex: _selectedNavIndex,
+                  onDestinationSelected: (idx) => setState(() => _selectedNavIndex = idx),
+                  leading: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'Festival Buddy',
-                          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-                        ),
-                        Text(
-                          'Web Admin Console',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.bold,
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
                           ),
+                          child: const Icon(Icons.shield_rounded, color: Colors.white, size: 22),
                         ),
+                        if (isWide) ...[
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Festival Buddy',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                ),
+                              ),
+                              Text(
+                                'Enterprise Admin Console',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: currentTheme.colorScheme.primary,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
-                  ],
-                ],
-              ),
-            ),
-            trailing: Expanded(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 20),
-                  child: IconButton(
-                    tooltip: 'Toggle Night Mode',
-                    icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-                    onPressed: () => widget.appState.toggleNightMode(),
                   ),
-                ),
-              ),
-            ),
-            destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                selectedIcon: Icon(Icons.dashboard_rounded),
-                label: Text('Overview'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.festival_outlined),
-                selectedIcon: Icon(Icons.festival_rounded),
-                label: Text('Festival Control'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.verified_user_outlined),
-                selectedIcon: Icon(Icons.verified_user_rounded),
-                label: Text('Organizer Queue'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.campaign_outlined),
-                selectedIcon: Icon(Icons.campaign_rounded),
-                label: Text('Announcements'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.report_problem_outlined),
-                selectedIcon: Icon(Icons.report_problem_rounded),
-                label: Text('Visitor Reports'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.lock_clock_outlined),
-                selectedIcon: Icon(Icons.lock_clock_rounded),
-                label: Text('Audit Logs'),
-              ),
-            ],
-          ),
-          const VerticalDivider(thickness: 1, width: 1),
-
-          // Main Admin Content Area
-          Expanded(
-            child: Column(
-              children: [
-                // Top Admin App Bar
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF161426) : Colors.white,
-                    border: Border(
-                      bottom: BorderSide(
-                        color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E0FF),
+                  trailing: Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 20),
+                        child: IconButton(
+                          tooltip: isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+                          icon: Icon(
+                            isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                            color: isDark ? Colors.amber : const Color(0xFF475569),
+                          ),
+                          onPressed: () => setState(() => _isDarkMode = !_isDarkMode),
+                        ),
                       ),
                     ),
                   ),
-                  child: Row(
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.dashboard_outlined),
+                      selectedIcon: Icon(Icons.dashboard_rounded),
+                      label: Text('Overview'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.festival_outlined),
+                      selectedIcon: Icon(Icons.festival_rounded),
+                      label: Text('Festival Control'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.verified_user_outlined),
+                      selectedIcon: Icon(Icons.verified_user_rounded),
+                      label: Text('Organizer Queue'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.campaign_outlined),
+                      selectedIcon: Icon(Icons.campaign_rounded),
+                      label: Text('Announcements'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.report_problem_outlined),
+                      selectedIcon: Icon(Icons.report_problem_rounded),
+                      label: Text('Visitor Reports'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.lock_clock_outlined),
+                      selectedIcon: Icon(Icons.lock_clock_rounded),
+                      label: Text('Audit Logs'),
+                    ),
+                  ],
+                ),
+                VerticalDivider(
+                  thickness: 1,
+                  width: 1,
+                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                ),
+
+                // Main Admin Content Area
+                Expanded(
+                  child: Column(
                     children: [
-                      Text(
-                        _getSectionTitle(_selectedNavIndex),
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                      ),
-                      const Spacer(),
-                      Chip(
-                        avatar: const CircleAvatar(
-                          backgroundColor: Color(0xFF10B981),
-                          radius: 5,
-                        ),
-                        label: const Text('Backend API: Online (Port 3000)', style: TextStyle(fontSize: 11.5)),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      const SizedBox(width: 12),
+                      // Top Admin App Bar
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                         decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
+                          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                          border: Border(
+                            bottom: BorderSide(
+                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.admin_panel_settings_rounded, size: 16, color: Color(0xFF7C3AED)),
-                            const SizedBox(width: 6),
                             Text(
-                              widget.appState.currentUserEmail ?? 'admin@festivalbuddy.nl',
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                              _getSectionTitle(_selectedNavIndex),
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            const Spacer(),
+                            Chip(
+                              avatar: const CircleAvatar(
+                                backgroundColor: Color(0xFF10B981),
+                                radius: 5,
+                              ),
+                              label: const Text('Backend API: Online (Port 3000)', style: TextStyle(fontSize: 11.5)),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: currentTheme.colorScheme.primary.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.admin_panel_settings_rounded, size: 16, color: Color(0xFF7C3AED)),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    widget.appState.currentUserEmail ?? 'admin@festivalbuddy.nl',
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
+                        ),
+                      ),
+
+                      // Selected Tab View
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: switch (_selectedNavIndex) {
+                            0 => _buildOverviewSection(ctx),
+                            1 => _buildFestivalsSection(ctx),
+                            2 => _buildOrganizersSection(ctx),
+                            3 => _buildAnnouncementsSection(ctx),
+                            4 => _buildReportsSection(ctx),
+                            _ => _buildAuditLogsSection(ctx),
+                          },
                         ),
                       ),
                     ],
                   ),
                 ),
-
-                // Selected Tab View
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: switch (_selectedNavIndex) {
-                      0 => _buildOverviewSection(context),
-                      1 => _buildFestivalsSection(context),
-                      2 => _buildOrganizersSection(context),
-                      3 => _buildAnnouncementsSection(context),
-                      4 => _buildReportsSection(context),
-                      _ => _buildAuditLogsSection(context),
-                    },
-                  ),
-                ),
               ],
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -236,6 +277,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   // ===========================================================================
   Widget _buildOverviewSection(BuildContext context) {
     final state = widget.appState;
+    final isDark = _isDarkMode;
     final totalFestivals = state.allFestivals.length;
     final approvedFestivals = state.approvedFestivals.length;
     final pendingFestivals = state.pendingFestivals.length;
@@ -257,13 +299,17 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                 subtitle: '$approvedFestivals Live • $pendingFestivals Pending',
                 icon: Icons.celebration_rounded,
                 color: const Color(0xFF7C3AED),
+                isDark: isDark,
+                onTap: () => setState(() => _selectedNavIndex = 1),
               ),
               _metricCard(
                 title: 'Organizer Sign-ups',
                 value: '$totalOrganizers',
                 subtitle: '$pendingOrganizers Pending KVK Verification',
                 icon: Icons.business_center_rounded,
-                color: const Color(0xFF00E5FF),
+                color: const Color(0xFF0284C7),
+                isDark: isDark,
+                onTap: () => setState(() => _selectedNavIndex = 2),
               ),
               _metricCard(
                 title: 'Visitor Reports',
@@ -271,6 +317,8 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                 subtitle: 'Anti-Greenwashing & Water Audits',
                 icon: Icons.shield_outlined,
                 color: const Color(0xFFFF2E93),
+                isDark: isDark,
+                onTap: () => setState(() => _selectedNavIndex = 4),
               ),
               _metricCard(
                 title: 'Security Audits',
@@ -278,19 +326,32 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                 subtitle: '100% Immutable Log Record',
                 icon: Icons.policy_rounded,
                 color: const Color(0xFF10B981),
+                isDark: isDark,
+                onTap: () => setState(() => _selectedNavIndex = 5),
               ),
             ],
           ),
           const SizedBox(height: 28),
-          const Text(
+          Text(
             'Quick Action Control Center',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
           ),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -307,9 +368,12 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           'Dutch Chamber of Commerce (KVK) and government ID checks awaiting administrator decision.',
-                          style: TextStyle(fontSize: 13, color: Colors.grey),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                          ),
                         ),
                         const SizedBox(height: 14),
                         FilledButton.tonalIcon(
@@ -325,6 +389,13 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    ),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -341,9 +412,12 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           'Festivals ready for SDG verification, editing details, or administrative deletion.',
-                          style: TextStyle(fontSize: 13, color: Colors.grey),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                          ),
                         ),
                         const SizedBox(height: 14),
                         FilledButton.tonalIcon(
@@ -369,40 +443,94 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
     required String subtitle,
     required IconData icon,
     required Color color,
+    required bool isDark,
+    VoidCallback? onTap,
   }) {
-    final isDark = widget.appState.isHighContrastNightMode;
-    return Container(
-      width: 250,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF161426) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE5E0FF),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        hoverColor: color.withValues(alpha: 0.05),
+        child: Container(
+          width: 250,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              width: 1.2,
+            ),
+            boxShadow: isDark
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontSize: 13, color: Colors.grey)),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, color: color, size: 18),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
                 ),
-                child: Icon(icon, color: color, size: 18),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text(
+                    'Go to section',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.arrow_forward_rounded, size: 12, color: color),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(value, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 4),
-          Text(subtitle, style: const TextStyle(fontSize: 11.5, color: Colors.grey)),
-        ],
+        ),
       ),
     );
   }

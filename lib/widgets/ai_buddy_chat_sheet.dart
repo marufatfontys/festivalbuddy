@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/app_state.dart';
 import '../theme/arcade_style.dart';
 import '../theme/figma_assets.dart';
 import 'festival_banner_image.dart';
 
 class AiBuddyChatSheet extends StatefulWidget {
-  const AiBuddyChatSheet({super.key});
+  const AiBuddyChatSheet({super.key, this.appState});
 
-  static Future<void> show(BuildContext context) {
+  final AppState? appState;
+
+  static Future<void> show(BuildContext context, {AppState? appState}) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -17,7 +20,7 @@ class AiBuddyChatSheet extends StatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         side: BorderSide(color: ArcadeStyle.cyan, width: 2),
       ),
-      builder: (_) => const AiBuddyChatSheet(),
+      builder: (_) => AiBuddyChatSheet(appState: appState),
     );
   }
 
@@ -41,24 +44,72 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isLoading = false;
+  late final List<_ChatMessageItem> _messages;
+  late final List<String> _quickPrompts;
+  late final String _role;
+  late final String? _userName;
 
-  final List<_ChatMessageItem> _messages = [
-    _ChatMessageItem(
-      text:
-          "HEY THERE! I'M FESTIVAL BUDDY AI, POWERED BY GEMINI 2.5 FLASH. ASK ME ANYTHING ABOUT ROCKFEST, ARTFEST, FOODFEST, FREE WATER STATIONS, SHUTTLES, OR STAGES!",
-      isUser: false,
-      time: DateTime.now(),
-    ),
-  ];
-
-  static const List<String> _quickPrompts = [
-    "💧 Free water refills?",
-    "🎸 What is RockFest?",
-    "🎨 What is ArtFest?",
-    "🍔 What is FoodFest?",
-    "🚌 Shuttle & transit info",
-    "♻️ Reusable cup system?",
-  ];
+  @override
+  void initState() {
+    super.initState();
+    final state = widget.appState;
+    if (state != null && state.isOrganizerAuthenticated) {
+      _role = 'organizer';
+      _userName = state.organizerName;
+      _messages = [
+        _ChatMessageItem(
+          text:
+              "WELCOME BACK, ORGANIZER ${_userName!.toUpperCase()}! I'M YOUR EVENT ASSISTANT. ASK ME ABOUT EVENT APPROVAL STATUS, SDG REQUIREMENTS, TICKET SCANNING, LINEUP SETUP, OR CREATING YOUR FESTIVAL!",
+          isUser: false,
+          time: DateTime.now(),
+        ),
+      ];
+      _quickPrompts = const [
+        "📋 Event approval steps?",
+        "🌱 SDG sustainability checklist",
+        "🎟️ Gate ticket scanner tips",
+        "🎪 Promoting my festival",
+        "💧 Tap water & quiet zones",
+      ];
+    } else if (state != null && state.isVisitorAuthenticated) {
+      _role = 'visitor';
+      _userName = state.visitorName;
+      _messages = [
+        _ChatMessageItem(
+          text:
+              "HEY ${_userName!.toUpperCase()}! I'M YOUR FESTIVAL BUDDY. ASK ME ABOUT FESTIVALS, PASSES IN YOUR WALLET, FREE WATER REFILLS, ARTISTS, OR CAMPING!",
+          isUser: false,
+          time: DateTime.now(),
+        ),
+      ];
+      _quickPrompts = const [
+        "💧 Free water refills?",
+        "🎸 What is RockFest?",
+        "🎨 What is ArtFest?",
+        "🍔 What is FoodFest?",
+        "🚌 Shuttle & transit info",
+        "♻️ Reusable cup system?",
+      ];
+    } else {
+      _role = 'guest';
+      _userName = 'Guest';
+      _messages = [
+        _ChatMessageItem(
+          text:
+              "HEY THERE! I'M FESTIVAL BUDDY AI. EXPLORE UPCOMING DUTCH FESTIVALS, DISCOVER FREE WATER & TRANSIT PERKS, OR SIGN IN TO SAVE TICKETS!",
+          isUser: false,
+          time: DateTime.now(),
+        ),
+      ];
+      _quickPrompts = const [
+        "🎸 Upcoming festivals?",
+        "🎟️ How to buy a ticket?",
+        "✨ Are there free festivals?",
+        "🌱 What is SDG green badge?",
+        "🎪 How to register as organizer?",
+      ];
+    }
+  }
 
   @override
   void dispose() {
@@ -94,7 +145,11 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
     });
     _scrollToBottom();
 
-    final reply = await ApiService.sendChatMessage(clean);
+    final reply = await ApiService.sendChatMessage(
+      clean,
+      userRole: _role,
+      userName: _userName,
+    );
 
     if (mounted) {
       setState(() {

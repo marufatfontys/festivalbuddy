@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +7,7 @@ import 'companion_view.dart';
 import '../widgets/festival_banner_image.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../widgets/digital_pass_sheet.dart';
 
 class FestivalDetailScreen extends StatefulWidget {
   const FestivalDetailScreen({
@@ -147,234 +147,14 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
 
   void _openTicketFullScreenPreview(
       BuildContext context, UserTicket ticket, Festival festival) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final theme = Theme.of(ctx);
-        final isDark = theme.brightness == Brightness.dark;
-
-        return Container(
-          height: MediaQuery.of(ctx).size.height * 0.90,
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131124) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-            border: Border.all(
-              color: const Color(0xFF7C3AED).withValues(alpha: 0.3),
-            ),
-          ),
-          child: Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                width: 44,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.check_circle_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Pass Purchased Successfully!',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 17,
-                          ),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [festival.primaryColor, festival.secondaryColor],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: festival.primaryColor.withValues(alpha: 0.3),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Text(
-                                  'OFFICIAL DIGITAL PASS',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 10.5,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                ticket.dates,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            ticket.festivalName,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 24,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Pass ID: ${ticket.ticketId}',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.15),
-                              blurRadius: 20,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          children: [
-                            CustomPaint(
-                              size: const Size(200, 200),
-                              painter: _DetailTicketQrPainter(seed: ticket.ticketId.hashCode),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'READY TO SCAN AT GATE',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.grey.shade700,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.location_on_rounded, color: Color(0xFFFF2E93), size: 18),
-                              SizedBox(width: 8),
-                              Text(
-                                'Venue & Location Details',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            festival.venueAddress,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${festival.city} • ${festival.publicTransportInfo}',
-                            style: const TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+    DigitalPassSheet.show(context, ticket: ticket, festival: festival);
   }
+
+
+
+
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -1184,54 +964,4 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
       ),
     );
   }
-}
-
-class _DetailTicketQrPainter extends CustomPainter {
-  const _DetailTicketQrPainter({required this.seed});
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF1E1B4B)
-      ..style = PaintingStyle.fill;
-
-    final cellW = size.width / 16;
-    final cellH = size.height / 16;
-    final rnd = Random(seed);
-
-    void drawMarker(double startX, double startY) {
-      canvas.drawRect(Rect.fromLTWH(startX, startY, cellW * 4, cellH * 4), paint);
-      final whitePaint = Paint()..color = Colors.white;
-      canvas.drawRect(Rect.fromLTWH(startX + cellW, startY + cellH, cellW * 2, cellH * 2), whitePaint);
-      canvas.drawRect(Rect.fromLTWH(startX + cellW * 1.5, startY + cellH * 1.5, cellW, cellH), paint);
-    }
-
-    drawMarker(0, 0);
-    drawMarker(size.width - cellW * 4, 0);
-    drawMarker(0, size.height - cellH * 4);
-
-    for (int r = 0; r < 16; r++) {
-      for (int c = 0; c < 16; c++) {
-        final inTopLeft = r < 5 && c < 5;
-        final inTopRight = r < 5 && c > 10;
-        final inBottomLeft = r > 10 && c < 5;
-        if (!inTopLeft && !inTopRight && !inBottomLeft) {
-          if (rnd.nextDouble() > 0.45) {
-            canvas.drawRRect(
-              RRect.fromRectAndRadius(
-                Rect.fromLTWH(c * cellW + 1, r * cellH + 1, cellW - 2, cellH - 2),
-                const Radius.circular(2),
-              ),
-              paint,
-            );
-          }
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DetailTicketQrPainter oldDelegate) =>
-      oldDelegate.seed != seed;
 }

@@ -224,10 +224,45 @@ class ApiService {
 
   static const String _geminiApiKey = 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
 
-  static Future<String> _callDirectGemini(String message) async {
+  static Future<String> _callDirectGemini(
+    String message, {
+    String userRole = 'guest',
+    String? userName,
+  }) async {
     const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+
+    final roleContext = switch (userRole.toLowerCase()) {
+      'organizer' => '''
+USER ROLE: FESTIVAL ORGANIZER
+User Name: ${userName ?? 'Organizer'}
+Instructions:
+- The user is an authenticated FESTIVAL ORGANIZER in the Netherlands/Europe.
+- Treat them with professional respect as an event creator, producer, or festival director.
+- Assist them with event creation, submitting festival listings for admin approval, understanding Dutch permit guidelines, and UN SDG sustainability pledges (free tap water stations, low-emission shuttle transit, reusable cup deposit tokens, noise control, quiet zones, and medical first-aid tents).
+- Guide them on using the in-app Gate Ticket Checker & QR Scanner to verify attendee passes at the entrance.
+- Help them optimize ticket sales, promote lineups, and handle attendee safety.
+''',
+      'visitor' => '''
+USER ROLE: VISITOR / FESTIVAL ATTENDEE
+User Name: ${userName ?? 'Festival Explorer'}
+Instructions:
+- The user is an authenticated FESTIVAL ATTENDEE / TICKET HOLDER.
+- Assist them with finding upcoming festivals, viewing digital passes in the Tickets tab, shuttle bus schedules, free drinking water refill points, stage lineups, and artist recommendations.
+- Give tips on camping gear, weather prep, NS group train discount tickets, and eco-friendly festival participation.
+''',
+      _ => '''
+USER ROLE: GUEST VISITOR
+User Name: ${userName ?? 'Guest'}
+Instructions:
+- The user is browsing Festival Buddy as a guest.
+- Help them discover Dutch festivals, explain how to buy digital passes, explain how to register an account (either as a visitor to save tickets or as an organizer to publish events), and answer questions about festivals in the Netherlands.
+'''
+    };
+
     final prompt = '''
 You are Festival Buddy's AI companion ("AI Buddy") — a knowledgeable, enthusiastic, witty, and deeply helpful guide for festivals, music events, outdoor gatherings, and culture in the Netherlands and Europe.
+
+$roleContext
 
 Current Featured In-App Festivals:
 - RockFest (18-19 May, Waalre, North Brabant): €35 entry. Stages: Main Stage & Rock Arena (The Electric Hawks, Neon Thunder). Shuttles every 15 mins from Eindhoven Central Station. 10 free tap water refill stations, first aid quiet zones, 100% reusable cups.
@@ -235,7 +270,7 @@ Current Featured In-App Festivals:
 - FoodFest (1-2-3 July, Amsterdam): €25 entry. 40+ artisan food trucks, world cuisines, canal-side acoustic stage. Metro 52 direct to North Gate, discount transit pass included.
 
 Guidelines for "Outside the Box" & General Questions:
-- "When are there going to be more events?" / "More festivals?": Festival Buddy actively onboards Dutch and European organizers! New events (Summer outdoor raves, Autumn indie fests, King's Day specials, cultural showcases) are regularly verified by the admin team and drop live on the Discover tab. Organizers can also publish their own events directly through the Organizer Studio!
+- "When are there going to be more events?" / "More festivals?": Festival Buddy actively onboards Dutch and European organizers! New events (Summer outdoor raves, Autumn indie fests, King's Day specials, cultural showcases) are regularly verified by the admin team and drop live on the Discover tab. Organizers can also publish their own events directly through the "Create" tab!
 - "Are there free festivals?" / "Is there a free festival?": In the Netherlands, there are fantastic free and open-access festivals! For example: Bevrijdingsfestival (May 5 nationwide on Liberation Day), King's Day outdoor street concerts (Koningsdag in Amsterdam, Utrecht, Eindhoven), the Vondelpark Open Air Theatre summer series, and Rotterdam Unlimited / Zomercarnaval. In Festival Buddy, keep an eye on upcoming community street fests and open-access stages, plus enjoy 100% free amenities (like chilled tap water refills and transit shuttles).
 - Camping, Weather & Tips: Offer practical advice on packing (ponchos, reusable earplugs, smart token cups), Dutch weather prep, NS group train tickets, accessibility, safe spaces, and sustainable festival habits.
 
@@ -273,9 +308,13 @@ User question: $message
   }
 
   /// Sends a user question to the Festival Buddy AI Chatbot (Gemini)
-  static Future<String> sendChatMessage(String message) async {
-    // 1. Direct call to Google Gemini with your API key
-    final directReply = await _callDirectGemini(message);
+  static Future<String> sendChatMessage(
+    String message, {
+    String userRole = 'guest',
+    String? userName,
+  }) async {
+    // 1. Direct call to Google Gemini with role context and API key
+    final directReply = await _callDirectGemini(message, userRole: userRole, userName: userName);
     if (directReply.isNotEmpty) {
       return directReply;
     }
@@ -287,7 +326,11 @@ User question: $message
           .post(
             uri,
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'message': message}),
+            body: jsonEncode({
+              'message': message,
+              'role': userRole,
+              'userName': userName,
+            }),
           )
           .timeout(const Duration(seconds: 12));
 
@@ -300,8 +343,22 @@ User question: $message
       }
     } catch (_) {}
 
-    // 3. Smart offline festival assistant fallback
+    // 3. Smart offline festival assistant fallback with role awareness
     final lower = message.toLowerCase();
+    if (userRole == 'organizer') {
+      if (lower.contains('approval') || lower.contains('verify') || lower.contains('status')) {
+        return '📋 Organizer Approval Status: Once you register with your KVK number and Dutch ID, your account is queued in the Web Admin Panel. Once approved, the "Create" tab unlocks so you can publish festivals, manage ticket tiers, and view gate analytics.';
+      }
+      if (lower.contains('sdg') || lower.contains('green') || lower.contains('sustainability')) {
+        return '🌱 SDG Checklist for Organizers: To earn the verified Green Badge, your festival must provide: 1) Free chilled tap water refill points (SDG 6), 2) 100% reusable deposit cups (SDG 12), 3) Zero-emission transit shuttles or bike parking (SDG 11), and 4) A quiet sensory zone + 24/7 first aid (SDG 3).';
+      }
+      if (lower.contains('scan') || lower.contains('ticket') || lower.contains('gate') || lower.contains('check in')) {
+        return '🎟️ Gate Ticket Scanner: Go to the "Ticket Check" tab in your organizer navigation. You can tap "Scan Ticket QR Code" to use your device camera or manually input attendee ticket IDs (e.g. TKT-GP-88412) to verify passes instantly in real time!';
+      }
+      return '🎪 As an Event Organizer on Festival Buddy, you can create new festivals under the "Create" tab, scan attendee passes at the gate, and promote your events to thousands of festivalgoers across the Netherlands! Let me know if you need help with lineup setup, permits, or sustainability guidelines.';
+    }
+
+    // 3. Smart offline festival assistant fallback for visitors & general queries
     if (lower.contains('more') || lower.contains('next') || lower.contains('future') || lower.contains('when')) {
       return '🎉 More events are dropping soon! Festival Buddy is currently verifying new summer electronic raves, indie acoustic sessions, and city street fests. Event organizers also submit live listings weekly via the Organizer Studio — check the Discover feed regularly!';
     }

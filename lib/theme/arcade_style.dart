@@ -14,6 +14,45 @@ class ArcadeStyle {
   static const Color white = Colors.white;
   static const Color black = Colors.black;
 
+  static const Color cardSurface = Color(0xFF131124);
+
+  // High-Contrast Daylight Accessible Palette
+  static const Color daylightBackground = Color(0xFFF4F6F9);
+  static const Color daylightCard = Colors.white;
+  static const Color daylightText = Color(0xFF0F172A);
+  static const Color daylightTextSecondary = Color(0xFF475569);
+  static const Color daylightCyan = Color(0xFF0284C7); // Deep Ocean Cobalt for 7:1 contrast
+  static const Color daylightMagenta = Color(0xFFBE185D); // Deep Orchid
+  static const Color daylightYellow = Color(0xFFD97706); // Warm Amber Gold
+
+  static Color adaptiveBackground(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? background : daylightBackground;
+  }
+
+  static Color adaptiveCard(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? cardSurface : daylightCard;
+  }
+
+  static Color adaptiveText(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? Colors.white : daylightText;
+  }
+
+  static Color adaptiveTextSecondary(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? Colors.white60 : daylightTextSecondary;
+  }
+
+  static Color adaptiveCyan(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? cyan : daylightCyan;
+  }
+
+  static Color adaptiveMagenta(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? magentaHot : daylightMagenta;
+  }
+
+  static Color adaptiveYellow(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? yellow : daylightYellow;
+  }
+
   /// Pixel Font Style using 'PressStart2P' with safe monospace fallback
   static TextStyle pixel({
     double fontSize = 12.0,

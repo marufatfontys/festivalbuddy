@@ -8,6 +8,8 @@ import '../services/api_service.dart';
 import '../services/app_state.dart';
 import '../services/sample_data.dart';
 import '../widgets/festival_banner_image.dart';
+import '../theme/arcade_style.dart';
+import '../theme/pixel_border.dart';
 
 // ============================================================================
 // 1. DEDICATED ORGANIZER "CREATE EVENT STUDIO" SCREEN (BOTTOM NAV TAB 2)
@@ -233,19 +235,16 @@ class _OrganizerCreateStudioScreenState
     final appState = widget.appState;
     final isApproved = appState.isCurrentOrganizerApproved;
 
-    // If Organizer Account is still Pending Approval, lock the Studio
+    // If Organizer Account is still Pending Approval, lock the Create Event screen
     if (!isApproved) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.amber.shade800, Colors.deepOrange.shade800],
-              ),
-              borderRadius: BorderRadius.circular(24),
-            ),
+          PixelCard(
+            strokeColor: Colors.amber,
+            strokeWidth: 2.0,
+            fillColor: const Color(0xFF131124),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -254,35 +253,35 @@ class _OrganizerCreateStudioScreenState
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
+                        color: Colors.amber.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.amber, width: 1.2),
                       ),
                       child: const Icon(
                         Icons.lock_clock_rounded,
-                        color: Colors.white,
-                        size: 28,
+                        color: Colors.amber,
+                        size: 26,
                       ),
                     ),
                     const SizedBox(width: 14),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Create Event Studio Locked',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 18,
+                            'CREATE EVENT LOCKED',
+                            style: ArcadeStyle.pixel(
+                              color: Colors.amber,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
                             ),
                           ),
-                          SizedBox(height: 3),
+                          const SizedBox(height: 5),
                           Text(
-                            '⏳ Organizer Account Pending Admin Approval',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                            '⏳ Pending Admin Approval',
+                            style: ArcadeStyle.pixel(
+                              color: Colors.white70,
+                              fontSize: 9,
                             ),
                           ),
                         ],
@@ -291,12 +290,11 @@ class _OrganizerCreateStudioScreenState
                   ],
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Your organizer account is currently stored in the pending_organizer_accounts database awaiting manual verification by the Administrator.\n\nAs soon as your account is approved on the Admin Panel, this Studio will unlock so you can create and submit festival events.',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    height: 1.45,
+                Text(
+                  'Your organizer account is awaiting verification by the Administrator on the Web Admin Panel.\n\nOnce approved, this page will unlock immediately so you can create and publish festival events.',
+                  style: ArcadeStyle.body(
+                    fontSize: 12.5,
+                    color: Colors.white70,
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -304,8 +302,8 @@ class _OrganizerCreateStudioScreenState
                   width: double.infinity,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.deepOrange.shade900,
+                      backgroundColor: ArcadeStyle.yellow,
+                      foregroundColor: Colors.black,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                     ),
                     onPressed: () async {
@@ -315,17 +313,17 @@ class _OrganizerCreateStudioScreenState
                           SnackBar(
                             content: Text(
                               appState.isCurrentOrganizerApproved
-                                  ? '🎉 Account Approved! Create Event Studio is now unlocked!'
+                                  ? '🎉 Account Approved! Create Event is now unlocked!'
                                   : 'Still awaiting Admin approval in the Web Admin Panel.',
                             ),
                           ),
                         );
                       }
                     },
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text(
-                      'Check Admin Approval Status Now',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(
+                      'CHECK APPROVAL STATUS',
+                      style: ArcadeStyle.pixel(fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ),
@@ -340,29 +338,25 @@ class _OrganizerCreateStudioScreenState
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
-        // Studio Header Banner
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(24),
-          ),
+        // Create Event Header Banner
+        PixelCard(
+          strokeColor: ArcadeStyle.magentaHot,
+          strokeWidth: 2.0,
+          fillColor: const Color(0xFF131124),
+          padding: const EdgeInsets.all(18),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(16),
+                  color: ArcadeStyle.magentaHot.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: ArcadeStyle.magentaHot, width: 1.2),
                 ),
                 child: const Icon(
                   Icons.auto_fix_high_rounded,
-                  color: Colors.white,
-                  size: 28,
+                  color: ArcadeStyle.magentaHot,
+                  size: 24,
                 ),
               ),
               const SizedBox(width: 14),
@@ -370,21 +364,20 @@ class _OrganizerCreateStudioScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Festival Creator Studio',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 19,
+                    Text(
+                      'CREATE NEW FESTIVAL',
+                      style: ArcadeStyle.pixel(
+                        color: ArcadeStyle.yellow,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
-                      'Publishing as ${appState.organizerName} • Submitted events go to pending_event_approvals for Admin review.',
-                      style: const TextStyle(
+                      'Publishing as ${appState.organizerName}',
+                      style: ArcadeStyle.pixel(
                         color: Colors.white70,
-                        fontSize: 12,
-                        height: 1.3,
+                        fontSize: 9,
                       ),
                     ),
                   ],
@@ -422,23 +415,29 @@ class _OrganizerCreateStudioScreenState
             ),
           ),
 
-        // Step 1: Cover Banner Studio
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.panorama_photosphere_rounded, color: Color(0xFF00E5FF), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      '1. Event Banner & Visual Theme *',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+        // Step 1: Cover Banner
+        PixelCard(
+          strokeColor: ArcadeStyle.cyan,
+          strokeWidth: 1.5,
+          fillColor: const Color(0xFF131124),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.panorama_photosphere_rounded, color: ArcadeStyle.cyan, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    '1. BANNER & VISUAL THEME *',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 10.5,
+                      color: ArcadeStyle.yellow,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -547,27 +546,32 @@ class _OrganizerCreateStudioScreenState
                 ),
               ],
             ),
-          ),
         ),
         const SizedBox(height: 14),
 
         // Step 2: Festival Details
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.festival_rounded, color: Color(0xFFFF2E93), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      '2. Festival Identity & Venue Location *',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+        PixelCard(
+          strokeColor: ArcadeStyle.magenta,
+          strokeWidth: 1.5,
+          fillColor: const Color(0xFF131124),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.festival_rounded, color: ArcadeStyle.magentaHot, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    '2. FESTIVAL IDENTITY & VENUE *',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 10.5,
+                      color: ArcadeStyle.yellow,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _nameCtrl,
@@ -684,27 +688,32 @@ class _OrganizerCreateStudioScreenState
                 ),
               ],
             ),
-          ),
         ),
         const SizedBox(height: 14),
 
         // Step 3: SDG Sustainability Commitments
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.eco_rounded, color: Color(0xFF10B981), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      '3. UN SDG Sustainability Pledges',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+        PixelCard(
+          strokeColor: ArcadeStyle.green,
+          strokeWidth: 1.5,
+          fillColor: const Color(0xFF131124),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.eco_rounded, color: ArcadeStyle.green, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    '3. SDG SUSTAINABILITY PLEDGES',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 10.5,
+                      color: ArcadeStyle.yellow,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -746,7 +755,6 @@ class _OrganizerCreateStudioScreenState
                 ),
               ],
             ),
-          ),
         ),
         const SizedBox(height: 18),
 
@@ -754,7 +762,7 @@ class _OrganizerCreateStudioScreenState
           width: double.infinity,
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFFF2E93),
+              backgroundColor: ArcadeStyle.magentaHot,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
@@ -768,9 +776,9 @@ class _OrganizerCreateStudioScreenState
                 : const Icon(Icons.rocket_launch_rounded),
             label: Text(
               _isUploadingBanner
-                  ? 'Uploading & Submitting...'
-                  : 'Submit Festival for Admin Approval',
-              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
+                  ? 'UPLOADING...'
+                  : 'SUBMIT FESTIVAL FOR APPROVAL',
+              style: ArcadeStyle.pixel(fontWeight: FontWeight.bold, fontSize: 10.5),
             ),
           ),
         ),
@@ -873,35 +881,27 @@ class _OrganizerTicketCheckScreenState
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
         // Top Gate Scanner Hero Card
-        Container(
+        PixelCard(
+          strokeColor: ArcadeStyle.cyan,
+          strokeWidth: 2.0,
+          fillColor: const Color(0xFF131124),
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF4C1D95)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
-              width: 1.5,
-            ),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(16),
+                      color: ArcadeStyle.cyan.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: ArcadeStyle.cyan, width: 1.2),
                     ),
                     child: const Icon(
                       Icons.qr_code_scanner_rounded,
-                      color: Color(0xFF00E5FF),
-                      size: 30,
+                      color: ArcadeStyle.cyan,
+                      size: 26,
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -909,21 +909,20 @@ class _OrganizerTicketCheckScreenState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Gate Ticket & QR Scanner',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 19,
+                        Text(
+                          'GATE TICKET CHECKER',
+                          style: ArcadeStyle.pixel(
+                            color: ArcadeStyle.cyan,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 5),
                         Text(
-                          '${checkedInMap.length} Checked In • ${allTickets.length} Total Passes Issued',
-                          style: const TextStyle(
-                            color: Color(0xFF00E5FF),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                          '${checkedInMap.length} Checked In • ${allTickets.length} Issued Passes',
+                          style: ArcadeStyle.pixel(
+                            color: ArcadeStyle.yellow,
+                            fontSize: 8.5,
                           ),
                         ),
                       ],
@@ -938,27 +937,24 @@ class _OrganizerTicketCheckScreenState
                 width: double.infinity,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF00E5FF),
-                    foregroundColor: const Color(0xFF0B0A14),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
+                    backgroundColor: ArcadeStyle.yellow,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   onPressed: _isScanning ? null : _launchNativeCameraQrScanner,
-                  icon: const Icon(Icons.camera_alt_rounded, size: 22),
+                  icon: const Icon(Icons.camera_alt_rounded, size: 20),
                   label: Text(
                     _isScanning
-                        ? 'Opening Built-In QR Camera...'
-                        : 'Scan Ticket QR with iPhone Camera',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 15,
+                        ? 'OPENING SCANNER...'
+                        : 'SCAN TICKET QR CODE',
+                    style: ArcadeStyle.pixel(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 10,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
               // Manual / Quick Ticket ID Verification Input
               Row(
@@ -966,20 +962,26 @@ class _OrganizerTicketCheckScreenState
                   Expanded(
                     child: TextField(
                       controller: _ticketCodeCtrl,
-                      style: const TextStyle(color: Colors.white),
+                      style: ArcadeStyle.pixel(fontSize: 10, color: Colors.white),
                       decoration: InputDecoration(
-                        hintText: 'Or enter Ticket ID (e.g. TKT-GP-88412)',
-                        hintStyle: const TextStyle(color: Colors.white54, fontSize: 13),
+                        hintText: 'Ticket ID (e.g. TKT-GP-88412)',
+                        hintStyle: ArcadeStyle.pixel(color: Colors.white38, fontSize: 8.5),
                         filled: true,
-                        fillColor: Colors.white.withValues(alpha: 0.08),
+                        fillColor: const Color(0xFF0D0B18),
                         prefixIcon: const Icon(
                           Icons.confirmation_number_outlined,
-                          color: Color(0xFF00E5FF),
+                          color: ArcadeStyle.cyan,
+                          size: 18,
                         ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: ArcadeStyle.cyan, width: 1.2),
                         ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: ArcadeStyle.cyanBright, width: 1.8),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         isDense: true,
                       ),
                     ),
@@ -987,20 +989,17 @@ class _OrganizerTicketCheckScreenState
                   const SizedBox(width: 8),
                   FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFFF2E93),
+                      backgroundColor: ArcadeStyle.magentaHot,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 14,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        horizontal: 16,
+                        vertical: 12,
                       ),
                     ),
                     onPressed: () => _verifyCode(_ticketCodeCtrl.text),
-                    child: const Text(
-                      'Check',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                    child: Text(
+                      'CHECK',
+                      style: ArcadeStyle.pixel(fontSize: 9.5, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
@@ -1012,24 +1011,15 @@ class _OrganizerTicketCheckScreenState
         // Scan Result Banner
         if (_lastScanResult != null) ...[
           const SizedBox(height: 16),
-          Container(
+          PixelCard(
+            strokeColor: !_lastScanResult!.valid
+                ? Colors.redAccent
+                : _lastScanResult!.alreadyCheckedIn
+                    ? Colors.amber
+                    : ArcadeStyle.green,
+            strokeWidth: 1.8,
+            fillColor: const Color(0xFF131124),
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: !_lastScanResult!.valid
-                  ? Colors.red.withValues(alpha: 0.15)
-                  : _lastScanResult!.alreadyCheckedIn
-                      ? Colors.amber.withValues(alpha: 0.15)
-                      : const Color(0xFF10B981).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: !_lastScanResult!.valid
-                    ? Colors.redAccent
-                    : _lastScanResult!.alreadyCheckedIn
-                        ? Colors.amber
-                        : const Color(0xFF10B981),
-                width: 1.5,
-              ),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1045,39 +1035,43 @@ class _OrganizerTicketCheckScreenState
                           ? Colors.redAccent
                           : _lastScanResult!.alreadyCheckedIn
                               ? Colors.amber
-                              : const Color(0xFF10B981),
-                      size: 26,
+                              : ArcadeStyle.green,
+                      size: 24,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         _lastScanResult!.message,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
+                        style: ArcadeStyle.pixel(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10,
+                          color: !_lastScanResult!.valid
+                              ? Colors.redAccent
+                              : _lastScanResult!.alreadyCheckedIn
+                                  ? Colors.amber
+                                  : ArcadeStyle.green,
                         ),
                       ),
                     ),
                   ],
                 ),
                 if (_lastScanResult!.ticket != null) ...[
-                  const Divider(height: 20),
+                  const Divider(height: 20, color: Colors.white12),
                   Text(
-                    'Pass Holder: ${_lastScanResult!.ticket!.ownerName} (${_lastScanResult!.ticket!.ownerEmail})',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    'Pass Holder: ${_lastScanResult!.ticket!.ownerName}',
+                    style: ArcadeStyle.pixel(fontSize: 9.5, color: Colors.white),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(
-                    'Festival: ${_lastScanResult!.ticket!.festivalName} • ${_lastScanResult!.ticket!.dates}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    'Festival: ${_lastScanResult!.ticket!.festivalName}',
+                    style: ArcadeStyle.body(fontSize: 11, color: Colors.white70),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 4),
                   Text(
-                    'Security Hash: ${_lastScanResult!.ticket!.securityHash}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontFamily: 'monospace',
-                      color: Color(0xFF00E5FF),
+                    'ID: ${_lastScanResult!.ticket!.ticketId} • Hash: ${_lastScanResult!.ticket!.securityHash.substring(0, 10)}...',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 8,
+                      color: ArcadeStyle.cyan,
                     ),
                   ),
                 ],
@@ -1092,77 +1086,100 @@ class _OrganizerTicketCheckScreenState
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Issued Festival Passes (Tap to Check In)',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+            Text(
+              'ISSUED PASSES',
+              style: ArcadeStyle.pixel(
+                fontSize: 10.5,
+                color: ArcadeStyle.yellow,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             Text(
-              '${checkedInMap.length}/${allTickets.length} Entered',
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: Color(0xFF10B981),
+              '${checkedInMap.length}/${allTickets.length} ENTERED',
+              style: ArcadeStyle.pixel(
+                fontSize: 9,
+                color: ArcadeStyle.green,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         ...allTickets.map((t) {
           final isCheckedIn = appState.isTicketCheckedIn(t.ticketId);
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: isCheckedIn
-                    ? const Color(0xFF10B981).withValues(alpha: 0.5)
-                    : Colors.white12,
-              ),
-            ),
-            child: ListTile(
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: PixelCard(
+              strokeColor: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan.withValues(alpha: 0.5),
+              strokeWidth: 1.2,
+              fillColor: const Color(0xFF131124),
+              padding: const EdgeInsets.all(12),
               onTap: () {
                 _ticketCodeCtrl.text = t.ticketId;
                 _verifyCode(t.ticketId);
               },
-              leading: CircleAvatar(
-                backgroundColor: isCheckedIn
-                    ? const Color(0xFF10B981).withValues(alpha: 0.2)
-                    : const Color(0xFF7C3AED).withValues(alpha: 0.2),
-                child: Icon(
-                  isCheckedIn
-                      ? Icons.check_circle_rounded
-                      : Icons.qr_code_2_rounded,
-                  color: isCheckedIn
-                      ? const Color(0xFF10B981)
-                      : const Color(0xFFA855F7),
-                ),
-              ),
-              title: Text(
-                '${t.ticketId} • ${t.ownerName}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              subtitle: Text(
-                '${t.festivalName} (${t.dates})\n${t.ownerEmail}',
-                style: const TextStyle(fontSize: 12),
-              ),
-              trailing: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isCheckedIn
-                      ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                      : const Color(0xFF00E5FF).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  isCheckedIn ? 'Checked In ✓' : 'Verify Pass',
-                  style: TextStyle(
-                    color: isCheckedIn
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF00E5FF),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11.5,
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: (isCheckedIn ? ArcadeStyle.green : ArcadeStyle.magentaHot).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.magentaHot,
+                        width: 1,
+                      ),
+                    ),
+                    child: Icon(
+                      isCheckedIn
+                          ? Icons.check_circle_rounded
+                          : Icons.qr_code_2_rounded,
+                      color: isCheckedIn
+                          ? ArcadeStyle.green
+                          : ArcadeStyle.magentaHot,
+                      size: 20,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${t.ticketId} • ${t.ownerName}',
+                          style: ArcadeStyle.pixel(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 10,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${t.festivalName} (${t.dates})',
+                          style: ArcadeStyle.body(fontSize: 11, color: Colors.white60),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: (isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan, width: 1),
+                    ),
+                    child: Text(
+                      isCheckedIn ? 'CHECKED IN' : 'VERIFY',
+                      style: ArcadeStyle.pixel(
+                        color: isCheckedIn
+                            ? ArcadeStyle.green
+                            : ArcadeStyle.cyan,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 8,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           );

@@ -165,6 +165,22 @@ class AppState extends ChangeNotifier {
       if (announcements.isNotEmpty) {
         _systemAnnouncements.clear();
         _systemAnnouncements.addAll(announcements);
+
+        // Mirror active admin announcements into notification panel
+        for (final ann in announcements) {
+          if (ann.isActive && !_notifications.any((n) => n.id == 'ann_${ann.id}' || n.title.contains(ann.title))) {
+            _notifications.insert(
+              0,
+              InAppPushNotification(
+                id: 'ann_${ann.id}',
+                title: '📢 ${ann.title}',
+                body: ann.message,
+                targetRole: 'all',
+                timestamp: ann.createdAt,
+              ),
+            );
+          }
+        }
       }
 
       final organizers = results[2] as List<Map<String, dynamic>>;
@@ -1202,6 +1218,17 @@ class AppState extends ChangeNotifier {
       isActive: true,
     );
     _systemAnnouncements.insert(0, ann);
+    // Mirror into in-app notifications so it appears immediately on mobile notifications panel
+    _notifications.insert(
+      0,
+      InAppPushNotification(
+        id: 'ann_${ann.id}',
+        title: '📢 $title',
+        body: message,
+        targetRole: 'all',
+        timestamp: DateTime.now(),
+      ),
+    );
     _addAuditLog(
       category: 'ANNOUNCEMENT_PUBLISHED',
       actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
@@ -1214,6 +1241,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteAdminAnnouncement(String id) async {
     _systemAnnouncements.removeWhere((a) => a.id == id);
+    _notifications.removeWhere((n) => n.id == 'ann_$id' || n.id == id);
     _addAuditLog(
       category: 'ANNOUNCEMENT_DELETED',
       actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',

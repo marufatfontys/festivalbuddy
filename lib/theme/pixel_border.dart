@@ -101,7 +101,7 @@ class PixelCard extends StatelessWidget {
     required this.child,
     this.strokeColor = const Color(0xFFCB30E0),
     this.strokeWidth = 3.0,
-    this.fillColor = const Color(0xFF080713),
+    this.fillColor,
     this.stepSize = 7.0,
     this.padding = const EdgeInsets.all(12),
     this.onTap,
@@ -109,11 +109,22 @@ class PixelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveFill = fillColor ?? (isDark ? const Color(0xFF080713) : Colors.white);
+    Color effectiveStroke = strokeColor;
+    if (!isDark) {
+      if (strokeColor == const Color(0xFF00FFFF) || strokeColor == const Color(0xFFA6FFFF)) {
+        effectiveStroke = const Color(0xFF0284C7); // High contrast Ocean Teal instead of washed-out cyan
+      } else if (strokeColor == const Color(0xFFFFCC00)) {
+        effectiveStroke = const Color(0xFFD97706); // High contrast Amber Gold instead of pale yellow
+      }
+    }
+
     Widget content = CustomPaint(
       painter: PixelBorderPainter(
-        strokeColor: strokeColor,
+        strokeColor: effectiveStroke,
         strokeWidth: strokeWidth,
-        fillColor: fillColor,
+        fillColor: effectiveFill,
         stepSize: stepSize,
       ),
       child: Padding(

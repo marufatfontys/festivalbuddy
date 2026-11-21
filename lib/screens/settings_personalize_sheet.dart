@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/app_state.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
@@ -297,16 +298,6 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                       'Festival Buddy is your ultimate festival companion across the Netherlands. We bring you verified live festival discoveries, seamless digital ticketing, eco-points, and smart on-site crowd perks — all wrapped in our signature retro arcade vibe.',
                       style: ArcadeStyle.body(fontSize: 12, color: Colors.white70, height: 1.45),
                     ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildAboutBadge('⚡ 100% VERIFIED EVENTS', ArcadeStyle.cyan),
-                        _buildAboutBadge('🌱 ECO REUSABLE CUPS', ArcadeStyle.green),
-                        _buildAboutBadge('🎟️ SMART PASS WALLET', ArcadeStyle.magenta),
-                      ],
-                    ),
                   ],
                 ),
               ),
@@ -363,7 +354,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
 
               const SizedBox(height: 12),
 
-              // 6. Social Media Section (Icons ONLY, NO texts as requested)
+              // 6. Social Media Section (Instagram, Facebook, TikTok - Icons ONLY)
               PixelCard(
                 strokeColor: ArcadeStyle.yellow.withValues(alpha: 0.7),
                 strokeWidth: 1.8,
@@ -386,35 +377,43 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    // Icons ONLY with NO text labels
+                    const SizedBox(height: 16),
+                    // Exactly Instagram, Facebook, TikTok (Icons only, no text labels, clickable)
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
                         _buildSocialIconTile(
-                          child: const Icon(Icons.camera_alt_rounded, color: ArcadeStyle.magentaHot, size: 22),
+                          child: CustomPaint(
+                            size: const Size(22, 22),
+                            painter: const _InstagramIconPainter(),
+                          ),
                           glowColor: ArcadeStyle.magentaHot,
-                          onTap: () {},
+                          onTap: () async {
+                            final uri = Uri.parse('https://www.instagram.com');
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          },
                         ),
                         _buildSocialIconTile(
-                          child: const Icon(Icons.music_note_rounded, color: ArcadeStyle.cyan, size: 22),
+                          child: CustomPaint(
+                            size: const Size(22, 22),
+                            painter: const _FacebookIconPainter(),
+                          ),
+                          glowColor: const Color(0xFF1877F2),
+                          onTap: () async {
+                            final uri = Uri.parse('https://www.facebook.com');
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          },
+                        ),
+                        _buildSocialIconTile(
+                          child: CustomPaint(
+                            size: const Size(22, 22),
+                            painter: const _TikTokIconPainter(),
+                          ),
                           glowColor: ArcadeStyle.cyan,
-                          onTap: () {},
-                        ),
-                        _buildSocialIconTile(
-                          child: const Icon(Icons.play_arrow_rounded, color: Colors.redAccent, size: 24),
-                          glowColor: Colors.redAccent,
-                          onTap: () {},
-                        ),
-                        _buildSocialIconTile(
-                          child: const Icon(Icons.headphones_rounded, color: Color(0xFF1DB954), size: 22),
-                          glowColor: const Color(0xFF1DB954),
-                          onTap: () {},
-                        ),
-                        _buildSocialIconTile(
-                          child: const Icon(Icons.forum_rounded, color: Color(0xFF5865F2), size: 22),
-                          glowColor: const Color(0xFF5865F2),
-                          onTap: () {},
+                          onTap: () async {
+                            final uri = Uri.parse('https://www.tiktok.com');
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          },
                         ),
                       ],
                     ),
@@ -425,25 +424,6 @@ class SettingsPersonalizeSheet extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildAboutBadge(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.7), width: 1),
-      ),
-      child: Text(
-        label,
-        style: ArcadeStyle.pixel(
-          fontSize: 7.5,
-          color: color,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
     );
   }
 
@@ -520,4 +500,138 @@ class SettingsPersonalizeSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+class _InstagramIconPainter extends CustomPainter {
+  const _InstagramIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strokePaint = Paint()
+      ..color = ArcadeStyle.magentaHot
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+
+    final dotPaint = Paint()
+      ..color = ArcadeStyle.magentaHot
+      ..style = PaintingStyle.fill;
+
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
+      const Radius.circular(5.5),
+    );
+    canvas.drawRRect(rrect, strokePaint);
+
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      (size.width - 4) / 4.2,
+      strokePaint,
+    );
+
+    canvas.drawCircle(
+      Offset(size.width - 6.2, 6.2),
+      1.4,
+      dotPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _FacebookIconPainter extends CustomPainter {
+  const _FacebookIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bgPaint = Paint()
+      ..color = const Color(0xFF1877F2)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      size.width / 2 - 1,
+      bgPaint,
+    );
+
+    final fPaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+
+    final path = Path();
+    final w = size.width;
+    final h = size.height;
+
+    path.moveTo(w * 0.58, h * 0.88);
+    path.lineTo(w * 0.44, h * 0.88);
+    path.lineTo(w * 0.44, h * 0.52);
+    path.lineTo(w * 0.34, h * 0.52);
+    path.lineTo(w * 0.34, h * 0.39);
+    path.lineTo(w * 0.44, h * 0.39);
+    path.lineTo(w * 0.44, h * 0.28);
+    path.cubicTo(w * 0.44, h * 0.16, w * 0.52, h * 0.12, w * 0.63, h * 0.12);
+    path.lineTo(w * 0.69, h * 0.12);
+    path.lineTo(w * 0.69, h * 0.24);
+    path.lineTo(w * 0.61, h * 0.24);
+    path.cubicTo(w * 0.57, h * 0.24, w * 0.57, h * 0.27, w * 0.57, h * 0.31);
+    path.lineTo(w * 0.57, h * 0.39);
+    path.lineTo(w * 0.68, h * 0.39);
+    path.lineTo(w * 0.66, h * 0.52);
+    path.lineTo(w * 0.57, h * 0.52);
+    path.close();
+
+    canvas.drawPath(path, fPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _TikTokIconPainter extends CustomPainter {
+  const _TikTokIconPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cyanPaint = Paint()
+      ..color = ArcadeStyle.cyan
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final magentaPaint = Paint()
+      ..color = ArcadeStyle.magentaHot
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    void drawNote(Canvas c, Paint p, double dx, double dy) {
+      final path = Path();
+      final cx = size.width / 2 + dx;
+      final cy = size.height / 2 + dy;
+
+      path.addOval(Rect.fromCenter(
+        center: Offset(cx - 3, cy + 4),
+        width: 8,
+        height: 6,
+      ));
+
+      path.moveTo(cx + 1, cy + 4);
+      path.lineTo(cx + 1, cy - 6);
+
+      path.cubicTo(
+        cx + 2, cy - 7,
+        cx + 6, cy - 7,
+        cx + 7, cy - 4,
+      );
+
+      c.drawPath(path, p);
+    }
+
+    drawNote(canvas, cyanPaint, -1.0, -1.0);
+    drawNote(canvas, magentaPaint, 1.0, 1.0);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -56,53 +56,101 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
       builder: (context, _) {
         final isDark = widget.appState.isHighContrastNightMode;
 
-        final colorScheme = ColorScheme.fromSeed(
-          seedColor: const Color(0xFF7C3AED),
-          primary: isDark ? const Color(0xFFA855F7) : const Color(0xFF6D28D9),
-          secondary: const Color(0xFFFF2E93),
-          tertiary: isDark ? const Color(0xFF00E5FF) : const Color(0xFF0D9488),
-          brightness: isDark ? Brightness.dark : Brightness.light,
+        final darkTheme = ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.dark,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF7C3AED),
+            primary: const Color(0xFFA855F7),
+            secondary: const Color(0xFFFF2E93),
+            tertiary: const Color(0xFF00E5FF),
+            brightness: Brightness.dark,
+          ),
+          scaffoldBackgroundColor: const Color(0xFF080713),
+          textTheme: Typography.material2021().white.apply(
+            bodyColor: Colors.white,
+            displayColor: Colors.white,
+          ),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Color(0xFF080713),
+            foregroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+          ),
+          cardTheme: CardThemeData(
+            elevation: 0,
+            color: const Color(0xFF131124),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(
+                color: Color(0xFFCB30E0),
+                width: 1.5,
+              ),
+            ),
+          ),
+          dialogTheme: DialogThemeData(
+            backgroundColor: const Color(0xFF080713),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(
+                color: Color(0xFF00FFFF),
+                width: 1.8,
+              ),
+            ),
+          ),
+        );
+
+        final lightTheme = ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.light,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF6D28D9),
+            primary: const Color(0xFF6D28D9),
+            secondary: const Color(0xFFBE185D),
+            tertiary: const Color(0xFF0284C7),
+            surface: Colors.white,
+            brightness: Brightness.light,
+          ),
+          scaffoldBackgroundColor: const Color(0xFFF4F6F9),
+          textTheme: Typography.material2021().black.apply(
+            bodyColor: const Color(0xFF0F172A),
+            displayColor: const Color(0xFF0F172A),
+          ),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Color(0xFFF4F6F9),
+            foregroundColor: Color(0xFF0F172A),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+          ),
+          cardTheme: CardThemeData(
+            elevation: 1,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(
+                color: Color(0xFFCBD5E1),
+                width: 1.5,
+              ),
+            ),
+          ),
+          dialogTheme: DialogThemeData(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(
+                color: Color(0xFF0284C7),
+                width: 1.8,
+              ),
+            ),
+          ),
         );
 
         return MaterialApp(
           title: 'Festival Buddy',
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(
-            useMaterial3: true,
-            colorScheme: colorScheme,
-            textTheme: Typography.material2021().white.apply(
-              bodyColor: Colors.white,
-              displayColor: Colors.white,
-            ),
-            scaffoldBackgroundColor: const Color(0xFF080713),
-            appBarTheme: const AppBarTheme(
-              backgroundColor: Color(0xFF080713),
-              foregroundColor: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-            ),
-            cardTheme: CardThemeData(
-              elevation: 0,
-              color: const Color(0xFF131124),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(
-                  color: Color(0xFFCB30E0),
-                  width: 1.5,
-                ),
-              ),
-            ),
-            dialogTheme: DialogThemeData(
-              backgroundColor: const Color(0xFF080713),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(
-                  color: Color(0xFF00FFFF),
-                  width: 1.8,
-                ),
-              ),
-            ),
-          ),
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
           builder: (context, child) {
             final mediaQuery = MediaQuery.of(context);
             return MediaQuery(
