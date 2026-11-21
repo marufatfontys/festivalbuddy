@@ -3,6 +3,7 @@ import '../models/festival_models.dart';
 import '../services/api_service.dart';
 import '../services/app_state.dart';
 import '../widgets/festival_banner_image.dart';
+import '../theme/figma_assets.dart';
 
 class WebAdminDashboardScreen extends StatefulWidget {
   const WebAdminDashboardScreen({
@@ -88,15 +89,23 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                        SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: buildFestivalBannerImage(
+                            FigmaAssets.buddyLogoDataUri,
+                            fit: BoxFit.contain,
+                            fallbackWidget: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(Icons.shield_rounded, color: Colors.white, size: 22),
                             ),
-                            borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(Icons.shield_rounded, color: Colors.white, size: 22),
                         ),
                         if (isWide) ...[
                           const SizedBox(width: 12),

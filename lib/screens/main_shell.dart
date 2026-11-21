@@ -647,8 +647,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
         title: Row(
           children: [
             SizedBox(
-              width: 36,
-              height: 36,
+              width: 46,
+              height: 40,
               child: buildFestivalBannerImage(
                 FigmaAssets.buddyLogoDataUri,
                 fit: BoxFit.contain,
