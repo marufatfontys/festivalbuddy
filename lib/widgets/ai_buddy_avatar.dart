@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../theme/arcade_style.dart';
 
-/// Transparent pixel-art Buddy icon that walks slowly left and right between
-/// the screen corners while looking forward, blinking, and opening AI Buddy
-/// chat when tapped.
+/// Transparent pixel-art Buddy sprite that walks Mario-style left and right
+/// along the ground, emits rising musical notes (♪ ♪ ♪) while walking, and
+/// periodically pauses to look forward, blink, and wave. Tapping opens AI chat.
 class AnimatedAiBuddy extends StatefulWidget {
   const AnimatedAiBuddy({
     super.key,
@@ -20,55 +21,76 @@ class AnimatedAiBuddy extends StatefulWidget {
 
 class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
     with TickerProviderStateMixin {
-  late final AnimationController _walkController;
+  late final AnimationController _patrolController;
   late final AnimationController _stepController;
-  late final AnimationController _blinkController;
+  late final AnimationController _notesController;
   bool _isPressed = false;
 
   @override
   void initState() {
     super.initState();
-    // Slow patrol from left corner to right corner and back
-    _walkController = AnimationController(
+    // 18s full cycle: walk right -> pause & wave -> walk left -> pause & wave
+    _patrolController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 11),
-    )..repeat(reverse: true);
-
-    // Gentle stepping cadence for the pixel legs
-    _stepController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 560),
+      duration: const Duration(seconds: 18),
     )..repeat();
 
-    // Natural front-facing eye blink every 3.4s
-    _blinkController = AnimationController(
+    // Crisp Mario-style leg stride cadence
+    _stepController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3400),
+      duration: const Duration(milliseconds: 420),
+    )..repeat();
+
+    // Continuous rising ♪ ♪ ♪ notes cycle (like Zzz)
+    _notesController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
     )..repeat();
   }
 
   @override
   void dispose() {
-    _walkController.dispose();
+    _patrolController.dispose();
     _stepController.dispose();
-    _blinkController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
-  double _computeBlinkAmount(double t) {
-    if (t >= 0.72 && t <= 0.78) {
-      return math.sin(((t - 0.72) / 0.06) * math.pi);
+  /// Computes horizontal position (0..1), facing/pose state, and wave progress.
+  ({double pos, _BuddyPose pose, double wave, double blink}) _evaluatePatrol(
+      double t) {
+    // 0.00 -> 0.38: walk right
+    if (t < 0.38) {
+      final p = t / 0.38;
+      return (pos: p, pose: _BuddyPose.walkRight, wave: 0.0, blink: 0.0);
     }
-    if (t >= 0.82 && t <= 0.87) {
-      return math.sin(((t - 0.82) / 0.05) * math.pi);
+    // 0.38 -> 0.50: pause on right, look forward, blink & wave
+    if (t < 0.50) {
+      final local = (t - 0.38) / 0.12;
+      final blink = (local > 0.25 && local < 0.45)
+          ? math.sin(((local - 0.25) / 0.20) * math.pi)
+          : 0.0;
+      return (pos: 1.0, pose: _BuddyPose.frontWave, wave: local, blink: blink);
     }
-    return 0.0;
+    // 0.50 -> 0.88: walk left
+    if (t < 0.88) {
+      final p = 1.0 - (t - 0.50) / 0.38;
+      return (pos: p, pose: _BuddyPose.walkLeft, wave: 0.0, blink: 0.0);
+    }
+    // 0.88 -> 1.00: pause on left, look forward, blink & wave
+    final local = (t - 0.88) / 0.12;
+    final blink = (local > 0.25 && local < 0.45)
+        ? math.sin(((local - 0.25) / 0.20) * math.pi)
+        : 0.0;
+    return (pos: 0.0, pose: _BuddyPose.frontWave, wave: local, blink: blink);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final avatarWidth = widget.size * (20 / 17);
-    const edgePadding = 12.0;
+    const edgePadding = 14.0;
+    const noteHeadroom = 14.0;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -80,25 +102,37 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
 
         return SizedBox(
           width: totalWidth,
-          height: widget.size + 4,
+          height: widget.size + noteHeadroom,
           child: AnimatedBuilder(
             animation: Listenable.merge([
-              _walkController,
+              _patrolController,
               _stepController,
-              _blinkController,
+              _notesController,
             ]),
             builder: (context, _) {
-              final walkProgress =
-                  Curves.easeInOutSine.transform(_walkController.value);
-              final leftOffset = edgePadding + travelWidth * walkProgress;
+              final state = _evaluatePatrol(_patrolController.value);
+              final leftOffset = edgePadding + travelWidth * state.pos;
               final stepPhase = _stepController.value;
-              final blink = _computeBlinkAmount(_blinkController.value);
+              final notesT = _notesController.value;
+              final isWalking = state.pose != _BuddyPose.frontWave;
 
               return Stack(
+                clipBehavior: Clip.none,
                 children: [
+                  // Rising ♪ ♪ ♪ music notes while walking (like Zzz snoring)
+                  if (isWalking)
+                    ..._buildMusicNotes(
+                      leftOffset: leftOffset,
+                      avatarWidth: avatarWidth,
+                      notesT: notesT,
+                      facingRight: state.pose == _BuddyPose.walkRight,
+                      isDark: isDark,
+                    ),
+
+                  // Grounded Buddy sprite (anchored at bottom: 0 — never floating)
                   Positioned(
                     left: leftOffset,
-                    top: 2,
+                    bottom: 0,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTapDown: (_) => setState(() => _isPressed = true),
@@ -113,9 +147,11 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
                           width: avatarWidth,
                           height: widget.size,
                           child: CustomPaint(
-                            painter: _BuddyIconPixelPainter(
-                              blink: blink,
+                            painter: _MarioBuddyPainter(
+                              pose: state.pose,
                               stepPhase: stepPhase,
+                              wave: state.wave,
+                              blink: state.blink,
                             ),
                           ),
                         ),
@@ -130,16 +166,68 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
       },
     );
   }
+
+  List<Widget> _buildMusicNotes({
+    required double leftOffset,
+    required double avatarWidth,
+    required double notesT,
+    required bool facingRight,
+    required bool isDark,
+  }) {
+    const symbols = ['♪', '♫', '♪'];
+    final colors = isDark
+        ? [ArcadeStyle.cyan, ArcadeStyle.magentaHot, ArcadeStyle.yellow]
+        : [
+            ArcadeStyle.daylightCyan,
+            ArcadeStyle.daylightMagenta,
+            ArcadeStyle.daylightYellow,
+          ];
+
+    return List.generate(3, (i) {
+      final p = (notesT + i / 3.0) % 1.0;
+      // Trail behind the headphones as Buddy walks
+      final trailDir = facingRight ? -1.0 : 1.0;
+      final baseX = leftOffset + (facingRight ? 6.0 : avatarWidth - 16.0);
+      final x = baseX + trailDir * (p * 18.0) + math.sin(p * math.pi * 2) * 3.0;
+      final bottom = widget.size * 0.68 + p * 22.0;
+      final opacity = (p < 0.2 ? p / 0.2 : (1.0 - p) / 0.8).clamp(0.0, 1.0);
+
+      return Positioned(
+        left: x,
+        bottom: bottom,
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: opacity,
+            child: Text(
+              symbols[i],
+              style: TextStyle(
+                fontSize: 12 + (i % 2) * 2,
+                fontWeight: FontWeight.w800,
+                color: colors[i],
+                height: 1.0,
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
 }
 
-class _BuddyIconPixelPainter extends CustomPainter {
-  _BuddyIconPixelPainter({
-    required this.blink,
+enum _BuddyPose { walkRight, walkLeft, frontWave }
+
+class _MarioBuddyPainter extends CustomPainter {
+  _MarioBuddyPainter({
+    required this.pose,
     required this.stepPhase,
+    required this.wave,
+    required this.blink,
   });
 
-  final double blink;
+  final _BuddyPose pose;
   final double stepPhase;
+  final double wave;
+  final double blink;
 
   static const int _cols = 20;
   static const int _rows = 17;
@@ -148,6 +236,13 @@ class _BuddyIconPixelPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final cw = size.width / _cols;
     final ch = size.height / _rows;
+
+    // Flip horizontally when walking left
+    if (pose == _BuddyPose.walkLeft) {
+      canvas.save();
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
 
     void px(int x, int y, Color color, {int w = 1, int h = 1}) {
       final paint = Paint()
@@ -169,83 +264,152 @@ class _BuddyIconPixelPainter extends CustomPainter {
     const pink = Color(0xFFFF0088);
     const yellow = Color(0xFFFFE600);
 
-    // Alternating leg lift for a gentle pixel walk
-    final leftLift = stepPhase < 0.5 ? 1 : 0;
-    final rightLift = stepPhase >= 0.5 ? 1 : 0;
+    if (pose == _BuddyPose.frontWave) {
+      // === FRONT-FACING WAVE & BLINK POSE ===
+      // Antennas
+      px(4, 0, outline, w: 3, h: 3);
+      px(5, 1, cyan);
+      px(5, 3, outline);
 
-    // 1. Antennas (top-left & top-right)
-    px(4, 0, outline, w: 3, h: 3);
-    px(5, 1, cyan);
-    px(5, 3, outline);
+      px(13, 0, outline, w: 3, h: 3);
+      px(14, 1, cyan);
+      px(14, 3, outline);
 
-    px(13, 0, outline, w: 3, h: 3);
-    px(14, 1, cyan);
-    px(14, 3, outline);
+      // Headphone band
+      px(6, 3, outline, w: 8, h: 2);
+      px(4, 4, outline, w: 2, h: 2);
+      px(14, 4, outline, w: 2, h: 2);
+      px(3, 5, outline, w: 2, h: 3);
+      px(15, 5, outline, w: 2, h: 3);
 
-    // 2. Headphone band
-    px(6, 3, outline, w: 8, h: 2);
-    px(4, 4, outline, w: 2, h: 2);
-    px(14, 4, outline, w: 2, h: 2);
-    px(3, 5, outline, w: 2, h: 3);
-    px(15, 5, outline, w: 2, h: 3);
+      // Body outline
+      px(6, 5, outline, w: 3, h: 2);
+      px(11, 5, outline, w: 3, h: 2);
+      px(8, 6, outline, w: 4, h: 2);
+      px(5, 7, outline, w: 10, h: 7);
+      px(3, 8, outline, w: 14, h: 6);
+      // Planted feet outline (grounded on row 15-16)
+      px(3, 14, outline, w: 3, h: 2);
+      px(6, 14, outline, w: 3, h: 3);
+      px(11, 14, outline, w: 3, h: 3);
+      px(14, 14, outline, w: 3, h: 2);
 
-    // 3. Cyan buddy body outline (behind cyan fill)
-    px(6, 5, outline, w: 3, h: 2);
-    px(11, 5, outline, w: 3, h: 2);
-    px(8, 6, outline, w: 4, h: 2);
-    px(5, 7, outline, w: 10, h: 7);
-    px(3, 8, outline, w: 14, h: 6);
+      // Cyan body fill
+      px(7, 6, cyan, w: 1, h: 2);
+      px(12, 6, cyan, w: 1, h: 2);
+      px(6, 7, cyan, w: 8, h: 7);
+      px(4, 9, cyan, w: 12, h: 5);
+      px(4, 14, cyan, w: 2, h: 1);
+      px(7, 14, cyan, w: 2, h: 2);
+      px(11, 14, cyan, w: 2, h: 2);
+      px(14, 14, cyan, w: 2, h: 1);
 
-    // Leg outlines (animated step)
-    px(3, 14 - leftLift, outline, w: 3, h: 2);
-    px(6, 14 - rightLift, outline, w: 3, h: 3);
-    px(11, 14 - leftLift, outline, w: 3, h: 3);
-    px(14, 14 - rightLift, outline, w: 3, h: 2);
+      // Earcups
+      px(1, 7, outline, w: 3, h: 7);
+      px(0, 8, outline, w: 2, h: 5);
+      px(1, 9, pink, w: 1, h: 3);
+      px(2, 8, yellow, w: 1, h: 5);
 
-    // 4. Cyan buddy fill
-    px(7, 6, cyan, w: 1, h: 2);
-    px(12, 6, cyan, w: 1, h: 2);
-    px(6, 7, cyan, w: 8, h: 7);
-    px(4, 9, cyan, w: 12, h: 5);
+      px(16, 7, outline, w: 3, h: 7);
+      px(18, 8, outline, w: 2, h: 5);
+      px(18, 9, pink, w: 1, h: 3);
+      px(17, 8, yellow, w: 1, h: 5);
 
-    // 4 little legs (animated step)
-    px(4, 14 - leftLift, cyan, w: 2, h: 1);
-    px(7, 14 - rightLift, cyan, w: 2, h: 2);
-    px(11, 14 - leftLift, cyan, w: 2, h: 2);
-    px(14, 14 - rightLift, cyan, w: 2, h: 1);
+      // Waving pixel arm on the right side
+      final waveUp = math.sin(wave * math.pi * 6) > 0;
+      final wy = waveUp ? 6 : 8;
+      px(17, wy, outline, w: 3, h: 3);
+      px(18, wy + 1, cyan, w: 1, h: 1);
 
-    // 5. Left & Right Headphone Earcups (outlined)
-    px(1, 7, outline, w: 3, h: 7);
-    px(0, 8, outline, w: 2, h: 5);
-    px(1, 9, pink, w: 1, h: 3);
-    px(2, 8, yellow, w: 1, h: 5);
+      // Blinking front eyes
+      if (blink < 0.55) {
+        px(7, 9, outline, w: 1, h: 2);
+        px(12, 9, outline, w: 1, h: 2);
+      } else {
+        px(7, 10, outline, w: 1, h: 1);
+        px(12, 10, outline, w: 1, h: 1);
+      }
 
-    px(16, 7, outline, w: 3, h: 7);
-    px(18, 8, outline, w: 2, h: 5);
-    px(18, 9, pink, w: 1, h: 3);
-    px(17, 8, yellow, w: 1, h: 5);
-
-    // 6. Front-facing Animated Eyes (blink shrinks 2px -> 1px line)
-    if (blink < 0.55) {
-      px(7, 9, outline, w: 1, h: 2);
-      px(12, 9, outline, w: 1, h: 2);
+      // Pink cheeks & smile
+      px(5, 11, pink, w: 2, h: 1);
+      px(13, 11, pink, w: 2, h: 1);
+      px(8, 11, outline);
+      px(9, 12, outline, w: 2, h: 1);
+      px(11, 11, outline);
     } else {
-      px(7, 10, outline, w: 1, h: 1);
-      px(12, 10, outline, w: 1, h: 1);
+      // === MARIO-STYLE SIDEWAYS WALKING POSE (facing right; flipped for left) ===
+      // 3-step stride frame: 0 = stride open, 1 = passing, 2 = stride opposite
+      final frame = (stepPhase * 4).floor() % 4;
+      final bodyBob = (frame == 1 || frame == 3) ? 1 : 0; // grounded 1px walk step
+
+      // Antennas (leaning slightly forward)
+      px(7, 0 + bodyBob, outline, w: 3, h: 3);
+      px(8, 1 + bodyBob, cyan);
+      px(8, 3 + bodyBob, outline);
+
+      px(12, 0 + bodyBob, outline, w: 3, h: 3);
+      px(13, 1 + bodyBob, cyan);
+      px(13, 3 + bodyBob, outline);
+
+      // Headphone top band
+      px(7, 3 + bodyBob, outline, w: 7, h: 2);
+      px(6, 4 + bodyBob, outline, w: 2, h: 3);
+
+      // Cyan head & torso outline
+      px(6, 5 + bodyBob, outline, w: 8, h: 9);
+      px(5, 7 + bodyBob, outline, w: 10, h: 7);
+
+      // Cyan head & torso fill
+      px(7, 6 + bodyBob, cyan, w: 6, h: 8);
+      px(6, 8 + bodyBob, cyan, w: 8, h: 6);
+      // Forward ear-horn
+      px(11, 5 + bodyBob, outline, w: 2, h: 2);
+      px(11, 6 + bodyBob, cyan, w: 1, h: 1);
+
+      // Side-profile eye looking forward (right)
+      px(12, 9 + bodyBob, outline, w: 1, h: 2);
+      // Side pink cheek & cute smile
+      px(10, 11 + bodyBob, pink, w: 2, h: 1);
+      px(13, 11 + bodyBob, outline, w: 1, h: 1);
+      px(12, 12 + bodyBob, outline, w: 1, h: 1);
+
+      // Side headphone earcup (centered on side of head)
+      px(6, 7 + bodyBob, outline, w: 4, h: 6);
+      px(7, 8 + bodyBob, pink, w: 1, h: 4);
+      px(8, 8 + bodyBob, yellow, w: 1, h: 4);
+
+      // Grounded Mario-style walking legs (row 14..16, planted on bottom)
+      if (frame == 0) {
+        // Back leg trailing left, front leg stepping right
+        px(5, 14, outline, w: 3, h: 3);
+        px(6, 14, cyan, w: 1, h: 2);
+        px(11, 14, outline, w: 4, h: 3);
+        px(12, 14, cyan, w: 2, h: 2);
+      } else if (frame == 1 || frame == 3) {
+        // Passing stride: one planted, one lifted slightly
+        px(8, 14, outline, w: 4, h: 3);
+        px(9, 14, cyan, w: 2, h: 2);
+        px(6, 13, outline, w: 3, h: 2);
+        px(7, 13, cyan, w: 1, h: 1);
+      } else {
+        // Opposite stride
+        px(6, 14, outline, w: 4, h: 3);
+        px(7, 14, cyan, w: 2, h: 2);
+        px(11, 14, outline, w: 3, h: 3);
+        px(12, 14, cyan, w: 1, h: 2);
+      }
     }
 
-    // 7. Pink cheeks
-    px(5, 11, pink, w: 2, h: 1);
-    px(13, 11, pink, w: 2, h: 1);
-
-    // 8. Cute pixel smile
-    px(8, 11, outline);
-    px(9, 12, outline, w: 2, h: 1);
-    px(11, 11, outline);
+    if (pose == _BuddyPose.walkLeft) {
+      canvas.restore();
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _BuddyIconPixelPainter oldDelegate) {
-    return oldDelegate.blink != blink || oldDelegate.stepPhase != stepPhase;
+  bool shouldRepaint(covariant _MarioBuddyPainter oldDelegate) {
+    return oldDelegate.pose != pose ||
+        oldDelegate.stepPhase != stepPhase ||
+        oldDelegate.wave != wave ||
+        oldDelegate.blink != blink;
   }
 }
