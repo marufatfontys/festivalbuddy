@@ -776,26 +776,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ],
       ),
-      body: Stack(
-        children: [
-          PageView(
-            controller: _pageController,
-            physics: const BouncingScrollPhysics(),
-            onPageChanged: (page) {
-              setState(() => _currentIndex = page);
-              appState.recordUserActivity();
-            },
-            children: bodyChildren,
-          ),
-          // Transparent floating animated AI Buddy avatar above bottom tabs on ALL pages
-          Positioned(
-            right: 14,
-            bottom: 10,
-            child: AnimatedAiBuddy(
-              onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
-            ),
-          ),
-        ],
+      body: PageView(
+        controller: _pageController,
+        physics: const BouncingScrollPhysics(),
+        onPageChanged: (page) {
+          setState(() => _currentIndex = page);
+          appState.recordUserActivity();
+        },
+        children: bodyChildren,
       ),
       bottomNavigationBar: Container(
         color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
@@ -804,6 +792,16 @@ class _MainShellScreenState extends State<MainShellScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Transparent, non-blocking animated AI Buddy strip above tabs
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 2),
+                child: Center(
+                  child: AnimatedAiBuddy(
+                    size: 46,
+                    onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
+                  ),
+                ),
+              ),
               // Sleek, compact bottom navigation tab row matching Figma
               Padding(
                 padding: const EdgeInsets.only(top: 1, bottom: 3),
