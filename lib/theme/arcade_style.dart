@@ -16,14 +16,16 @@ class ArcadeStyle {
 
   static const Color cardSurface = Color(0xFF131124);
 
-  // High-Contrast Daylight Accessible Palette
+  // High-Contrast Daylight Accessible Palette (WCAG AA/AAA contrast that pops on light surfaces)
   static const Color daylightBackground = Color(0xFFF4F6F9);
   static const Color daylightCard = Colors.white;
   static const Color daylightText = Color(0xFF0F172A);
-  static const Color daylightTextSecondary = Color(0xFF475569);
-  static const Color daylightCyan = Color(0xFF0284C7); // Deep Ocean Cobalt for 7:1 contrast
-  static const Color daylightMagenta = Color(0xFFBE185D); // Deep Orchid
-  static const Color daylightYellow = Color(0xFFD97706); // Warm Amber Gold
+  static const Color daylightTextSecondary = Color(0xFF334155);
+  static const Color daylightCyan = Color(0xFF0369A1); // Rich Deep Cobalt Blue
+  static const Color daylightMagenta = Color(0xFFBE185D); // Rich Deep Berry Magenta
+  static const Color daylightYellow = Color(0xFFB45309); // Deep Burnt Amber Gold
+  static const Color daylightGreen = Color(0xFF047857); // Deep Emerald Green
+  static const Color daylightPurple = Color(0xFF6D28D9); // Rich Royal Violet
 
   static Color adaptiveBackground(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark ? background : daylightBackground;
@@ -53,7 +55,11 @@ class ArcadeStyle {
     return Theme.of(context).brightness == Brightness.dark ? yellow : daylightYellow;
   }
 
-  /// Pixel Font Style using 'PressStart2P' with safe monospace fallback
+  static Color adaptiveGreen(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? green : daylightGreen;
+  }
+
+  /// App Typography Style using 'IBMPlexMono' across the entire app
   static TextStyle pixel({
     double fontSize = 12.0,
     Color color = Colors.white,
@@ -62,19 +68,20 @@ class ArcadeStyle {
     double? height,
     List<Shadow>? shadows,
   }) {
+    final adjustedSize = fontSize <= 10.0 ? fontSize + 2.0 : fontSize + 1.0;
     return TextStyle(
-      fontFamily: 'PressStart2P',
+      fontFamily: 'IBMPlexMono',
       fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
-      fontSize: fontSize.roundToDouble(), // Integer sizes prevent blurry subpixel antialiasing
+      fontSize: adjustedSize,
       color: color,
-      fontWeight: fontWeight,
-      letterSpacing: letterSpacing ?? 0.0, // Neutral spacing prevents glyph collision and squishing
-      height: height ?? 1.4, // Natural vertical line height
+      fontWeight: fontWeight == FontWeight.normal ? FontWeight.w600 : fontWeight,
+      letterSpacing: letterSpacing ?? 0.2,
+      height: height ?? 1.35,
       shadows: shadows,
     );
   }
 
-  /// Clean, readable body text style for descriptions, dialogs, and settings
+  /// Clean, readable body text style using 'IBMPlexMono'
   static TextStyle body({
     double fontSize = 13.0,
     Color color = Colors.white,
@@ -82,11 +89,13 @@ class ArcadeStyle {
     double? height,
   }) {
     return TextStyle(
+      fontFamily: 'IBMPlexMono',
+      fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
       fontSize: fontSize,
       color: color,
       fontWeight: fontWeight,
       height: height ?? 1.45,
-      letterSpacing: 0.2,
+      letterSpacing: 0.1,
     );
   }
 

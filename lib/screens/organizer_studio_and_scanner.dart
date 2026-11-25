@@ -243,7 +243,7 @@ class _OrganizerCreateStudioScreenState
           PixelCard(
             strokeColor: Colors.amber,
             strokeWidth: 2.0,
-            fillColor: const Color(0xFF131124),
+            fillColor: Colors.transparent,
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,7 +342,7 @@ class _OrganizerCreateStudioScreenState
         PixelCard(
           strokeColor: ArcadeStyle.magentaHot,
           strokeWidth: 2.0,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(18),
           child: Row(
             children: [
@@ -419,7 +419,7 @@ class _OrganizerCreateStudioScreenState
         PixelCard(
           strokeColor: ArcadeStyle.cyan,
           strokeWidth: 1.5,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,7 +553,7 @@ class _OrganizerCreateStudioScreenState
         PixelCard(
           strokeColor: ArcadeStyle.magenta,
           strokeWidth: 1.5,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -695,7 +695,7 @@ class _OrganizerCreateStudioScreenState
         PixelCard(
           strokeColor: ArcadeStyle.green,
           strokeWidth: 1.5,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -884,7 +884,7 @@ class _OrganizerTicketCheckScreenState
         PixelCard(
           strokeColor: ArcadeStyle.cyan,
           strokeWidth: 2.0,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -967,7 +967,7 @@ class _OrganizerTicketCheckScreenState
                         hintText: 'Ticket ID (e.g. TKT-GP-88412)',
                         hintStyle: ArcadeStyle.pixel(color: Colors.white38, fontSize: 8.5),
                         filled: true,
-                        fillColor: const Color(0xFF0D0B18),
+                        fillColor: Colors.transparent,
                         prefixIcon: const Icon(
                           Icons.confirmation_number_outlined,
                           color: ArcadeStyle.cyan,
@@ -1018,7 +1018,7 @@ class _OrganizerTicketCheckScreenState
                     ? Colors.amber
                     : ArcadeStyle.green,
             strokeWidth: 1.8,
-            fillColor: const Color(0xFF131124),
+            fillColor: Colors.transparent,
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1112,7 +1112,7 @@ class _OrganizerTicketCheckScreenState
             child: PixelCard(
               strokeColor: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan.withValues(alpha: 0.5),
               strokeWidth: 1.2,
-              fillColor: const Color(0xFF131124),
+              fillColor: Colors.transparent,
               padding: const EdgeInsets.all(12),
               onTap: () {
                 _ticketCodeCtrl.text = t.ticketId;

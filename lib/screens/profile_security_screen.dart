@@ -884,7 +884,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   child: Text(
                     'VISITOR SIGN IN',
                     style: ArcadeStyle.pixel(
-                      color: ArcadeStyle.yellow,
+                      color: ArcadeStyle.adaptiveYellow(context),
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                     ),
@@ -895,7 +895,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             Text(
               'Currently browsing as Guest. Sign in with Google, Apple, or Email Verification Code for saved passes and custom alerts:',
-              style: ArcadeStyle.body(fontSize: 11, color: Colors.white70),
+              style: ArcadeStyle.body(
+                fontSize: 11,
+                color: ArcadeStyle.adaptiveTextSecondary(context),
+              ),
             ),
             const SizedBox(height: 16),
             if (_visitorAuthError != null)
@@ -1150,7 +1153,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               'PERSONAL DETAILS',
               style: ArcadeStyle.pixel(
                 fontSize: 10,
-                color: ArcadeStyle.yellow,
+                color: ArcadeStyle.adaptiveYellow(context),
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -1160,15 +1163,24 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6)),
+                  border: Border.all(
+                    color: ArcadeStyle.adaptiveCyan(context).withValues(alpha: 0.6),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.edit_outlined, size: 12, color: ArcadeStyle.cyan),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 12,
+                      color: ArcadeStyle.adaptiveCyan(context),
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       'EDIT',
-                      style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.cyan),
+                      style: ArcadeStyle.pixel(
+                        fontSize: 8,
+                        color: ArcadeStyle.adaptiveCyan(context),
+                      ),
                     ),
                   ],
                 ),
@@ -1188,35 +1200,55 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 icon: Icons.alternate_email_rounded,
                 label: 'Unique Community Username',
                 value: appState.visitorUsername,
-                iconColor: ArcadeStyle.cyan,
+                iconColor: ArcadeStyle.adaptiveCyan(context),
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white12
+                    : const Color(0xFFCBD5E1),
+                height: 1,
+              ),
               _buildDetailTile(
                 icon: Icons.badge_outlined,
                 label: 'Full Name',
                 value: appState.visitorName,
-                iconColor: ArcadeStyle.magenta,
+                iconColor: ArcadeStyle.adaptiveMagenta(context),
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white12
+                    : const Color(0xFFCBD5E1),
+                height: 1,
+              ),
               _buildDetailTile(
                 icon: Icons.email_outlined,
                 label: 'Email Address',
                 value: appState.visitorEmail,
-                iconColor: ArcadeStyle.yellow,
+                iconColor: ArcadeStyle.adaptiveYellow(context),
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white12
+                    : const Color(0xFFCBD5E1),
+                height: 1,
+              ),
               _buildDetailTile(
                 icon: Icons.phone_outlined,
                 label: 'Phone Number',
                 value: appState.visitorPhone,
-                iconColor: ArcadeStyle.cyan,
+                iconColor: ArcadeStyle.adaptiveCyan(context),
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white12
+                    : const Color(0xFFCBD5E1),
+                height: 1,
+              ),
               _buildDetailTile(
                 icon: Icons.location_on_outlined,
                 label: 'Address',
                 value: appState.visitorAddress,
-                iconColor: ArcadeStyle.magenta,
+                iconColor: ArcadeStyle.adaptiveMagenta(context),
               ),
             ],
           ),

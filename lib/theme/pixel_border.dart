@@ -110,13 +110,15 @@ class PixelCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final effectiveFill = fillColor ?? (isDark ? const Color(0xFF080713) : Colors.white);
+    final effectiveFill = fillColor ?? Colors.transparent;
     Color effectiveStroke = strokeColor;
     if (!isDark) {
       if (strokeColor == const Color(0xFF00FFFF) || strokeColor == const Color(0xFFA6FFFF)) {
-        effectiveStroke = const Color(0xFF0284C7); // High contrast Ocean Teal instead of washed-out cyan
+        effectiveStroke = const Color(0xFF0369A1); // Rich Deep Cobalt Blue
       } else if (strokeColor == const Color(0xFFFFCC00)) {
-        effectiveStroke = const Color(0xFFD97706); // High contrast Amber Gold instead of pale yellow
+        effectiveStroke = const Color(0xFFB45309); // Deep Burnt Amber Gold
+      } else if (strokeColor == const Color(0xFFFF3BCC) || strokeColor == const Color(0xFFCB30E0)) {
+        effectiveStroke = const Color(0xFFBE185D); // Rich Deep Berry Magenta
       }
     }
 

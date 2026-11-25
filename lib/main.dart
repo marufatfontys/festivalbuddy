@@ -59,6 +59,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
         final darkTheme = ThemeData(
           useMaterial3: true,
           brightness: Brightness.dark,
+          fontFamily: 'IBMPlexMono',
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF7C3AED),
             primary: const Color(0xFFA855F7),
@@ -68,6 +69,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           ),
           scaffoldBackgroundColor: const Color(0xFF080713),
           textTheme: Typography.material2021().white.apply(
+            fontFamily: 'IBMPlexMono',
             bodyColor: Colors.white,
             displayColor: Colors.white,
           ),
@@ -103,16 +105,18 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
         final lightTheme = ThemeData(
           useMaterial3: true,
           brightness: Brightness.light,
+          fontFamily: 'IBMPlexMono',
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF6D28D9),
             primary: const Color(0xFF6D28D9),
             secondary: const Color(0xFFBE185D),
-            tertiary: const Color(0xFF0284C7),
+            tertiary: const Color(0xFF0369A1),
             surface: Colors.white,
             brightness: Brightness.light,
           ),
           scaffoldBackgroundColor: const Color(0xFFF4F6F9),
           textTheme: Typography.material2021().black.apply(
+            fontFamily: 'IBMPlexMono',
             bodyColor: const Color(0xFF0F172A),
             displayColor: const Color(0xFF0F172A),
           ),
