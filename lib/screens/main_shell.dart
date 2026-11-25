@@ -1499,7 +1499,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     'No festivals match your search & filters',
                     style: ArcadeStyle.pixel(
                       fontSize: 12,
-                      color: Colors.white,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white
+                          : ArcadeStyle.daylightText,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -1543,6 +1545,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
@@ -1551,10 +1554,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: isSelected ? ArcadeStyle.yellow : ArcadeStyle.background,
+            color: isSelected
+                ? (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isSelected ? ArcadeStyle.yellow : ArcadeStyle.cyan,
+              color: isSelected
+                  ? (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                  : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan),
               width: 1.2,
             ),
           ),
@@ -1562,7 +1569,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
             label,
             style: ArcadeStyle.pixel(
               fontSize: 11.5,
-              color: isSelected ? Colors.black : Colors.white,
+              color: isSelected
+                  ? Colors.black
+                  : (isDark ? Colors.white : ArcadeStyle.daylightText),
               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
             ),
           ),
@@ -1575,6 +1584,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     BuildContext context,
     Festival festival,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isFav = widget.appState.isFavorite(festival.id);
     final cleanQuery = AppState.sanitizeAndValidateInput(
       _searchCtrl.text,
@@ -1592,7 +1602,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
       child: PixelCard(
         strokeColor: ArcadeStyle.magenta,
         strokeWidth: 2.8,
-        fillColor: ArcadeStyle.background,
+        fillColor: Colors.transparent,
         stepSize: 6.0,
         padding: const EdgeInsets.all(12),
         onTap: () => _openFestivalDetails(festival),
@@ -1609,7 +1619,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     festival.name,
                     style: ArcadeStyle.pixel(
                       fontSize: 13,
-                      color: ArcadeStyle.yellow,
+                      color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                       fontWeight: FontWeight.bold,
                     ),
                     maxLines: 1,
@@ -1678,10 +1688,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       // Dates
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.calendar_today_rounded,
                             size: 13,
-                            color: ArcadeStyle.cyanLight,
+                            color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
                           ),
                           const SizedBox(width: 5),
                           Expanded(
@@ -1689,7 +1699,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               festival.dates,
                               style: ArcadeStyle.pixel(
                                 fontSize: 11,
-                                color: Colors.white,
+                                color: isDark ? Colors.white : ArcadeStyle.daylightText,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1702,10 +1712,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       // Location
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.location_on_rounded,
                             size: 13,
-                            color: ArcadeStyle.magentaHot,
+                            color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                           ),
                           const SizedBox(width: 5),
                           Expanded(
@@ -1713,7 +1723,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               festival.city,
                               style: ArcadeStyle.pixel(
                                 fontSize: 11,
-                                color: Colors.white,
+                                color: isDark ? Colors.white : ArcadeStyle.daylightText,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
