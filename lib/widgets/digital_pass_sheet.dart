@@ -38,7 +38,7 @@ class DigitalPassSheet extends StatelessWidget {
     return Container(
       height: MediaQuery.of(context).size.height * 0.90,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131124) : Colors.white,
+        color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         border: Border.all(
           color: const Color(0xFF7C3AED).withValues(alpha: 0.3),
@@ -197,7 +197,7 @@ class DigitalPassSheet extends StatelessWidget {
                   child: PixelCard(
                     strokeColor: ArcadeStyle.magentaHot,
                     strokeWidth: 2.2,
-                    fillColor: const Color(0xFF0D0B18),
+                    fillColor: Colors.transparent,
                     stepSize: 6.0,
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -205,14 +205,17 @@ class DigitalPassSheet extends StatelessWidget {
                       children: [
                         CustomPaint(
                           size: const Size(200, 200),
-                          painter: TicketQrCodePainter(seed: ticket.ticketId.hashCode),
+                          painter: TicketQrCodePainter(
+                            seed: ticket.ticketId.hashCode,
+                            isDark: isDark,
+                          ),
                         ),
                         const SizedBox(height: 14),
                         Text(
                           'HOLD NEAR GATE SCANNER',
                           style: ArcadeStyle.pixel(
                             fontSize: 10,
-                            color: ArcadeStyle.cyan,
+                            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -227,7 +230,7 @@ class DigitalPassSheet extends StatelessWidget {
                 PixelCard(
                   strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.5),
                   strokeWidth: 1.5,
-                  fillColor: isDark ? const Color(0xFF131124) : const Color(0xFFF8FAFC),
+                  fillColor: Colors.transparent,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   child: Column(
                     children: [
@@ -254,7 +257,7 @@ class DigitalPassSheet extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const Divider(height: 18, color: Colors.white12),
+                      Divider(height: 18, color: isDark ? Colors.white12 : const Color(0xFFCBD5E1)),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -275,7 +278,7 @@ class DigitalPassSheet extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const Divider(height: 18, color: Colors.white12),
+                      Divider(height: 18, color: isDark ? Colors.white12 : const Color(0xFFCBD5E1)),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -290,7 +293,7 @@ class DigitalPassSheet extends StatelessWidget {
                             ticket.reusableCupTokenIncluded ? '1' : '0',
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
-                              color: ArcadeStyle.yellow,
+                              color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -306,7 +309,7 @@ class DigitalPassSheet extends StatelessWidget {
                 PixelCard(
                   strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
                   strokeWidth: 1.5,
-                  fillColor: isDark ? const Color(0xFF131124) : const Color(0xFFF8FAFC),
+                  fillColor: Colors.transparent,
                   padding: const EdgeInsets.all(16),
                   onTap: () async {
                     final query = Uri.encodeComponent('${fest.name}, ${fest.venueAddress}, ${fest.city}');
@@ -332,7 +335,7 @@ class DigitalPassSheet extends StatelessWidget {
                                 'Venue & Location',
                                 style: ArcadeStyle.pixel(
                                   fontSize: 11,
-                                  color: ArcadeStyle.yellow,
+                                  color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -350,10 +353,17 @@ class DigitalPassSheet extends StatelessWidget {
                               children: [
                                 Text(
                                   'Maps',
-                                  style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.magentaHot),
+                                  style: ArcadeStyle.pixel(
+                                    fontSize: 8,
+                                    color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
+                                  ),
                                 ),
                                 const SizedBox(width: 3),
-                                const Icon(Icons.open_in_new_rounded, size: 10, color: ArcadeStyle.magentaHot),
+                                Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 10,
+                                  color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
+                                ),
                               ],
                             ),
                           ),

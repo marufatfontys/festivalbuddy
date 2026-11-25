@@ -125,7 +125,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -145,7 +145,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -165,7 +165,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -185,7 +185,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -737,7 +737,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: const Color(0xFF131124),
+              color: Colors.transparent,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.4), width: 1.5),
             ),
@@ -770,7 +770,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                           Icon(
                             Icons.person_rounded,
                             size: 16,
-                            color: !_isOrganizerView ? Colors.black : Colors.white60,
+                            color: !_isOrganizerView
+                                ? Colors.black
+                                : (Theme.of(context).brightness == Brightness.dark
+                                    ? Colors.white60
+                                    : ArcadeStyle.daylightTextSecondary),
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -778,7 +782,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: !_isOrganizerView ? Colors.black : Colors.white60,
+                              color: !_isOrganizerView
+                                  ? Colors.black
+                                  : (Theme.of(context).brightness == Brightness.dark
+                                      ? Colors.white60
+                                      : ArcadeStyle.daylightTextSecondary),
                             ),
                           ),
                         ],
@@ -855,7 +863,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       return PixelCard(
         strokeColor: ArcadeStyle.cyan,
         strokeWidth: 2,
-        fillColor: const Color(0xFF131124),
+        fillColor: Colors.transparent,
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1008,7 +1016,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF080713),
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6), width: 1.5),
                       ),
@@ -1062,7 +1070,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               const SizedBox(height: 10),
               Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF080713),
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.6), width: 1.5),
                 ),
@@ -1172,7 +1180,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         PixelCard(
           strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
           strokeWidth: 1.5,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(12),
           child: Column(
             children: [
@@ -1248,7 +1256,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       return PixelCard(
         strokeColor: ArcadeStyle.magenta,
         strokeWidth: 2,
-        fillColor: const Color(0xFF131124),
+        fillColor: Colors.transparent,
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1429,7 +1437,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF080713),
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6), width: 1.5),
                       ),
@@ -1486,7 +1494,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF080713),
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.6), width: 1.5),
                       ),
@@ -1541,7 +1549,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -1564,7 +1572,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xFF080713),
+                      color: Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
                     ),
@@ -1585,7 +1593,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xFF080713),
+                      color: Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
                     ),
@@ -1607,7 +1615,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -1627,7 +1635,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -1655,7 +1663,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -1678,7 +1686,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF080713),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.5), width: 1.2),
               ),
@@ -1839,7 +1847,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           PixelCard(
             strokeColor: Colors.amber,
             strokeWidth: 1.8,
-            fillColor: const Color(0xFF131124),
+            fillColor: Colors.transparent,
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1985,7 +1993,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         PixelCard(
           strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
           strokeWidth: 1.5,
-          fillColor: const Color(0xFF131124),
+          fillColor: Colors.transparent,
           padding: const EdgeInsets.all(12),
           child: Column(
             children: [
@@ -2110,7 +2118,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     return PixelCard(
       strokeColor: glowColor,
       strokeWidth: 2,
-      fillColor: const Color(0xFF131124),
+      fillColor: Colors.transparent,
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
@@ -2136,7 +2144,13 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   clipBehavior: Clip.antiAlias,
                   child: avatarBytes != null
                       ? Image.memory(avatarBytes, fit: BoxFit.cover)
-                      : Icon(icon, color: Colors.white, size: 28),
+                      : Icon(
+                          icon,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white
+                              : ArcadeStyle.daylightText,
+                          size: 28,
+                        ),
                 ),
                 if (onTapAvatar != null)
                   Positioned(
@@ -2186,7 +2200,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Text(
                   title.toUpperCase(),
                   style: ArcadeStyle.pixel(
-                    color: Colors.white,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white
+                        : ArcadeStyle.daylightText,
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
                   ),
@@ -2195,7 +2211,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Text(
                   subtitle,
                   style: ArcadeStyle.body(
-                    color: Colors.white70,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white70
+                        : ArcadeStyle.daylightTextSecondary,
                     fontSize: 11,
                   ),
                 ),
@@ -2213,6 +2231,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     required String value,
     Color iconColor = ArcadeStyle.cyan,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       child: Row(
@@ -2234,12 +2253,19 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               children: [
                 Text(
                   label.toUpperCase(),
-                  style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.cyanLight),
+                  style: ArcadeStyle.pixel(
+                    fontSize: 8,
+                    color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   value,
-                  style: ArcadeStyle.body(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold),
+                  style: ArcadeStyle.body(
+                    fontSize: 12,
+                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),

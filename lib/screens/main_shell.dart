@@ -1817,6 +1817,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   // ============================================================================
   Widget _buildSavedAndTicketsTab(BuildContext context) {
     final appState = widget.appState;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final myTickets = appState.currentUserTickets;
     final pastTickets = appState.pastUserTickets;
 
@@ -1827,7 +1828,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           'My Tickets',
           style: ArcadeStyle.pixel(
             fontSize: 14,
-            color: ArcadeStyle.yellow,
+            color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -1836,24 +1837,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
           PixelCard(
             strokeColor: ArcadeStyle.cyan,
             strokeWidth: 2.0,
-            fillColor: ArcadeStyle.background,
+            fillColor: Colors.transparent,
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                const Icon(
+                Icon(
                   Icons.confirmation_number_outlined,
                   size: 40,
-                  color: ArcadeStyle.cyan,
-                  shadows: [
-                    Shadow(color: Color(0xFF00FFFF), blurRadius: 10),
-                  ],
+                  color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                  shadows: isDark
+                      ? const [
+                          Shadow(color: Color(0xFF00FFFF), blurRadius: 10),
+                        ]
+                      : null,
                 ),
                 const SizedBox(height: 10),
                 Text(
                   'No festival passes yet',
                   style: ArcadeStyle.pixel(
                     fontSize: 11,
-                    color: Colors.white,
+                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1863,7 +1866,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   textAlign: TextAlign.center,
                   style: ArcadeStyle.pixel(
                     fontSize: 10,
-                    color: Colors.white70,
+                    color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
                     height: 1.4,
                   ),
                 ),
@@ -1877,7 +1880,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: PixelCard(
                 strokeColor: ArcadeStyle.magenta,
                 strokeWidth: 2.2,
-                fillColor: ArcadeStyle.background,
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(12),
                 onTap: () => _openTicketFullScreenModal(tkt),
                 child: Row(
@@ -1885,13 +1888,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: ArcadeStyle.magenta.withValues(alpha: 0.2),
+                        color: ArcadeStyle.magenta.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: ArcadeStyle.magenta),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.qr_code_2_rounded,
-                        color: ArcadeStyle.yellow,
+                        color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                         size: 32,
                       ),
                     ),
@@ -1904,7 +1907,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             tkt.festivalName,
                             style: ArcadeStyle.pixel(
                               fontSize: 12,
-                              color: ArcadeStyle.yellow,
+                              color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                               fontWeight: FontWeight.bold,
                             ),
                             maxLines: 1,
@@ -1915,7 +1918,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             '${tkt.dates} • ${tkt.city}',
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
-                              color: Colors.white,
+                              color: isDark ? Colors.white : ArcadeStyle.daylightText,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -1923,15 +1926,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             'Pass ID: ${tkt.ticketId}',
                             style: ArcadeStyle.pixel(
                               fontSize: 9,
-                              color: ArcadeStyle.cyanLight,
+                              color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
-                      color: ArcadeStyle.cyan,
+                      color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                       size: 24,
                     ),
                   ],
@@ -1944,7 +1947,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           'Past Events (${pastTickets.length})',
           style: ArcadeStyle.pixel(
             fontSize: 14,
-            color: ArcadeStyle.yellow,
+            color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -1953,7 +1956,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           PixelCard(
             strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
             strokeWidth: 1.5,
-            fillColor: ArcadeStyle.background,
+            fillColor: Colors.transparent,
             padding: const EdgeInsets.all(16),
             child: Center(
               child: Text(
@@ -1961,7 +1964,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 textAlign: TextAlign.center,
                 style: ArcadeStyle.pixel(
                   fontSize: 10,
-                  color: Colors.white60,
+                  color: isDark ? Colors.white60 : ArcadeStyle.daylightTextSecondary,
                   height: 1.4,
                 ),
               ),
@@ -1974,7 +1977,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: PixelCard(
                 strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
                 strokeWidth: 1.8,
-                fillColor: ArcadeStyle.background,
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(12),
                 onTap: () => _openTicketFullScreenModal(tkt),
                 child: Row(
@@ -1982,13 +1985,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: ArcadeStyle.cyan.withValues(alpha: 0.15),
+                        color: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5)),
+                        border: Border.all(
+                          color: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan).withValues(alpha: 0.5),
+                        ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.qr_code_2_rounded,
-                        color: ArcadeStyle.cyan,
+                        color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                         size: 32,
                       ),
                     ),
@@ -2004,7 +2009,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                                   tkt.festivalName,
                                   style: ArcadeStyle.pixel(
                                     fontSize: 12,
-                                    color: Colors.white,
+                                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
                                     fontWeight: FontWeight.bold,
                                   ),
                                   maxLines: 1,
@@ -2030,7 +2035,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             '${tkt.dates} • ${tkt.city}',
                             style: ArcadeStyle.pixel(
                               fontSize: 10,
-                              color: Colors.white70,
+                              color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -2038,7 +2043,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             'Pass ID: ${tkt.ticketId}',
                             style: ArcadeStyle.pixel(
                               fontSize: 9,
-                              color: ArcadeStyle.cyanLight,
+                              color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
                             ),
                           ),
                         ],

@@ -3,19 +3,20 @@ import 'package:flutter/material.dart';
 import '../theme/arcade_style.dart';
 
 class TicketQrCodePainter extends CustomPainter {
-  const TicketQrCodePainter({required this.seed});
+  const TicketQrCodePainter({required this.seed, this.isDark = true});
   final int seed;
+  final bool isDark;
 
   @override
   void paint(Canvas canvas, Size size) {
     final magentaPaint = Paint()
-      ..color = ArcadeStyle.magentaHot
+      ..color = isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta
       ..style = PaintingStyle.fill;
     final cyanPaint = Paint()
-      ..color = ArcadeStyle.cyan
+      ..color = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan
       ..style = PaintingStyle.fill;
     final darkPaint = Paint()
-      ..color = const Color(0xFF0D0B18)
+      ..color = isDark ? const Color(0xFF0D0B18) : ArcadeStyle.daylightBackground
       ..style = PaintingStyle.fill;
 
     final cellW = size.width / 16;
@@ -41,7 +42,9 @@ class TicketQrCodePainter extends CustomPainter {
           if (rnd.nextDouble() > 0.45) {
             canvas.drawRect(
               Rect.fromLTWH(c * cellW + 0.5, r * cellH + 0.5, cellW - 1, cellH - 1),
-              rnd.nextBool() ? cyanPaint : Paint()..color = ArcadeStyle.cyanLight,
+              rnd.nextBool()
+                  ? cyanPaint
+                  : (Paint()..color = isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightText),
             );
           }
         }
@@ -51,5 +54,5 @@ class TicketQrCodePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant TicketQrCodePainter oldDelegate) =>
-      oldDelegate.seed != seed;
+      oldDelegate.seed != seed || oldDelegate.isDark != isDark;
 }

@@ -23,26 +23,38 @@ class SettingsPersonalizeSheet extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: ArcadeStyle.background,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        side: BorderSide(color: ArcadeStyle.cyan, width: 1.5),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.85,
-        minChildSize: 0.55,
-        maxChildSize: 0.94,
-        builder: (ctx, scrollController) => SingleChildScrollView(
-          controller: scrollController,
-          child: SettingsPersonalizeSheet(
-            appState: appState,
-            onApplyPersonalizedFeed: () {
-              Navigator.pop(ctx);
-              onApplyPersonalizedFeed?.call();
-            },
-          ),
-        ),
+      backgroundColor: Colors.transparent,
+      builder: (_) => ListenableBuilder(
+        listenable: appState,
+        builder: (modalCtx, _) {
+          final isDark = appState.isHighContrastNightMode;
+          return Container(
+            decoration: BoxDecoration(
+              color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border.all(
+                color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                width: 1.5,
+              ),
+            ),
+            child: DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.85,
+              minChildSize: 0.55,
+              maxChildSize: 0.94,
+              builder: (ctx, scrollController) => SingleChildScrollView(
+                controller: scrollController,
+                child: SettingsPersonalizeSheet(
+                  appState: appState,
+                  onApplyPersonalizedFeed: () {
+                    Navigator.pop(ctx);
+                    onApplyPersonalizedFeed?.call();
+                  },
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -92,7 +104,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                       'SETTINGS & PREFERENCES',
                       style: ArcadeStyle.pixel(
                         fontSize: 12,
-                        color: ArcadeStyle.yellow,
+                        color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -105,20 +117,24 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               PixelCard(
                 strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
                 strokeWidth: 1.5,
-                fillColor: const Color(0xFF131124),
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.palette_outlined, color: ArcadeStyle.cyan, size: 18),
+                        Icon(
+                          Icons.palette_outlined,
+                          color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                          size: 18,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'Theme Mode',
                           style: ArcadeStyle.pixel(
                             fontSize: 10,
-                            color: ArcadeStyle.cyan,
+                            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -127,10 +143,10 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     const SizedBox(height: 10),
                     SegmentedButton<bool>(
                       style: SegmentedButton.styleFrom(
-                        backgroundColor: const Color(0xFF080713),
-                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: 0.3),
-                        selectedForegroundColor: ArcadeStyle.yellow,
-                        foregroundColor: Colors.white70,
+                        backgroundColor: Colors.transparent,
+                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: isDark ? 0.3 : 0.15),
+                        selectedForegroundColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightMagenta,
+                        foregroundColor: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
                         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                       segments: const [
@@ -162,25 +178,25 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               PixelCard(
                 strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
                 strokeWidth: 1.5,
-                fillColor: const Color(0xFF131124),
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      activeThumbColor: ArcadeStyle.cyan,
-                      activeTrackColor: ArcadeStyle.cyan.withValues(alpha: 0.3),
-                      secondary: const Icon(
+                      activeThumbColor: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                      activeTrackColor: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan).withValues(alpha: 0.3),
+                      secondary: Icon(
                         Icons.volume_up_rounded,
-                        color: ArcadeStyle.cyan,
+                        color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                         size: 20,
                       ),
                       title: Text(
                         'Sound & Alert Effects',
                         style: ArcadeStyle.pixel(
                           fontSize: 10,
-                          color: Colors.white,
+                          color: isDark ? Colors.white : ArcadeStyle.daylightText,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -191,11 +207,15 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     if (appState.soundEffectsEnabled) ...[
                       Row(
                         children: [
-                          const Icon(Icons.volume_mute_rounded, size: 18, color: Colors.white60),
+                          Icon(
+                            Icons.volume_mute_rounded,
+                            size: 18,
+                            color: isDark ? Colors.white60 : ArcadeStyle.daylightTextSecondary,
+                          ),
                           Expanded(
                             child: Slider(
-                              activeColor: ArcadeStyle.cyan,
-                              inactiveColor: Colors.white24,
+                              activeColor: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                              inactiveColor: isDark ? Colors.white24 : const Color(0xFFCBD5E1),
                               value: appState.soundVolume,
                               onChanged: (v) =>
                                   appState.setSoundSettings(volume: v),
@@ -203,10 +223,10 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                           ),
                           Text(
                             '${(appState.soundVolume * 100).round()}%',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
-                              color: ArcadeStyle.cyan,
+                              color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                             ),
                           ),
                         ],
@@ -222,16 +242,16 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               PixelCard(
                 strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
                 strokeWidth: 1.5,
-                fillColor: const Color(0xFF131124),
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.format_size_rounded,
-                          color: ArcadeStyle.magentaHot,
+                          color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                           size: 18,
                         ),
                         const SizedBox(width: 8),
@@ -239,7 +259,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                           'Text Scale',
                           style: ArcadeStyle.pixel(
                             fontSize: 10,
-                            color: ArcadeStyle.magentaHot,
+                            color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -248,10 +268,10 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     const SizedBox(height: 10),
                     SegmentedButton<double>(
                       style: SegmentedButton.styleFrom(
-                        backgroundColor: const Color(0xFF080713),
-                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: 0.3),
-                        selectedForegroundColor: ArcadeStyle.yellow,
-                        foregroundColor: Colors.white70,
+                        backgroundColor: Colors.transparent,
+                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: isDark ? 0.3 : 0.15),
+                        selectedForegroundColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightMagenta,
+                        foregroundColor: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
                         textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                       segments: const [
@@ -274,20 +294,24 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               PixelCard(
                 strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.7),
                 strokeWidth: 1.8,
-                fillColor: const Color(0xFF131124),
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.info_outline_rounded, color: ArcadeStyle.yellow, size: 20),
+                        Icon(
+                          Icons.info_outline_rounded,
+                          color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'ABOUT FESTIVAL BUDDY',
                           style: ArcadeStyle.pixel(
                             fontSize: 10.5,
-                            color: ArcadeStyle.yellow,
+                            color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -296,7 +320,11 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     const SizedBox(height: 10),
                     Text(
                       'Festival Buddy is your ultimate festival companion across the Netherlands. We bring you verified live festival discoveries, seamless digital ticketing, eco-points, and smart on-site crowd perks — all wrapped in our signature retro arcade vibe.',
-                      style: ArcadeStyle.body(fontSize: 12, color: Colors.white70, height: 1.45),
+                      style: ArcadeStyle.body(
+                        fontSize: 12,
+                        color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                        height: 1.45,
+                      ),
                     ),
                   ],
                 ),
@@ -308,20 +336,24 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               PixelCard(
                 strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.7),
                 strokeWidth: 1.8,
-                fillColor: const Color(0xFF131124),
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.support_agent_rounded, color: ArcadeStyle.magenta, size: 20),
+                        Icon(
+                          Icons.support_agent_rounded,
+                          color: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'HELP & CONTACT',
                           style: ArcadeStyle.pixel(
                             fontSize: 10.5,
-                            color: ArcadeStyle.magenta,
+                            color: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -329,24 +361,27 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     _buildContactRow(
+                      context,
                       icon: Icons.email_outlined,
                       label: 'SUPPORT EMAIL',
                       value: 'support@festivalbuddy.nl',
-                      iconColor: ArcadeStyle.cyan,
+                      iconColor: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                     ),
-                    const Divider(color: Colors.white12, height: 16),
+                    Divider(color: isDark ? Colors.white12 : const Color(0xFFCBD5E1), height: 16),
                     _buildContactRow(
+                      context,
                       icon: Icons.health_and_safety_outlined,
                       label: 'SAFETY & FIRST AID',
                       value: '24/7 Stewards & Quiet Zones on venue grounds',
                       iconColor: ArcadeStyle.green,
                     ),
-                    const Divider(color: Colors.white12, height: 16),
+                    Divider(color: isDark ? Colors.white12 : const Color(0xFFCBD5E1), height: 16),
                     _buildContactRow(
+                      context,
                       icon: Icons.chat_bubble_outline_rounded,
                       label: 'AI BUDDY CHATBOT',
                       value: 'Tap the bottom AI Buddy banner for 24/7 answers',
-                      iconColor: ArcadeStyle.yellow,
+                      iconColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                     ),
                   ],
                 ),
@@ -358,20 +393,24 @@ class SettingsPersonalizeSheet extends StatelessWidget {
               PixelCard(
                 strokeColor: ArcadeStyle.yellow.withValues(alpha: 0.7),
                 strokeWidth: 1.8,
-                fillColor: const Color(0xFF131124),
+                fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.share_rounded, color: ArcadeStyle.yellow, size: 20),
+                        Icon(
+                          Icons.share_rounded,
+                          color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'FOLLOW OUR SOCIALS',
                           style: ArcadeStyle.pixel(
                             fontSize: 10.5,
-                            color: ArcadeStyle.yellow,
+                            color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -427,12 +466,14 @@ class SettingsPersonalizeSheet extends StatelessWidget {
     );
   }
 
-  Widget _buildContactRow({
+  Widget _buildContactRow(
+    BuildContext context, {
     required IconData icon,
     required String label,
     required String value,
     required Color iconColor,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -463,7 +504,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                 value,
                 style: ArcadeStyle.body(
                   fontSize: 12,
-                  color: Colors.white,
+                  color: isDark ? Colors.white : ArcadeStyle.daylightText,
                   fontWeight: FontWeight.w600,
                 ),
               ),
