@@ -9,6 +9,7 @@ import 'organizer_studio_and_scanner.dart';
 import 'profile_security_screen.dart';
 import 'settings_personalize_sheet.dart';
 import '../widgets/festival_banner_image.dart';
+import '../widgets/ai_buddy_avatar.dart';
 import '../widgets/ai_buddy_chat_sheet.dart';
 import '../widgets/search_filter_sheet.dart';
 import '../widgets/digital_pass_sheet.dart';
@@ -775,14 +776,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ],
       ),
-      body: PageView(
-        controller: _pageController,
-        physics: const BouncingScrollPhysics(),
-        onPageChanged: (page) {
-          setState(() => _currentIndex = page);
-          appState.recordUserActivity();
-        },
-        children: bodyChildren,
+      body: Stack(
+        children: [
+          PageView(
+            controller: _pageController,
+            physics: const BouncingScrollPhysics(),
+            onPageChanged: (page) {
+              setState(() => _currentIndex = page);
+              appState.recordUserActivity();
+            },
+            children: bodyChildren,
+          ),
+          // Transparent floating animated AI Buddy avatar above bottom tabs on ALL pages
+          Positioned(
+            right: 14,
+            bottom: 10,
+            child: AnimatedAiBuddy(
+              onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: Container(
         color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
@@ -791,26 +804,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Permanent AI Buddy Banner above tabs on ALL pages
-              // Exact 852:237 aspect ratio extracted directly from Figma SVG ensures pixel-perfect proportion
-              GestureDetector(
-                onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: (MediaQuery.sizeOf(context).width * (185 / 852)).clamp(78.0, 98.0),
-                  child: buildFestivalBannerImage(
-                    FigmaAssets.aiBuddyBannerDataUri,
-                    fit: BoxFit.fill,
-                    fallbackWidget: Container(
-                      color: const Color(0xFF080713),
-                      child: const Center(
-                        child: Icon(Icons.smart_toy_rounded, color: ArcadeStyle.cyan, size: 36),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              // Sleek, compact bottom navigation tab row matching Figma (snug against Chat Buddy)
+              // Sleek, compact bottom navigation tab row matching Figma
               Padding(
                 padding: const EdgeInsets.only(top: 1, bottom: 3),
                 child: Row(
