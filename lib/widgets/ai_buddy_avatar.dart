@@ -1,20 +1,18 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../theme/arcade_style.dart';
 
-/// Animated, transparent pixel-art AI Buddy avatar matching the Festival Buddy
-/// app icon, with natural blinking, gentle floating bob/sway, and subtle pulse.
+/// Transparent pixel-art Buddy icon that walks slowly left and right between
+/// the screen corners while looking forward, blinking, and opening AI Buddy
+/// chat when tapped.
 class AnimatedAiBuddy extends StatefulWidget {
   const AnimatedAiBuddy({
     super.key,
     this.onTap,
-    this.size = 46,
-    this.showLabel = true,
+    this.size = 44,
   });
 
   final VoidCallback? onTap;
   final double size;
-  final bool showLabel;
 
   @override
   State<AnimatedAiBuddy> createState() => _AnimatedAiBuddyState();
@@ -22,18 +20,27 @@ class AnimatedAiBuddy extends StatefulWidget {
 
 class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
     with TickerProviderStateMixin {
-  late final AnimationController _idleController;
+  late final AnimationController _walkController;
+  late final AnimationController _stepController;
   late final AnimationController _blinkController;
   bool _isPressed = false;
 
   @override
   void initState() {
     super.initState();
-    _idleController = AnimationController(
+    // Slow patrol from left corner to right corner and back
+    _walkController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2800),
+      duration: const Duration(seconds: 11),
+    )..repeat(reverse: true);
+
+    // Gentle stepping cadence for the pixel legs
+    _stepController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 560),
     )..repeat();
 
+    // Natural front-facing eye blink every 3.4s
     _blinkController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3400),
@@ -42,7 +49,8 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
 
   @override
   void dispose() {
-    _idleController.dispose();
+    _walkController.dispose();
+    _stepController.dispose();
     _blinkController.dispose();
     super.dispose();
   }
@@ -59,84 +67,67 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final avatarWidth = widget.size * (20 / 17);
+    const edgePadding = 12.0;
 
-    final animatedAvatar = AnimatedBuilder(
-      animation: Listenable.merge([_idleController, _blinkController]),
-      builder: (context, _) {
-        final angle = _idleController.value * 2 * math.pi;
-        final bobY = math.sin(angle) * 2.2;
-        final tilt = math.sin(angle * 0.5 + 0.4) * 0.035;
-        final pulse = math.sin(angle * 2) * 0.5 + 0.5;
-        final blink = _computeBlinkAmount(_blinkController.value);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final travelWidth =
+            (totalWidth - avatarWidth - edgePadding * 2).clamp(0.0, double.infinity);
 
-        return Transform.translate(
-          offset: Offset(0, bobY),
-          child: Transform.rotate(
-            angle: tilt,
-            child: SizedBox(
-              width: widget.size * (20 / 17),
-              height: widget.size,
-              child: CustomPaint(
-                painter: _BuddyIconPixelPainter(
-                  blink: blink,
-                  pulse: pulse,
-                ),
-              ),
-            ),
+        return SizedBox(
+          width: totalWidth,
+          height: widget.size + 4,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([
+              _walkController,
+              _stepController,
+              _blinkController,
+            ]),
+            builder: (context, _) {
+              final walkProgress =
+                  Curves.easeInOutSine.transform(_walkController.value);
+              final leftOffset = edgePadding + travelWidth * walkProgress;
+              final stepPhase = _stepController.value;
+              final blink = _computeBlinkAmount(_blinkController.value);
+
+              return Stack(
+                children: [
+                  Positioned(
+                    left: leftOffset,
+                    top: 2,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: (_) => setState(() => _isPressed = true),
+                      onTapCancel: () => setState(() => _isPressed = false),
+                      onTapUp: (_) => setState(() => _isPressed = false),
+                      onTap: widget.onTap,
+                      child: AnimatedScale(
+                        scale: _isPressed ? 0.90 : 1.0,
+                        duration: const Duration(milliseconds: 110),
+                        curve: Curves.easeOutBack,
+                        child: SizedBox(
+                          width: avatarWidth,
+                          height: widget.size,
+                          child: CustomPaint(
+                            painter: _BuddyIconPixelPainter(
+                              blink: blink,
+                              stepPhase: stepPhase,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
-    );
-
-    final content = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        animatedAvatar,
-        if (widget.showLabel) ...[
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isDark
-                    ? ArcadeStyle.cyan.withValues(alpha: 0.75)
-                    : const Color(0xFF0E7490).withValues(alpha: 0.85),
-                width: 1.4,
-              ),
-            ),
-            child: Text(
-              'AI Buddy',
-              style: ArcadeStyle.body(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: isDark ? ArcadeStyle.cyan : const Color(0xFF0E7490),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-
-    if (widget.onTap == null) {
-      return content;
-    }
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _isPressed = true),
-      onTapCancel: () => setState(() => _isPressed = false),
-      onTapUp: (_) => setState(() => _isPressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _isPressed ? 0.93 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutBack,
-        child: content,
-      ),
     );
   }
 }
@@ -144,11 +135,11 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
 class _BuddyIconPixelPainter extends CustomPainter {
   _BuddyIconPixelPainter({
     required this.blink,
-    required this.pulse,
+    required this.stepPhase,
   });
 
   final double blink;
-  final double pulse;
+  final double stepPhase;
 
   static const int _cols = 20;
   static const int _rows = 17;
@@ -175,21 +166,20 @@ class _BuddyIconPixelPainter extends CustomPainter {
 
     const outline = Color(0xFF0F0A14);
     const cyan = Color(0xFF00F0FF);
-    final antennaCyan = Color.lerp(
-      const Color(0xFF00E5FF),
-      const Color(0xFF80F8FF),
-      pulse,
-    )!;
     const pink = Color(0xFFFF0088);
     const yellow = Color(0xFFFFE600);
 
+    // Alternating leg lift for a gentle pixel walk
+    final leftLift = stepPhase < 0.5 ? 1 : 0;
+    final rightLift = stepPhase >= 0.5 ? 1 : 0;
+
     // 1. Antennas (top-left & top-right)
     px(4, 0, outline, w: 3, h: 3);
-    px(5, 1, antennaCyan);
+    px(5, 1, cyan);
     px(5, 3, outline);
 
     px(13, 0, outline, w: 3, h: 3);
-    px(14, 1, antennaCyan);
+    px(14, 1, cyan);
     px(14, 3, outline);
 
     // 2. Headphone band
@@ -205,24 +195,24 @@ class _BuddyIconPixelPainter extends CustomPainter {
     px(8, 6, outline, w: 4, h: 2);
     px(5, 7, outline, w: 10, h: 7);
     px(3, 8, outline, w: 14, h: 6);
-    // Leg outlines
-    px(3, 14, outline, w: 3, h: 2);
-    px(6, 14, outline, w: 3, h: 3);
-    px(11, 14, outline, w: 3, h: 3);
-    px(14, 14, outline, w: 3, h: 2);
+
+    // Leg outlines (animated step)
+    px(3, 14 - leftLift, outline, w: 3, h: 2);
+    px(6, 14 - rightLift, outline, w: 3, h: 3);
+    px(11, 14 - leftLift, outline, w: 3, h: 3);
+    px(14, 14 - rightLift, outline, w: 3, h: 2);
 
     // 4. Cyan buddy fill
-    // Two ear-horns
     px(7, 6, cyan, w: 1, h: 2);
     px(12, 6, cyan, w: 1, h: 2);
-    // Main body
     px(6, 7, cyan, w: 8, h: 7);
     px(4, 9, cyan, w: 12, h: 5);
-    // 4 little legs
-    px(4, 14, cyan, w: 2, h: 1);
-    px(7, 14, cyan, w: 2, h: 2);
-    px(11, 14, cyan, w: 2, h: 2);
-    px(14, 14, cyan, w: 2, h: 1);
+
+    // 4 little legs (animated step)
+    px(4, 14 - leftLift, cyan, w: 2, h: 1);
+    px(7, 14 - rightLift, cyan, w: 2, h: 2);
+    px(11, 14 - leftLift, cyan, w: 2, h: 2);
+    px(14, 14 - rightLift, cyan, w: 2, h: 1);
 
     // 5. Left & Right Headphone Earcups (outlined)
     px(1, 7, outline, w: 3, h: 7);
@@ -235,7 +225,7 @@ class _BuddyIconPixelPainter extends CustomPainter {
     px(18, 9, pink, w: 1, h: 3);
     px(17, 8, yellow, w: 1, h: 5);
 
-    // 6. Animated Eyes (blink shrinks 2px -> 1px line)
+    // 6. Front-facing Animated Eyes (blink shrinks 2px -> 1px line)
     if (blink < 0.55) {
       px(7, 9, outline, w: 1, h: 2);
       px(12, 9, outline, w: 1, h: 2);
@@ -256,6 +246,6 @@ class _BuddyIconPixelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BuddyIconPixelPainter oldDelegate) {
-    return oldDelegate.blink != blink || oldDelegate.pulse != pulse;
+    return oldDelegate.blink != blink || oldDelegate.stepPhase != stepPhase;
   }
 }
