@@ -59,7 +59,7 @@ class ArcadeStyle {
     return Theme.of(context).brightness == Brightness.dark ? green : daylightGreen;
   }
 
-  /// App Typography Style using 'IBMPlexMono' across the entire app
+  /// App Typography Style using 'AtkinsonHyperlegible' across the entire app
   static TextStyle pixel({
     double fontSize = 12.0,
     Color color = Colors.white,
@@ -68,10 +68,10 @@ class ArcadeStyle {
     double? height,
     List<Shadow>? shadows,
   }) {
-    final adjustedSize = fontSize <= 10.0 ? fontSize + 2.0 : fontSize + 1.0;
+    final adjustedSize = fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0;
     return TextStyle(
-      fontFamily: 'IBMPlexMono',
-      fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
+      fontFamily: 'AtkinsonHyperlegible',
+      fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
       fontSize: adjustedSize,
       color: color,
       fontWeight: fontWeight == FontWeight.normal ? FontWeight.w600 : fontWeight,
@@ -81,7 +81,7 @@ class ArcadeStyle {
     );
   }
 
-  /// Clean, readable body text style using 'IBMPlexMono'
+  /// Clean, readable body text style using 'AtkinsonHyperlegible'
   static TextStyle body({
     double fontSize = 13.0,
     Color color = Colors.white,
@@ -89,8 +89,8 @@ class ArcadeStyle {
     double? height,
   }) {
     return TextStyle(
-      fontFamily: 'IBMPlexMono',
-      fontFamilyFallback: const ['Courier', 'monospace', 'Courier New'],
+      fontFamily: 'AtkinsonHyperlegible',
+      fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
       fontSize: fontSize,
       color: color,
       fontWeight: fontWeight,
