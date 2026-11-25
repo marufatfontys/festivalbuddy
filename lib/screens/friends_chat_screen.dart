@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
+import '../theme/arcade_style.dart';
+import '../theme/pixel_border.dart';
+import '../widgets/pixel_monster_avatar.dart';
 
 class FriendsChatScreen extends StatefulWidget {
   const FriendsChatScreen({
@@ -742,78 +745,107 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
   }
 
   @override
+  @override
   Widget build(BuildContext context) {
     final appState = widget.appState;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cyan = isDark ? const Color(0xFF72F7EB) : ArcadeStyle.daylightCyan;
+    final pink = isDark ? const Color(0xFFC13BD8) : ArcadeStyle.daylightMagenta;
+    final yellow = isDark ? const Color(0xFFF4D43E) : ArcadeStyle.daylightYellow;
+    final mint = isDark ? const Color(0xFF66C9B3) : const Color(0xFF0E7490);
+    final textPrimary = isDark ? const Color(0xFFF8F6FF) : ArcadeStyle.daylightText;
+    final textMuted = isDark ? const Color(0xFFC7C2D3) : ArcadeStyle.daylightTextSecondary;
+    final buttonTextOnPink = isDark ? const Color(0xFF100916) : Colors.white;
+    final buttonTextOnMint = isDark ? const Color(0xFF07110F) : Colors.white;
+
+    void submitAddFriend() {
+      if (_addFriendCtrl.text.trim().isEmpty) return;
+      final added = appState.addCustomFriendByUsername(_addFriendCtrl.text);
+      _addFriendCtrl.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Added ${added.username} to your Community!',
+          ),
+        ),
+      );
+    }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
-        // Top Card: My Unique Assigned Username + Scan QR & Share QR Buttons
+        // 1. Retro Cyan-Bordered Profile / QR Box (.profile-box)
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: LinearGradient(
-              colors: [
-                const Color(0xFF7C3AED).withValues(alpha: 0.25),
-                const Color(0xFFFF2E93).withValues(alpha: 0.20),
-              ],
-            ),
-            border: Border.all(
-              color: const Color(0xFFA855F7).withValues(alpha: 0.35),
-            ),
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: cyan, width: 2),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.alternate_email_rounded,
-                    color: Color(0xFF00E5FF),
-                    size: 18,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'My Unique Username: ${appState.visitorUsername}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                appState.visitorUsername,
+                textAlign: TextAlign.center,
+                style: ArcadeStyle.pixel(
+                  fontSize: 16,
+                  color: yellow,
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF7C3AED),
-                        foregroundColor: Colors.white,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: pink,
+                        foregroundColor: buttonTextOnPink,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 11,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
                       ),
                       onPressed: _openScanQrSheet,
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                      label: const Text(
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                      label: Text(
                         'Scan QR',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                        style: ArcadeStyle.body(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: buttonTextOnPink,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 14),
                   Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF2E93),
-                        foregroundColor: Colors.white,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: pink,
+                        foregroundColor: buttonTextOnPink,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 11,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
                       ),
                       onPressed: _openShareMyQrDialog,
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text(
-                        'Share QR',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                      label: Text(
+                        'Show QR',
+                        style: ArcadeStyle.body(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: buttonTextOnPink,
+                        ),
                       ),
                     ),
                   ),
@@ -823,18 +855,16 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
           ),
         ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
-        // Toggle: Friends (1-on-1) | Groups (Squads)
+        // 2. Retro Pink-Bordered Segmented Tabs: Friends | Groups (.tabs)
         Container(
-          padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: Theme.of(context)
-                .colorScheme
-                .surfaceContainerHighest
-                .withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(30),
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: pink, width: 2),
           ),
+          clipBehavior: Clip.antiAlias,
           child: Row(
             children: [
               Expanded(
@@ -842,21 +872,15 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                   onTap: () => setState(() => _showGroupsTab = false),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(
-                      gradient: !_showGroupsTab
-                          ? const LinearGradient(
-                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(24),
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    color: !_showGroupsTab ? pink : Colors.transparent,
                     child: Center(
                       child: Text(
                         'Friends (${appState.myFriends.length})',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: !_showGroupsTab ? Colors.white : Colors.grey,
+                        style: ArcadeStyle.body(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: !_showGroupsTab ? buttonTextOnPink : textPrimary,
                         ),
                       ),
                     ),
@@ -868,21 +892,15 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                   onTap: () => setState(() => _showGroupsTab = true),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(
-                      gradient: _showGroupsTab
-                          ? const LinearGradient(
-                              colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(24),
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    color: _showGroupsTab ? pink : Colors.transparent,
                     child: Center(
                       child: Text(
                         'Groups (${appState.friendGroups.length})',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: _showGroupsTab ? Colors.white : Colors.grey,
+                        style: ArcadeStyle.body(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: _showGroupsTab ? buttonTextOnPink : textPrimary,
                         ),
                       ),
                     ),
@@ -893,143 +911,275 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
           ),
         ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
         if (!_showGroupsTab) ...[
-          // Add Friend by Unique @username Bar
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _addFriendCtrl,
-                  decoration: InputDecoration(
-                    hintText: 'Add friend by unique @username...',
-                    prefixIcon: const Icon(Icons.person_add_alt_1_rounded),
-                    isDense: true,
-                    filled: true,
-                    fillColor: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
-                        .withValues(alpha: 0.45),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none,
+          // 3. Cyan-Bordered Add Friend Input + Mint Add Button (.add-form)
+          Container(
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: cyan, width: 2),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 10, right: 6),
+                  child: Icon(
+                    Icons.person_add_alt_1_rounded,
+                    color: cyan,
+                    size: 22,
+                  ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _addFriendCtrl,
+                    onSubmitted: (_) => submitAddFriend(),
+                    style: ArcadeStyle.body(
+                      fontSize: 13.5,
+                      color: textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Add friend by @username',
+                      hintStyle: ArcadeStyle.body(
+                        fontSize: 13,
+                        color: textMuted,
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF2E93),
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () {
-                  if (_addFriendCtrl.text.trim().isEmpty) return;
-                  final added = appState
-                      .addCustomFriendByUsername(_addFriendCtrl.text);
-                  _addFriendCtrl.clear();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Added ${added.username} to your Community!',
+                SizedBox(
+                  height: double.infinity,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      backgroundColor: mint,
+                      foregroundColor: buttonTextOnMint,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.zero,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    onPressed: submitAddFriend,
+                    child: Text(
+                      'Add',
+                      style: ArcadeStyle.body(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: buttonTextOnMint,
                       ),
                     ),
-                  );
-                },
-                child: const Text('Add'),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-          const Text(
-            'My Community Friends (Tap to Chat & Share Location)',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-          ),
-          const SizedBox(height: 8),
-          ...appState.myFriends.map(
-            (friend) => Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                onTap: () => _openDirectChatSheet(friend),
-                leading: CircleAvatar(
-                  backgroundColor: friend.avatarColor,
-                  child: Text(
-                    friend.name.characters.first,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
                   ),
                 ),
-                title: Text(
-                  '${friend.name} (${friend.username})',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  '📍 ${friend.sharedLocation ?? friend.statusText}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF00E5FF),
-                  ),
-                ),
-                trailing: IconButton.filledTonal(
-                  onPressed: () => _openDirectChatSheet(friend),
-                  icon: const Icon(Icons.chat_bubble_rounded, size: 18),
-                ),
-              ),
+              ],
             ),
           ),
+
+          const SizedBox(height: 18),
+          Text(
+            'My Community Friends:\n(Tap to chat & share location)',
+            style: ArcadeStyle.pixel(
+              fontSize: 10.5,
+              color: yellow,
+              height: 1.65,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          if (appState.myFriends.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: pink.withValues(alpha: 0.6), width: 2),
+              ),
+              child: Text(
+                'No friends here yet. Add someone by username.',
+                textAlign: TextAlign.center,
+                style: ArcadeStyle.body(fontSize: 13, color: textMuted),
+              ),
+            )
+          else
+            ...appState.myFriends.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final friend = entry.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: PixelCard(
+                  strokeColor: pink,
+                  strokeWidth: 3.0,
+                  stepSize: 6.0,
+                  fillColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  onTap: () => _openDirectChatSheet(friend),
+                  child: Row(
+                    children: [
+                      PixelMonsterAvatar(
+                        isPurple: idx.isOdd,
+                        size: 60,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              friend.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ArcadeStyle.body(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              friend.username,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ArcadeStyle.body(
+                                fontSize: 12.5,
+                                color: textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                const Text(
+                                  '●',
+                                  style: TextStyle(
+                                    color: Color(0xFFFF615D),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    friend.sharedLocation ?? friend.statusText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ArcadeStyle.body(
+                                      fontSize: 12.5,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        onPressed: () => _openDirectChatSheet(friend),
+                        tooltip: 'Chat with ${friend.name}',
+                        icon: Icon(
+                          Icons.chat_bubble_rounded,
+                          color: yellow,
+                          size: 28,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
         ] else ...[
           SizedBox(
             width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFFF2E93),
-                foregroundColor: Colors.white,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: pink,
+                foregroundColor: buttonTextOnPink,
+                elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
               ),
               onPressed: _openCreateGroupDialog,
-              icon: const Icon(Icons.group_add_rounded),
-              label: const Text(
+              icon: const Icon(Icons.group_add_rounded, size: 20),
+              label: Text(
                 'Create New Friend Group',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: ArcadeStyle.body(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: buttonTextOnPink,
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          ...appState.friendGroups.map(
-            (group) => Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(14),
+          const SizedBox(height: 16),
+          Text(
+            'My Festival Groups:',
+            style: ArcadeStyle.pixel(
+              fontSize: 10.5,
+              color: yellow,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...appState.friendGroups.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final group = entry.value;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: PixelCard(
+                strokeColor: pink,
+                strokeWidth: 3.0,
+                stepSize: 6.0,
+                fillColor: Colors.transparent,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                 onTap: () => _openGroupChatSheet(group),
-                leading: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                child: Row(
+                  children: [
+                    PixelMonsterAvatar(
+                      isPurple: idx.isEven,
+                      size: 56,
                     ),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.groups_rounded, color: Colors.white),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            group.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ArcadeStyle.body(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${group.memberIds.length + 1} members • Tap to chat & share location',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: ArcadeStyle.body(
+                              fontSize: 12.5,
+                              color: textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.chat_bubble_rounded,
+                      color: yellow,
+                      size: 28,
+                    ),
+                  ],
                 ),
-                title: Text(
-                  group.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                  ),
-                ),
-                subtitle: Text(
-                  '${group.memberIds.length + 1} members • Tap to chat & share group location',
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
               ),
-            ),
-          ),
+            );
+          }),
         ],
       ],
     );
