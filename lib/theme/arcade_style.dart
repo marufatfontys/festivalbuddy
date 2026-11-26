@@ -69,7 +69,7 @@ class ArcadeStyle {
     double? height,
     List<Shadow>? shadows,
   }) {
-    final adjustedSize = fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0;
+    final adjustedSize = (fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0) + 4.0;
     return TextStyle(
       fontFamily: 'Jersey10',
       fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
@@ -82,7 +82,7 @@ class ArcadeStyle {
     );
   }
 
-  /// Clean, readable body text style using 'AtkinsonHyperlegible'
+  /// Clean, readable body text style using 'Jersey10' (+4 base size boost)
   static TextStyle body({
     double fontSize = 13.0,
     Color color = Colors.white,
@@ -92,7 +92,7 @@ class ArcadeStyle {
     return TextStyle(
       fontFamily: 'Jersey10',
       fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
-      fontSize: fontSize,
+      fontSize: fontSize + 4.0,
       color: color,
       fontWeight: fontWeight,
       height: height ?? 1.45,

@@ -70,6 +70,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           scaffoldBackgroundColor: const Color(0xFF080713),
           textTheme: Typography.material2021().white.apply(
             fontFamily: 'Jersey10',
+            fontSizeDelta: 4.0,
             bodyColor: Colors.white,
             displayColor: Colors.white,
           ),
@@ -117,6 +118,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           scaffoldBackgroundColor: const Color(0xFFF4F6F9),
           textTheme: Typography.material2021().black.apply(
             fontFamily: 'Jersey10',
+            fontSizeDelta: 4.0,
             bodyColor: const Color(0xFF0F172A),
             displayColor: const Color(0xFF0F172A),
           ),
