@@ -8,6 +8,7 @@ import '../widgets/festival_banner_image.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../widgets/digital_pass_sheet.dart';
+import '../widgets/weather_forecast_card.dart';
 
 class FestivalDetailScreen extends StatefulWidget {
   const FestivalDetailScreen({
@@ -594,7 +595,12 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
 
         const SizedBox(height: 22),
 
-        // 4. Green commitments Section (Clear Interactive Buttons)
+        // 4. Minimal Weather + AI Tips Section
+        WeatherForecastCard(festival: festival),
+
+        const SizedBox(height: 22),
+
+        // 5. Green commitments Section (Clear Interactive Buttons)
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
