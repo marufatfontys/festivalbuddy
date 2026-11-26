@@ -71,7 +71,7 @@ class ArcadeStyle {
   }) {
     final adjustedSize = fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0;
     return TextStyle(
-      fontFamily: 'AtkinsonHyperlegible',
+      fontFamily: 'PixelifySans',
       fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
       fontSize: adjustedSize,
       color: color,
@@ -90,7 +90,7 @@ class ArcadeStyle {
     double? height,
   }) {
     return TextStyle(
-      fontFamily: 'AtkinsonHyperlegible',
+      fontFamily: 'PixelifySans',
       fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
       fontSize: fontSize,
       color: color,

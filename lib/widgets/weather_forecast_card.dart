@@ -1,12 +1,12 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/festival_models.dart';
 import '../services/weather_service.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 
-/// Minimal mobile-home-screen style Weather widget with centered condition icon
-/// and an AI-powered Tips box underneath analyzing weather, venue, and lineup.
+/// Unified, compact retro Weather + AI Tips card for FestivalDetailScreen.
+/// Displays a compact home-screen-style weather widget with a pixel-art
+/// condition icon, paired directly with weather-aware AI tips underneath.
 class WeatherForecastCard extends StatefulWidget {
   const WeatherForecastCard({
     super.key,
@@ -45,7 +45,6 @@ class _WeatherForecastCardState extends State<WeatherForecastCard> {
       return;
     }
 
-    // Show instant smart tips right away, then refine with AI backend
     final instantTips = WeatherService.buildLocalWeatherTips(
       festival: fest,
       weather: forecast,
@@ -73,164 +72,161 @@ class _WeatherForecastCardState extends State<WeatherForecastCard> {
     final textPrimary = isDark ? Colors.white : ArcadeStyle.daylightText;
     final textSecondary = isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 1. Minimal Weather Box
-        PixelCard(
-          strokeColor: borderAccent,
-          strokeWidth: 1.8,
-          stepSize: 6.0,
-          fillColor: Colors.transparent,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return PixelCard(
+      strokeColor: borderAccent,
+      strokeWidth: 1.8,
+      stepSize: 6.0,
+      fillColor: Colors.transparent,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header row
+          Row(
             children: [
-              Row(
-                children: [
-                  Text(
-                    'Weather',
-                    style: ArcadeStyle.pixel(
-                      fontSize: 13,
-                      color: yellow,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_forecast != null)
-                    Text(
-                      _forecast!.isLiveVenueFallback
-                          ? 'Live • ${widget.festival.city}'
-                          : widget.festival.city,
-                      style: ArcadeStyle.body(
-                        fontSize: 11,
-                        color: textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
+              Text(
+                'Weather & AI Tips',
+                style: ArcadeStyle.pixel(
+                  fontSize: 12.5,
+                  color: yellow,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-              const SizedBox(height: 12),
-              if (_loadingWeather)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
+              const Spacer(),
+              if (_forecast != null)
+                Text(
+                  _forecast!.isLiveVenueFallback
+                      ? 'Live • ${widget.festival.city}'
+                      : widget.festival.city,
+                  style: ArcadeStyle.body(
+                    fontSize: 11,
+                    color: textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          if (_loadingWeather)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2.0),
+                ),
+              ),
+            )
+          else if (_forecast == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                'Weather unavailable right now.',
+                style: ArcadeStyle.body(fontSize: 12.5, color: textSecondary),
+              ),
+            )
+          else ...[
+            // Compact Home-Screen Style Weather Row with Retro Pixel Icon
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: CustomPaint(
+                    painter: _RetroPixelWeatherPainter(
+                      weatherCode: _forecast!.weatherCode,
+                      isDark: isDark,
                     ),
                   ),
-                )
-              else if (_forecast == null)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Text(
-                      'Weather unavailable right now.',
-                      style: ArcadeStyle.body(fontSize: 13, color: textSecondary),
-                    ),
-                  ),
-                )
-              else
-                Center(
+                ),
+                const SizedBox(width: 14),
+                Flexible(
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 68,
-                        height: 68,
-                        child: CustomPaint(
-                          painter: _WeatherConditionPainter(
-                            weatherCode: _forecast!.weatherCode,
-                            isDark: isDark,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            '${_forecast!.temperatureMax.round()}°C',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 22,
+                              color: textPrimary,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${_forecast!.temperatureMax.round()}°C',
-                        style: ArcadeStyle.pixel(
-                          fontSize: 26,
-                          color: textPrimary,
-                          fontWeight: FontWeight.bold,
-                        ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              _forecast!.description,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ArcadeStyle.body(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: yellow,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _forecast!.description,
+                        'Low ${_forecast!.temperatureMin.round()}° • Rain ${_forecast!.rainProbability}% • Wind ${_forecast!.windSpeed.round()} km/h',
                         style: ArcadeStyle.body(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: yellow,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Low ${_forecast!.temperatureMin.round()}°C  •  Rain ${_forecast!.rainProbability}%  •  Wind ${_forecast!.windSpeed.round()} km/h',
-                        textAlign: TextAlign.center,
-                        style: ArcadeStyle.body(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           color: textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
-            ],
-          ),
-        ),
-
-        // 2. AI Tips Box Underneath
-        if (_tips != null && _tips!.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isDark
-                    ? ArcadeStyle.magenta.withValues(alpha: 0.75)
-                    : ArcadeStyle.daylightMagenta.withValues(alpha: 0.75),
-                width: 1.5,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AI Tips',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 12,
-                    color: isDark
-                        ? ArcadeStyle.magentaHot
-                        : ArcadeStyle.daylightMagenta,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _tips!,
-                  style: ArcadeStyle.body(
-                    fontSize: 13,
-                    color: textPrimary,
-                    height: 1.45,
-                  ),
-                ),
               ],
             ),
-          ),
+
+            // Unified Tips Section directly below Weather inside the same card
+            if (_tips != null && _tips!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Divider(
+                height: 1,
+                color: (isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta)
+                    .withValues(alpha: 0.4),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Tips',
+                style: ArcadeStyle.pixel(
+                  fontSize: 11,
+                  color: isDark
+                      ? ArcadeStyle.magentaHot
+                      : ArcadeStyle.daylightMagenta,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _tips!,
+                style: ArcadeStyle.body(
+                  fontSize: 12.5,
+                  color: textPrimary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ],
         ],
-      ],
+      ),
     );
   }
 }
 
-/// Custom-drawn minimal weather icon (Sun / Cloud / Rain / Snow / Storm / Fog)
-/// so it renders crisply over Shorebird OTA without depending on font glyphs.
-class _WeatherConditionPainter extends CustomPainter {
-  _WeatherConditionPainter({
+/// 14x14 retro 8-bit pixel-art weather icon matching the app's arcade style.
+class _RetroPixelWeatherPainter extends CustomPainter {
+  _RetroPixelWeatherPainter({
     required this.weatherCode,
     required this.isDark,
   });
@@ -238,120 +234,108 @@ class _WeatherConditionPainter extends CustomPainter {
   final int weatherCode;
   final bool isDark;
 
+  static const int _grid = 14;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cloudColor = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF64748B);
-    const sunColor = Color(0xFFFFCC00);
-    final rainColor = isDark ? const Color(0xFF22D3EE) : const Color(0xFF0284C7);
+    final cell = size.width / _grid;
 
-    void drawSun(Offset center, double r) {
-      final sunPaint = Paint()..color = sunColor;
-      canvas.drawCircle(center, r, sunPaint);
-      final rayPaint = Paint()
-        ..color = sunColor
-        ..strokeWidth = 2.6
-        ..strokeCap = StrokeCap.round;
-      for (int i = 0; i < 8; i++) {
-        final a = i * math.pi / 4;
-        final p1 = Offset(
-          center.dx + math.cos(a) * (r + 4),
-          center.dy + math.sin(a) * (r + 4),
-        );
-        final p2 = Offset(
-          center.dx + math.cos(a) * (r + 9),
-          center.dy + math.sin(a) * (r + 9),
-        );
-        canvas.drawLine(p1, p2, rayPaint);
-      }
+    void px(int x, int y, Color color, {int w = 1, int h = 1}) {
+      final paint = Paint()
+        ..color = color
+        ..isAntiAlias = false;
+      canvas.drawRect(
+        Rect.fromLTWH(x * cell, y * cell, w * cell + 0.3, h * cell + 0.3),
+        paint,
+      );
     }
 
-    void drawCloud(Offset offset, double scale) {
-      final p = Paint()..color = cloudColor;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            offset.dx + 6 * scale,
-            offset.dy + 14 * scale,
-            38 * scale,
-            16 * scale,
-          ),
-          Radius.circular(8 * scale),
-        ),
-        p,
-      );
-      canvas.drawCircle(
-        Offset(offset.dx + 18 * scale, offset.dy + 14 * scale),
-        10 * scale,
-        p,
-      );
-      canvas.drawCircle(
-        Offset(offset.dx + 31 * scale, offset.dy + 11 * scale),
-        12 * scale,
-        p,
-      );
+    const outline = Color(0xFF0F0A14);
+    const sunYellow = Color(0xFFFFCC00);
+    const sunGold = Color(0xFFF59E0B);
+    final cloudFill = isDark ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1);
+    final cloudShade = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final rainCyan = isDark ? const Color(0xFF00F0FF) : const Color(0xFF0284C7);
+    const lightning = Color(0xFFFFE600);
+
+    void drawPixelCloud(int ox, int oy) {
+      // Top outline
+      px(ox + 3, oy, outline, w: 3, h: 1);
+      px(ox + 2, oy + 1, outline);
+      px(ox + 6, oy + 1, outline, w: 2, h: 1);
+      px(ox + 1, oy + 2, outline);
+      px(ox + 8, oy + 2, outline);
+      px(ox, oy + 3, outline, w: 1, h: 3);
+      px(ox + 9, oy + 3, outline, w: 1, h: 3);
+      px(ox + 1, oy + 6, outline, w: 8, h: 1);
+      // Fill
+      px(ox + 3, oy + 1, cloudFill, w: 3, h: 1);
+      px(ox + 2, oy + 2, cloudFill, w: 6, h: 1);
+      px(ox + 1, oy + 3, cloudFill, w: 8, h: 2);
+      px(ox + 1, oy + 5, cloudShade, w: 8, h: 1);
+    }
+
+    void drawPixelSun(int cx, int cy) {
+      // Sun rays
+      px(cx, cy - 4, sunGold);
+      px(cx, cy + 4, sunGold);
+      px(cx - 4, cy, sunGold);
+      px(cx + 4, cy, sunGold);
+      px(cx - 3, cy - 3, sunGold);
+      px(cx + 3, cy - 3, sunGold);
+      px(cx - 3, cy + 3, sunGold);
+      px(cx + 3, cy + 3, sunGold);
+      // Core
+      px(cx - 2, cy - 1, sunYellow, w: 5, h: 3);
+      px(cx - 1, cy - 2, sunYellow, w: 3, h: 5);
+      px(cx, cy, const Color(0xFFFEF08A), w: 2, h: 2);
     }
 
     if (weatherCode == 0) {
-      // Clear sky: centered sun
-      drawSun(Offset(w * 0.5, h * 0.5), w * 0.22);
+      // Clear sky: centered pixel sun
+      drawPixelSun(7, 7);
     } else if (weatherCode <= 3) {
-      // Partly cloudy: sun peeking behind cloud
-      drawSun(Offset(w * 0.64, h * 0.34), w * 0.14);
-      drawCloud(Offset(w * 0.10, h * 0.28), 1.05);
+      // Partly cloudy: pixel sun behind pixel cloud
+      px(8, 2, sunGold);
+      px(11, 4, sunGold);
+      px(10, 1, sunGold);
+      px(7, 3, sunYellow, w: 3, h: 3);
+      drawPixelCloud(2, 4);
     } else if (weatherCode == 45 || weatherCode == 48) {
       // Foggy
-      drawCloud(Offset(w * 0.14, h * 0.18), 0.95);
-      final fogPaint = Paint()
-        ..color = cloudColor.withValues(alpha: 0.75)
-        ..strokeWidth = 2.8
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(w * 0.22, h * 0.70), Offset(w * 0.78, h * 0.70), fogPaint);
-      canvas.drawLine(Offset(w * 0.28, h * 0.82), Offset(w * 0.72, h * 0.82), fogPaint);
+      drawPixelCloud(2, 2);
+      px(3, 10, cloudShade, w: 8, h: 1);
+      px(4, 12, cloudShade, w: 6, h: 1);
     } else if (weatherCode >= 95) {
       // Thunderstorm
-      drawCloud(Offset(w * 0.14, h * 0.14), 1.0);
-      final boltPaint = Paint()
-        ..color = sunColor
-        ..style = PaintingStyle.fill;
-      final bolt = Path()
-        ..moveTo(w * 0.52, h * 0.52)
-        ..lineTo(w * 0.40, h * 0.72)
-        ..lineTo(w * 0.50, h * 0.72)
-        ..lineTo(w * 0.44, h * 0.90)
-        ..lineTo(w * 0.62, h * 0.66)
-        ..lineTo(w * 0.51, h * 0.66)
-        ..close();
-      canvas.drawPath(bolt, boltPaint);
+      drawPixelCloud(2, 1);
+      px(6, 8, outline, w: 3, h: 2);
+      px(7, 8, lightning, w: 2, h: 2);
+      px(5, 10, lightning, w: 3, h: 1);
+      px(6, 11, lightning, w: 2, h: 2);
     } else if ((weatherCode >= 71 && weatherCode <= 77) ||
         (weatherCode >= 85 && weatherCode <= 86)) {
       // Snow
-      drawCloud(Offset(w * 0.14, h * 0.16), 1.0);
-      final snowPaint = Paint()..color = isDark ? Colors.white : const Color(0xFF0284C7);
-      for (final dx in [0.32, 0.50, 0.68]) {
-        canvas.drawCircle(Offset(w * dx, h * 0.74), 2.8, snowPaint);
-        canvas.drawCircle(Offset(w * (dx - 0.05), h * 0.86), 2.4, snowPaint);
-      }
+      drawPixelCloud(2, 2);
+      px(3, 10, rainCyan);
+      px(7, 11, rainCyan);
+      px(10, 10, rainCyan);
+      px(5, 12, cloudFill);
+      px(9, 12, cloudFill);
     } else {
       // Rain / Drizzle / Showers
-      drawCloud(Offset(w * 0.14, h * 0.16), 1.0);
-      final dropPaint = Paint()
-        ..color = rainColor
-        ..strokeWidth = 2.8
-        ..strokeCap = StrokeCap.round;
-      for (final dx in [0.32, 0.50, 0.68]) {
-        canvas.drawLine(
-          Offset(w * dx, h * 0.65),
-          Offset(w * (dx - 0.05), h * 0.80),
-          dropPaint,
-        );
-      }
+      drawPixelCloud(2, 2);
+      px(4, 9, rainCyan, w: 1, h: 2);
+      px(3, 11, rainCyan);
+      px(7, 9, rainCyan, w: 1, h: 2);
+      px(6, 11, rainCyan);
+      px(10, 9, rainCyan, w: 1, h: 2);
+      px(9, 11, rainCyan);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _WeatherConditionPainter oldDelegate) {
+  bool shouldRepaint(covariant _RetroPixelWeatherPainter oldDelegate) {
     return oldDelegate.weatherCode != weatherCode || oldDelegate.isDark != isDark;
   }
 }
