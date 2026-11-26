@@ -6,6 +6,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'screens/main_shell.dart';
 import 'screens/web_admin_dashboard.dart';
 import 'services/app_state.dart';
+import 'theme/arcade_style.dart';
 import 'theme/figma_assets.dart';
 
 const String kMapboxAccessToken =
@@ -55,11 +56,14 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
       listenable: widget.appState,
       builder: (context, _) {
         final isDark = widget.appState.isHighContrastNightMode;
+        final activeFont = widget.appState.appFontFamily;
+        ArcadeStyle.activeFontFamily = activeFont;
 
         final darkTheme = ThemeData(
           useMaterial3: true,
           brightness: Brightness.dark,
-          fontFamily: 'Jersey10',
+          fontFamily: activeFont,
+          fontFamilyFallback: ArcadeStyle.activeFontFallback,
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF7C3AED),
             primary: const Color(0xFFA855F7),
@@ -69,7 +73,8 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           ),
           scaffoldBackgroundColor: const Color(0xFF080713),
           textTheme: Typography.material2021().white.apply(
-            fontFamily: 'Jersey10',
+            fontFamily: activeFont,
+            fontFamilyFallback: ArcadeStyle.activeFontFallback,
             fontSizeDelta: 4.0,
             bodyColor: Colors.white,
             displayColor: Colors.white,
@@ -106,7 +111,8 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
         final lightTheme = ThemeData(
           useMaterial3: true,
           brightness: Brightness.light,
-          fontFamily: 'Jersey10',
+          fontFamily: activeFont,
+          fontFamilyFallback: ArcadeStyle.activeFontFallback,
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF6D28D9),
             primary: const Color(0xFF6D28D9),
@@ -117,7 +123,8 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           ),
           scaffoldBackgroundColor: const Color(0xFFF4F6F9),
           textTheme: Typography.material2021().black.apply(
-            fontFamily: 'Jersey10',
+            fontFamily: activeFont,
+            fontFamilyFallback: ArcadeStyle.activeFontFallback,
             fontSizeDelta: 4.0,
             bodyColor: const Color(0xFF0F172A),
             displayColor: const Color(0xFF0F172A),

@@ -228,6 +228,58 @@ class SettingsPersonalizeSheet extends StatelessWidget {
 
               const SizedBox(height: 12),
 
+              // 3. Font Selector
+              PixelCard(
+                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
+                strokeWidth: 1.5,
+                fillColor: Colors.transparent,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.text_fields_rounded,
+                          color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightYellow,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Fonts',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 10,
+                            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightYellow,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      style: SegmentedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: isDark ? 0.3 : 0.15),
+                        selectedForegroundColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightMagenta,
+                        foregroundColor: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      segments: const [
+                        ButtonSegment(value: 'CourierPrime', label: Text('Courier Prime')),
+                        ButtonSegment(value: 'Jersey10', label: Text('Jersey 10')),
+                        ButtonSegment(value: 'Futura', label: Text('Futura')),
+                      ],
+                      selected: {appState.appFontFamily},
+                      onSelectionChanged: (sel) =>
+                          appState.setAppFontFamily(sel.first),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
               // 4. About Us Section
               PixelCard(
                 strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.7),

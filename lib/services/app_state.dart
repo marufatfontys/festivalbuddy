@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/festival_models.dart';
+import '../theme/arcade_style.dart';
 import 'api_service.dart';
 import 'sample_data.dart';
 
@@ -131,6 +132,14 @@ class AppState extends ChangeNotifier {
       final savedDark = prefs.getBool('saved_night_mode');
       if (savedDark != null) {
         isHighContrastNightMode = savedDark;
+      }
+      final savedFont = prefs.getString('app_font_family');
+      if (savedFont != null &&
+          (savedFont == 'Jersey10' ||
+              savedFont == 'CourierPrime' ||
+              savedFont == 'Futura')) {
+        _appFontFamily = savedFont;
+        ArcadeStyle.activeFontFamily = savedFont;
       }
       visitorAvatarBase64 = prefs.getString('saved_visitor_avatar_base64');
       isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? true;
@@ -2138,6 +2147,19 @@ class AppState extends ChangeNotifier {
     if (enabled != null) soundEffectsEnabled = enabled;
     if (volume != null) soundVolume = volume;
     notifyListeners();
+  }
+
+  String _appFontFamily = 'Jersey10';
+  String get appFontFamily => _appFontFamily;
+
+  Future<void> setAppFontFamily(String family) async {
+    _appFontFamily = family;
+    ArcadeStyle.activeFontFamily = family;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('app_font_family', family);
+    } catch (_) {}
   }
 
   void setTextScale(double scale) {

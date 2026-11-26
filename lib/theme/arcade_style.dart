@@ -60,7 +60,13 @@ class ArcadeStyle {
     return Theme.of(context).brightness == Brightness.dark ? green : daylightGreen;
   }
 
-  /// App Typography Style using 'AtkinsonHyperlegible' across the entire app
+  static String activeFontFamily = 'Jersey10';
+
+  static List<String> get activeFontFallback => activeFontFamily == 'Futura'
+      ? const ['Jost', 'Helvetica Neue', 'Arial', 'sans-serif']
+      : const ['Helvetica Neue', 'Arial', 'sans-serif'];
+
+  /// App Typography Style using the active user-selected font across the entire app
   static TextStyle pixel({
     double fontSize = 12.0,
     Color color = Colors.white,
@@ -71,8 +77,8 @@ class ArcadeStyle {
   }) {
     final adjustedSize = (fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0) + 4.0;
     return TextStyle(
-      fontFamily: 'Jersey10',
-      fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
+      fontFamily: activeFontFamily,
+      fontFamilyFallback: activeFontFallback,
       fontSize: adjustedSize,
       color: color,
       fontWeight: fontWeight == FontWeight.normal ? FontWeight.w600 : fontWeight,
@@ -82,7 +88,7 @@ class ArcadeStyle {
     );
   }
 
-  /// Clean, readable body text style using 'Jersey10' (+4 base size boost)
+  /// Clean, readable body text style using the active font (+4 base size boost)
   static TextStyle body({
     double fontSize = 13.0,
     Color color = Colors.white,
@@ -90,8 +96,8 @@ class ArcadeStyle {
     double? height,
   }) {
     return TextStyle(
-      fontFamily: 'Jersey10',
-      fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
+      fontFamily: activeFontFamily,
+      fontFamilyFallback: activeFontFallback,
       fontSize: fontSize + 4.0,
       color: color,
       fontWeight: fontWeight,
