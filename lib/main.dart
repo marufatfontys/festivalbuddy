@@ -59,7 +59,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
         final darkTheme = ThemeData(
           useMaterial3: true,
           brightness: Brightness.dark,
-          fontFamily: 'PixelifySans',
+          fontFamily: 'Jersey10',
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF7C3AED),
             primary: const Color(0xFFA855F7),
@@ -69,7 +69,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           ),
           scaffoldBackgroundColor: const Color(0xFF080713),
           textTheme: Typography.material2021().white.apply(
-            fontFamily: 'PixelifySans',
+            fontFamily: 'Jersey10',
             bodyColor: Colors.white,
             displayColor: Colors.white,
           ),
@@ -105,7 +105,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
         final lightTheme = ThemeData(
           useMaterial3: true,
           brightness: Brightness.light,
-          fontFamily: 'PixelifySans',
+          fontFamily: 'Jersey10',
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF6D28D9),
             primary: const Color(0xFF6D28D9),
@@ -116,7 +116,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
           ),
           scaffoldBackgroundColor: const Color(0xFFF4F6F9),
           textTheme: Typography.material2021().black.apply(
-            fontFamily: 'PixelifySans',
+            fontFamily: 'Jersey10',
             bodyColor: const Color(0xFF0F172A),
             displayColor: const Color(0xFF0F172A),
           ),
