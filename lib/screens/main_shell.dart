@@ -272,7 +272,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         TextButton.icon(
                           onPressed: () => appState.clearAllNotificationsForRole(role),
                           icon: Icon(
-                            Icons.clear_all_rounded,
+                            Icons.clear_rounded,
                             size: 18,
                             color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightMagenta,
                           ),
@@ -503,7 +503,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         border: Border.all(color: const Color(0xFFEF4444), width: 1.2),
       ),
       child: const Icon(
-        Icons.delete_sweep_rounded,
+        Icons.delete_rounded,
         color: Color(0xFFEF4444),
       ),
     );
@@ -1585,11 +1585,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void _openSortPickerSheet(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final options = <({String key, String title, IconData icon})>[
-      (key: 'recommended', title: 'Recommended (Default)', icon: Icons.star_outline_rounded),
-      (key: 'price_asc', title: 'Price: Low to High', icon: Icons.arrow_upward_rounded),
-      (key: 'price_desc', title: 'Price: High to Low', icon: Icons.arrow_downward_rounded),
-      (key: 'date_asc', title: 'Date (Soonest First)', icon: Icons.calendar_today_rounded),
-      (key: 'time_asc', title: 'Time (Earliest First)', icon: Icons.schedule_rounded),
+      (key: 'recommended', title: 'Recommended (Default)', icon: Icons.star_border_rounded),
+      (key: 'price_asc', title: 'Price: Low to High', icon: Icons.euro_rounded),
+      (key: 'price_desc', title: 'Price: High to Low', icon: Icons.euro_rounded),
+      (key: 'date_asc', title: 'Date (Soonest First)', icon: Icons.calendar_month_rounded),
+      (key: 'time_asc', title: 'Time (Earliest First)', icon: Icons.sort_rounded),
     ];
 
     showModalBottomSheet<void>(
@@ -2307,7 +2307,7 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
               tooltip: 'Delete Past Ticket',
               onPressed: isRevealed ? widget.onDelete : null,
               icon: const Icon(
-                Icons.delete_outline_rounded,
+                Icons.delete_rounded,
                 color: Colors.white,
                 size: 28,
               ),
