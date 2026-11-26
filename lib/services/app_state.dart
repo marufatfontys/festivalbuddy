@@ -138,6 +138,18 @@ class AppState extends ChangeNotifier {
       // Notify immediately so UI reflects saved state instantly (0ms lag)
       notifyListeners();
 
+      final savedDeletedTickets = prefs.getStringList('deleted_past_ticket_ids');
+      if (savedDeletedTickets != null) {
+        _deletedPastTicketIds.addAll(savedDeletedTickets);
+      }
+
+      final savedRecentSearches = prefs.getStringList('recent_discover_searches');
+      if (savedRecentSearches != null) {
+        _recentSearches
+          ..clear()
+          ..addAll(savedRecentSearches.take(3));
+      }
+
       // 5. Sync from Online SQLite Server concurrently in background
       refreshFromBackend();
     } catch (_) {}
@@ -388,6 +400,35 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
+  final Set<String> _deletedPastTicketIds = {};
+  final List<String> _recentSearches = [];
+
+  List<String> get recentSearches => List.unmodifiable(_recentSearches);
+
+  Future<void> addRecentSearch(String rawQuery) async {
+    final q = rawQuery.trim();
+    if (q.isEmpty) return;
+    _recentSearches.removeWhere((item) => item.toLowerCase() == q.toLowerCase());
+    _recentSearches.insert(0, q);
+    if (_recentSearches.length > 3) {
+      _recentSearches.removeRange(3, _recentSearches.length);
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('recent_discover_searches', _recentSearches);
+    } catch (_) {}
+  }
+
+  Future<void> deletePastTicket(String ticketId) async {
+    _deletedPastTicketIds.add(ticketId);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('deleted_past_ticket_ids', _deletedPastTicketIds.toList());
+    } catch (_) {}
+  }
+
   /// Previous bought tickets from past events
   List<UserTicket> get pastUserTickets => [
     UserTicket(
@@ -416,7 +457,7 @@ class AppState extends ChangeNotifier {
       includesFreeShuttlePass: false,
       reusableCupTokenIncluded: true,
     ),
-  ];
+  ].where((t) => !_deletedPastTicketIds.contains(t.ticketId)).toList();
 
   /// All issued tickets across festivals (for Organizer Gate Check-In verification)
   List<UserTicket> get allIssuedTickets => List.unmodifiable(_allTickets);
@@ -1180,6 +1221,7 @@ class AppState extends ChangeNotifier {
   final List<InAppPushNotification> _notifications = [];
   final List<SystemAnnouncement> _systemAnnouncements = [];
   final Set<String> _dismissedAnnouncementIds = {};
+  final Set<String> _dismissedNotificationIds = {};
 
   List<InAppPushNotification> get notifications => List.unmodifiable(_notifications);
   List<SystemAnnouncement> get systemAnnouncements => List.unmodifiable(_systemAnnouncements);
@@ -1189,8 +1231,34 @@ class AppState extends ChangeNotifier {
       .where((a) => a.isActive && !_dismissedAnnouncementIds.contains(a.id))
       .toList();
 
+  List<InAppPushNotification> pendingNotificationsForRole(String role) =>
+      _notifications
+          .where((n) =>
+              !_dismissedNotificationIds.contains(n.id) &&
+              (n.targetRole == role || n.targetRole == 'all'))
+          .toList();
+
   void dismissAnnouncement(String announcementId) {
     _dismissedAnnouncementIds.add(announcementId);
+    _dismissedNotificationIds.add('ann_$announcementId');
+    notifyListeners();
+  }
+
+  void dismissNotification(String notificationId) {
+    _dismissedNotificationIds.add(notificationId);
+    if (notificationId.startsWith('ann_')) {
+      _dismissedAnnouncementIds.add(notificationId.substring(4));
+    }
+    notifyListeners();
+  }
+
+  void clearAllNotificationsForRole(String role) {
+    for (final ann in _systemAnnouncements.where((a) => a.isActive)) {
+      _dismissedAnnouncementIds.add(ann.id);
+    }
+    for (final notif in _notifications.where((n) => n.targetRole == role || n.targetRole == 'all')) {
+      _dismissedNotificationIds.add(notif.id);
+    }
     notifyListeners();
   }
 

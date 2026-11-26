@@ -110,7 +110,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
             seedColor: const Color(0xFF6D28D9),
             primary: const Color(0xFF6D28D9),
             secondary: const Color(0xFFBE185D),
-            tertiary: const Color(0xFF0369A1),
+            tertiary: const Color(0xFFB45309),
             surface: Colors.white,
             brightness: Brightness.light,
           ),

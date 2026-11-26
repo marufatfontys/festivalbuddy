@@ -21,9 +21,10 @@ class ArcadeStyle {
   static const Color daylightCard = Colors.white;
   static const Color daylightText = Color(0xFF0F172A);
   static const Color daylightTextSecondary = Color(0xFF334155);
-  static const Color daylightCyan = Color(0xFF0369A1); // Rich Deep Cobalt Blue
+  static const Color daylightCyan = Color(0xFFB45309); // Deep Amber Gold (replaces blue in light mode)
   static const Color daylightMagenta = Color(0xFFBE185D); // Rich Deep Berry Magenta
   static const Color daylightYellow = Color(0xFFB45309); // Deep Burnt Amber Gold
+  static const Color daylightTicketYellow = Color(0xFFFFCC00); // Ticket-purchase yellow for borders/icons/chips
   static const Color daylightGreen = Color(0xFF047857); // Deep Emerald Green
   static const Color daylightPurple = Color(0xFF6D28D9); // Rich Royal Violet
 

@@ -94,7 +94,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     ),
                     child: const Icon(
                       Icons.tune_rounded,
-                      color: ArcadeStyle.yellow,
+                      color: Color(0xFF9F1239),
                       size: 20,
                     ),
                   ),
@@ -142,6 +142,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     SegmentedButton<bool>(
+                      showSelectedIcon: false,
                       style: SegmentedButton.styleFrom(
                         backgroundColor: Colors.transparent,
                         selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: isDark ? 0.3 : 0.15),
@@ -174,71 +175,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
 
               const SizedBox(height: 12),
 
-              // 2. Sound Settings
-              PixelCard(
-                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
-                strokeWidth: 1.5,
-                fillColor: Colors.transparent,
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      activeThumbColor: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
-                      activeTrackColor: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan).withValues(alpha: 0.3),
-                      secondary: Icon(
-                        Icons.volume_up_rounded,
-                        color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
-                        size: 20,
-                      ),
-                      title: Text(
-                        'Sound & Alert Effects',
-                        style: ArcadeStyle.pixel(
-                          fontSize: 10,
-                          color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      value: appState.soundEffectsEnabled,
-                      onChanged: (v) =>
-                          appState.setSoundSettings(enabled: v),
-                    ),
-                    if (appState.soundEffectsEnabled) ...[
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.volume_mute_rounded,
-                            size: 18,
-                            color: isDark ? Colors.white60 : ArcadeStyle.daylightTextSecondary,
-                          ),
-                          Expanded(
-                            child: Slider(
-                              activeColor: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
-                              inactiveColor: isDark ? Colors.white24 : const Color(0xFFCBD5E1),
-                              value: appState.soundVolume,
-                              onChanged: (v) =>
-                                  appState.setSoundSettings(volume: v),
-                            ),
-                          ),
-                          Text(
-                            '${(appState.soundVolume * 100).round()}%',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // 3. Text Size Option
+              // 2. Text Size Option
               PixelCard(
                 strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
                 strokeWidth: 1.5,
@@ -267,6 +204,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     SegmentedButton<double>(
+                      showSelectedIcon: false,
                       style: SegmentedButton.styleFrom(
                         backgroundColor: Colors.transparent,
                         selectedBackgroundColor: ArcadeStyle.magenta.withValues(alpha: isDark ? 0.3 : 0.15),

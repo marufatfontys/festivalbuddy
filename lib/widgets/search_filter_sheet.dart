@@ -118,6 +118,12 @@ class SearchFilterState {
       case 'price_desc':
         filtered.sort((a, b) => b.priceEur.compareTo(a.priceEur));
         break;
+      case 'date_asc':
+        filtered.sort((a, b) => _dateSortKey(a.dates).compareTo(_dateSortKey(b.dates)));
+        break;
+      case 'time_asc':
+        filtered.sort((a, b) => _timeSortKey(a).compareTo(_timeSortKey(b)));
+        break;
       case 'distance':
         filtered.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
         break;
@@ -128,6 +134,35 @@ class SearchFilterState {
     }
 
     return filtered;
+  }
+
+  static int _dateSortKey(String dates) {
+    const months = {
+      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+      'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+    };
+    final lower = dates.toLowerCase();
+    int month = 12;
+    for (final entry in months.entries) {
+      if (lower.contains(entry.key)) {
+        month = entry.value;
+        break;
+      }
+    }
+    final dayMatch = RegExp(r'\d+').firstMatch(lower);
+    final day = dayMatch != null ? int.tryParse(dayMatch.group(0)!) ?? 1 : 1;
+    return month * 100 + day;
+  }
+
+  static String _timeSortKey(Festival f) {
+    if (f.lineup.isNotEmpty) {
+      final firstSlot = f.lineup.first.timeRange;
+      final match = RegExp(r'(\d{1,2}:\d{2})').firstMatch(firstSlot);
+      if (match != null) {
+        return match.group(1)!.padLeft(5, '0');
+      }
+    }
+    return '99:99';
   }
 }
 
