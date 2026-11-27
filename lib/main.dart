@@ -56,8 +56,8 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
       listenable: widget.appState,
       builder: (context, _) {
         final isDark = widget.appState.isHighContrastNightMode;
-        final activeFont = widget.appState.appFontFamily;
-        ArcadeStyle.activeFontFamily = activeFont;
+        ArcadeStyle.activeFontFamily = widget.appState.appFontFamily;
+        final activeFont = ArcadeStyle.resolvedFontFamily;
 
         final darkTheme = ThemeData(
           useMaterial3: true,

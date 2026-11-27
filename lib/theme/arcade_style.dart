@@ -62,9 +62,13 @@ class ArcadeStyle {
 
   static String activeFontFamily = 'Jersey10';
 
-  static List<String> get activeFontFallback => activeFontFamily == 'Futura'
-      ? const ['Jost', 'Helvetica Neue', 'Arial', 'sans-serif']
-      : const ['Helvetica Neue', 'Arial', 'sans-serif'];
+  /// Maps 'Futura' to the bundled 'Jost' geometric font so iOS, Android, and
+  /// Web render identically instead of iOS substituting Apple's system Futura.
+  static String get resolvedFontFamily =>
+      activeFontFamily == 'Futura' ? 'Jost' : activeFontFamily;
+
+  static List<String> get activeFontFallback =>
+      const ['Helvetica Neue', 'Arial', 'sans-serif'];
 
   /// App Typography Style using the active user-selected font across the entire app
   static TextStyle pixel({
@@ -77,7 +81,7 @@ class ArcadeStyle {
   }) {
     final adjustedSize = (fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0) + 4.0;
     return TextStyle(
-      fontFamily: activeFontFamily,
+      fontFamily: resolvedFontFamily,
       fontFamilyFallback: activeFontFallback,
       fontSize: adjustedSize,
       color: color,
@@ -96,7 +100,7 @@ class ArcadeStyle {
     double? height,
   }) {
     return TextStyle(
-      fontFamily: activeFontFamily,
+      fontFamily: resolvedFontFamily,
       fontFamilyFallback: activeFontFallback,
       fontSize: fontSize + 4.0,
       color: color,
