@@ -8,6 +8,7 @@ import 'screens/web_admin_dashboard.dart';
 import 'services/app_state.dart';
 import 'theme/arcade_style.dart';
 import 'theme/figma_assets.dart';
+import 'widgets/launch_splash_overlay.dart';
 
 const String kMapboxAccessToken =
     'pk.eyJ1IjoibWFydWZhdGZvbnR5cyIsImEiOiJjbXdiOWwybmMwZGw0MnhzZngxN2QxdHN2In0.neL9Qhxoz56PBPy1UQa1Yg';
@@ -45,6 +46,8 @@ class FestivalBuddyApp extends StatefulWidget {
 }
 
 class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
+  bool _splashDone = false;
+
   @override
   void initState() {
     super.initState();
@@ -173,9 +176,19 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
               child: child!,
             );
           },
-          home: kIsWeb
-              ? WebAdminDashboardScreen(appState: widget.appState)
-              : MainShellScreen(appState: widget.appState),
+          home: Stack(
+            children: [
+              kIsWeb
+                  ? WebAdminDashboardScreen(appState: widget.appState)
+                  : MainShellScreen(appState: widget.appState),
+              if (!_splashDone && !kIsWeb)
+                LaunchSplashOverlay(
+                  onFinished: () {
+                    if (mounted) setState(() => _splashDone = true);
+                  },
+                ),
+            ],
+          ),
         );
       },
     );
