@@ -13,6 +13,7 @@ import '../widgets/ai_buddy_avatar.dart';
 import '../widgets/ai_buddy_chat_sheet.dart';
 import '../widgets/search_filter_sheet.dart';
 import '../widgets/digital_pass_sheet.dart';
+import '../widgets/liquid_glass_nav_bar.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
@@ -575,48 +576,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     );
   }
 
-  Widget _buildArcadeTabItem({
-    required Widget icon,
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Expanded(
-      child: InkResponse(
-        onTap: onTap,
-        splashColor: ArcadeStyle.yellow.withValues(alpha: 0.2),
-        highlightColor: ArcadeStyle.cyan.withValues(alpha: 0.15),
-        radius: 32,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(height: 28, child: Center(child: icon)),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: ArcadeStyle.pixel(
-                  fontSize: 8.5,
-                  letterSpacing: -0.2,
-                  color: isSelected
-                      ? (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
-                      : (isDark ? Colors.white : ArcadeStyle.daylightTextSecondary),
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   void _onTabSelected(int idx) {
     widget.appState.recordUserActivity();
     if (_currentIndex == idx) return;
@@ -802,136 +761,129 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ],
       ),
-      body: PageView(
-        controller: _pageController,
-        physics: const BouncingScrollPhysics(),
-        onPageChanged: (page) {
-          setState(() => _currentIndex = page);
-          appState.recordUserActivity();
-        },
-        children: bodyChildren,
-      ),
-      bottomNavigationBar: Container(
-        color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Transparent, non-blocking walking AI Buddy strip above tabs
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 2),
-                child: AnimatedAiBuddy(
-                  size: 44,
-                  onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
-                ),
-              ),
-              // Sleek, compact bottom navigation tab row matching Figma
-              Padding(
-                padding: const EdgeInsets.only(top: 1, bottom: 3),
-                child: Row(
-                  children: [
-                    if (isOrganizer) ...[
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.inventory_2_outlined,
-                          color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 22,
-                        ),
-                        label: 'Published',
-                        isSelected: safeIndex == 0,
-                        onTap: () => _onTabSelected(0),
-                      ),
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.add_box_outlined,
-                          color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 22,
-                        ),
-                        label: 'Create',
-                        isSelected: safeIndex == 1,
-                        onTap: () => _onTabSelected(1),
-                      ),
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.qr_code_scanner_rounded,
-                          color: safeIndex == 2 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 22,
-                        ),
-                        label: 'Ticket Check',
-                        isSelected: safeIndex == 2,
-                        onTap: () => _onTabSelected(2),
-                      ),
-                      _buildArcadeTabItem(
-                        icon: const Icon(
-                          Icons.more_horiz_rounded,
-                          color: ArcadeStyle.magentaHot,
-                          size: 24,
-                        ),
-                        label: 'More',
-                        isSelected: false,
-                        onTap: () => _openThreeDotSettingsMenu(),
-                      ),
-                    ] else ...[
-                      // Discover Tab (Custom Pixel Compass - Never tree-shaken)
-                      _buildArcadeTabItem(
-                        icon: CustomPaint(
-                          size: const Size(24, 24),
-                          painter: PixelCompassPainter(
-                            color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.yellow.withValues(alpha: 0.7),
-                            isSelected: safeIndex == 0,
-                          ),
-                        ),
-                        label: 'Discover',
-                        isSelected: safeIndex == 0,
-                        onTap: () => _onTabSelected(0),
-                      ),
-                      // Tickets Tab
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.confirmation_number_outlined,
-                          color: safeIndex == 1
-                              ? ArcadeStyle.yellow
-                              : (isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow),
-                          size: 22,
-                        ),
-                        label: 'Tickets',
-                        isSelected: safeIndex == 1,
-                        onTap: () => _onTabSelected(1),
-                      ),
-                      // Community Tab (Custom Pixel People - Never tree-shaken)
-                      if (showCommunity)
-                        _buildArcadeTabItem(
-                          icon: CustomPaint(
-                            size: const Size(26, 22),
-                            painter: PixelCommunityPainter(
-                              color: safeIndex == 2
-                                  ? ArcadeStyle.yellow
-                                  : (isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow),
-                            ),
-                          ),
-                          label: 'Community',
-                          isSelected: safeIndex == 2,
-                          onTap: () => _onTabSelected(2),
-                        ),
-                      // More Tab
-                      _buildArcadeTabItem(
-                        icon: const Icon(
-                          Icons.more_horiz_rounded,
-                          color: ArcadeStyle.magentaHot,
-                          size: 24,
-                        ),
-                        label: 'More',
-                        isSelected: false,
-                        onTap: () => _openThreeDotSettingsMenu(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+      body: Stack(
+        children: [
+          PageView(
+            controller: _pageController,
+            physics: const BouncingScrollPhysics(),
+            onPageChanged: (page) {
+              setState(() => _currentIndex = page);
+              appState.recordUserActivity();
+            },
+            children: bodyChildren,
           ),
-        ),
+          // Floating walking AI Buddy + iOS Liquid Glass pill navigation bar
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedAiBuddy(
+                    size: 40,
+                    onTap: () =>
+                        AiBuddyChatSheet.show(context, appState: widget.appState),
+                  ),
+                  const SizedBox(height: 2),
+                  LiquidGlassNavBar(
+                    selectedIndex: safeIndex,
+                    items: isOrganizer
+                        ? [
+                            LiquidGlassNavItem(
+                              tooltip: 'Published',
+                              iconBuilder: (sel, color) => Icon(
+                                Icons.inventory_2_outlined,
+                                color: color,
+                                size: 24,
+                              ),
+                              onTap: () => _onTabSelected(0),
+                            ),
+                            LiquidGlassNavItem(
+                              tooltip: 'Create',
+                              iconBuilder: (sel, color) => Icon(
+                                Icons.add_box_outlined,
+                                color: color,
+                                size: 24,
+                              ),
+                              onTap: () => _onTabSelected(1),
+                            ),
+                            LiquidGlassNavItem(
+                              tooltip: 'Ticket Check',
+                              iconBuilder: (sel, color) => Icon(
+                                Icons.qr_code_scanner_rounded,
+                                color: color,
+                                size: 24,
+                              ),
+                              onTap: () => _onTabSelected(2),
+                            ),
+                            LiquidGlassNavItem(
+                              tooltip: 'More',
+                              isSelectable: false,
+                              iconBuilder: (sel, color) => Icon(
+                                Icons.more_horiz_rounded,
+                                color: isDark
+                                    ? ArcadeStyle.magentaHot
+                                    : ArcadeStyle.daylightMagenta,
+                                size: 25,
+                              ),
+                              onTap: () => _openThreeDotSettingsMenu(),
+                            ),
+                          ]
+                        : [
+                            LiquidGlassNavItem(
+                              tooltip: 'Discover',
+                              iconBuilder: (sel, color) => CustomPaint(
+                                size: const Size(24, 24),
+                                painter: PixelCompassPainter(
+                                  color: color,
+                                  isSelected: sel,
+                                ),
+                              ),
+                              onTap: () => _onTabSelected(0),
+                            ),
+                            LiquidGlassNavItem(
+                              tooltip: 'Tickets',
+                              iconBuilder: (sel, color) => Icon(
+                                Icons.confirmation_number_outlined,
+                                color: color,
+                                size: 24,
+                              ),
+                              onTap: () => _onTabSelected(1),
+                            ),
+                            if (showCommunity)
+                              LiquidGlassNavItem(
+                                tooltip: 'Community',
+                                iconBuilder: (sel, color) => CustomPaint(
+                                  size: const Size(26, 22),
+                                  painter: PixelCommunityPainter(
+                                    color: color,
+                                  ),
+                                ),
+                                onTap: () => _onTabSelected(2),
+                              ),
+                            LiquidGlassNavItem(
+                              tooltip: 'More',
+                              isSelectable: false,
+                              iconBuilder: (sel, color) => Icon(
+                                Icons.more_horiz_rounded,
+                                color: isDark
+                                    ? ArcadeStyle.magentaHot
+                                    : ArcadeStyle.daylightMagenta,
+                                size: 25,
+                              ),
+                              onTap: () => _openThreeDotSettingsMenu(),
+                            ),
+                          ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1300,7 +1252,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         await widget.appState.refreshFromBackend();
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 130),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
         // Sleek Search Bar with Filter System (Festivals, Cities, Genres & Lineups)
@@ -1939,7 +1891,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final pastTickets = appState.pastUserTickets;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 130),
       children: [
         Text(
           'My Tickets',
