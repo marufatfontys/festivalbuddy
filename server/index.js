@@ -51,7 +51,16 @@ if (!process.env.VERCEL && fs.existsSync(uploadsDir)) {
 // Serve the built Flutter Web Admin Panel static files from ../public
 const publicWebDir = path.join(__dirname, '..', 'public');
 if (fs.existsSync(publicWebDir)) {
-  app.use(express.static(publicWebDir));
+  app.use(express.static(publicWebDir, {
+    maxAge: '7d',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html') || filePath.endsWith('flutter_bootstrap.js') || filePath.endsWith('version.json')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      }
+    },
+  }));
 }
 
 // ============================================================================
