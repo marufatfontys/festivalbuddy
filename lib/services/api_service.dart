@@ -4,10 +4,10 @@ import 'package:http/http.dart' as http;
 import '../models/festival_models.dart';
 
 class ApiService {
-  /// Live Vercel REST API URL connected to Turso Cloud SQLite
+  /// Live Fontys EduCloud REST API URL (via Cloudflare HTTPS Tunnel)
   static const String cloudApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://festivalbuddy-seven.vercel.app',
+    defaultValue: 'https://duke-fusion-badly-address.trycloudflare.com',
   );
 
   // Configured dynamically:
