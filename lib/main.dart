@@ -4,6 +4,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'screens/main_shell.dart';
 import 'screens/web_admin_dashboard.dart';
 import 'services/app_state.dart';
+import 'services/local_notification_service.dart';
 import 'theme/arcade_style.dart';
 import 'widgets/launch_splash_overlay.dart';
 
@@ -13,6 +14,9 @@ const String kMapboxAccessToken =
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MapboxOptions.setAccessToken(kMapboxAccessToken);
+  try {
+    await LocalNotificationService.instance.init();
+  } catch (_) {}
   runApp(FestivalBuddyApp());
 }
 
@@ -26,8 +30,28 @@ class FestivalBuddyApp extends StatefulWidget {
   State<FestivalBuddyApp> createState() => _FestivalBuddyAppState();
 }
 
-class _FestivalBuddyAppState extends State<FestivalBuddyApp> {
+class _FestivalBuddyAppState extends State<FestivalBuddyApp>
+    with WidgetsBindingObserver {
   bool _splashDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.appState.refreshFromBackend();
+    }
+  }
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(

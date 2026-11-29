@@ -114,6 +114,7 @@ class MainShellScreen extends StatefulWidget {
 class _MainShellScreenState extends State<MainShellScreen> {
   // 0 = Discover, 1 = Tickets, 2 = Friends, 3 = Profile (4 = 3-dot Settings menu trigger)
   int _currentIndex = 0;
+  int _ticketSwipeResetCounter = 0;
   bool _navMinimized = false;
   late final PageController _pageController;
   final _searchCtrl = TextEditingController();
@@ -580,7 +581,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void _onTabSelected(int idx) {
     widget.appState.recordUserActivity();
     if (_currentIndex == idx) return;
-    setState(() => _currentIndex = idx);
+    setState(() {
+      _currentIndex = idx;
+      _ticketSwipeResetCounter++;
+    });
     if (_pageController.hasClients) {
       _pageController.animateToPage(
         idx,
@@ -679,25 +683,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ],
         ),
         actions: [
-          // 1. Neon Glowing Heart Icon (Favorites Filter)
-          IconButton(
-            tooltip: 'Saved Favorites',
-            onPressed: () {
-              setState(() {
-                _showFavoritesOnly = !_showFavoritesOnly;
-              });
-            },
-            icon: Icon(
-              _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
-              size: 24,
-              shadows: isDark
-                  ? const [
-                      Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
-                    ]
-                  : null,
+          // 1. Neon Glowing Heart Icon (Favorites Filter — Discover tab only)
+          if (!isOrganizer && safeIndex == 0)
+            IconButton(
+              tooltip: 'Saved Favorites',
+              onPressed: () {
+                setState(() {
+                  _showFavoritesOnly = !_showFavoritesOnly;
+                });
+              },
+              icon: Icon(
+                _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
+                size: 24,
+                shadows: isDark
+                    ? const [
+                        Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
+                      ]
+                    : null,
+              ),
             ),
-          ),
 
           // 2. Neon Glowing Notifications Bell Icon
           IconButton(
@@ -783,6 +788,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
               physics: const BouncingScrollPhysics(),
               onPageChanged: (page) {
                 setState(() {
+                  if (_currentIndex != page) {
+                    _ticketSwipeResetCounter++;
+                  }
                   _currentIndex = page;
                   _navMinimized = false;
                 });
@@ -1845,7 +1853,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       ],
                     ),
                     child: Text(
-                      '€${festival.priceEur.toInt()}-Buy',
+                      '€${festival.priceEur.toInt()}',
                       style: ArcadeStyle.pixel(
                         fontSize: 11,
                         color: Colors.black,
@@ -2069,6 +2077,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               padding: const EdgeInsets.only(bottom: 12),
               child: _SwipeToDeleteTicketCard(
                 key: ValueKey('past_tkt_${tkt.ticketId}'),
+                resetVersion: _ticketSwipeResetCounter,
                 onDelete: () => appState.deletePastTicket(tkt.ticketId),
                 child: PixelCard(
                   strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
@@ -2231,10 +2240,12 @@ class _SwipeToDeleteTicketCard extends StatefulWidget {
     super.key,
     required this.child,
     required this.onDelete,
+    required this.resetVersion,
   });
 
   final Widget child;
   final VoidCallback onDelete;
+  final int resetVersion;
 
   @override
   State<_SwipeToDeleteTicketCard> createState() =>
@@ -2243,10 +2254,21 @@ class _SwipeToDeleteTicketCard extends StatefulWidget {
 
 class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
   double _offset = 0.0;
+  bool _suppressAnim = false;
   static const double _revealExtent = 76.0;
+
+  @override
+  void didUpdateWidget(covariant _SwipeToDeleteTicketCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetVersion != widget.resetVersion && _offset != 0.0) {
+      _suppressAnim = true;
+      _offset = 0.0;
+    }
+  }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
     setState(() {
+      _suppressAnim = false;
       _offset = (_offset + details.delta.dx)
           .clamp(-_revealExtent, _revealExtent);
     });
@@ -2254,6 +2276,7 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
 
   void _onHorizontalDragEnd(DragEndDetails details) {
     setState(() {
+      _suppressAnim = false;
       if (_offset.abs() > _revealExtent * 0.45) {
         _offset = _offset.isNegative ? -_revealExtent : _revealExtent;
       } else {
@@ -2267,46 +2290,56 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
     final isRevealed = _offset.abs() >= _revealExtent * 0.45;
     final alignRight = _offset < 0;
 
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        Positioned.fill(
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFDC2626),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            alignment:
-                alignRight ? Alignment.centerRight : Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: IconButton(
-              tooltip: 'Delete Past Ticket',
-              onPressed: isRevealed ? widget.onDelete : null,
-              icon: const Icon(
-                Icons.delete_rounded,
-                color: Colors.white,
-                size: 28,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFDC2626),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              alignment:
+                  alignRight ? Alignment.centerRight : Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: IconButton(
+                tooltip: 'Delete Past Ticket',
+                onPressed: isRevealed ? widget.onDelete : null,
+                icon: const Icon(
+                  Icons.delete_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
               ),
             ),
           ),
-        ),
-        GestureDetector(
-          onHorizontalDragUpdate: _onHorizontalDragUpdate,
-          onHorizontalDragEnd: _onHorizontalDragEnd,
-          onTap: isRevealed ? () => setState(() => _offset = 0.0) : null,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOut,
-            transform: Matrix4.translationValues(_offset, 0, 0),
-            child: Container(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? ArcadeStyle.background
-                  : ArcadeStyle.daylightBackground,
-              child: widget.child,
+          GestureDetector(
+            onHorizontalDragUpdate: _onHorizontalDragUpdate,
+            onHorizontalDragEnd: _onHorizontalDragEnd,
+            onTap: isRevealed
+                ? () => setState(() {
+                      _suppressAnim = false;
+                      _offset = 0.0;
+                    })
+                : null,
+            child: AnimatedContainer(
+              duration:
+                  _suppressAnim ? Duration.zero : const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              transform: Matrix4.translationValues(_offset, 0, 0),
+              child: Container(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? ArcadeStyle.background
+                    : ArcadeStyle.daylightBackground,
+                child: widget.child,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

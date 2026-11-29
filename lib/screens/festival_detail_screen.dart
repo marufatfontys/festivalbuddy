@@ -474,7 +474,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         ],
                       ),
                       child: Text(
-                        '€${festival.priceEur.toInt()}-Buy',
+                        '€${festival.priceEur.toInt()}',
                         style: ArcadeStyle.pixel(
                           fontSize: 11,
                           color: Colors.black,

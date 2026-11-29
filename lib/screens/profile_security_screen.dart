@@ -9,6 +9,8 @@ import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 
+enum _AuthViewMode { login, createAccount, forgotPassword }
+
 class ProfileSecurityScreen extends StatefulWidget {
   const ProfileSecurityScreen({
     super.key,
@@ -24,17 +26,35 @@ class ProfileSecurityScreen extends StatefulWidget {
 class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   // 2-option toggle inside Profile: false = Visitor, true = Organizer
   bool _isOrganizerView = false;
+  _AuthViewMode _authMode = _AuthViewMode.login;
 
-  // Visitor Email OTP fields
-  bool _showVisitorEmailOtpForm = false;
-  final _visitorEmailInputCtrl =
-      TextEditingController(text: 'maruf.visitor@fontys.nl');
-  final _visitorOtpInputCtrl = TextEditingController();
-  String? _visitorSentCode;
-  String? _visitorAuthError;
+  // Shared Log In controllers
+  final _loginEmailCtrl = TextEditingController();
+  final _loginPasswordCtrl = TextEditingController();
+  bool _obscureLoginPassword = true;
+
+  // Shared Create Account controllers
+  final _signupEmailCtrl = TextEditingController();
+  final _signupPasswordCtrl = TextEditingController();
+  final _signupRepeatPasswordCtrl = TextEditingController();
+  final _signupVerifyCodeCtrl = TextEditingController();
+  bool _obscureSignupPassword = true;
+  bool _obscureSignupRepeatPassword = true;
+  bool _awaitingSignupEmailCode = false;
+
+  // Shared Forgot Password controllers
+  final _forgotEmailCtrl = TextEditingController();
+  final _forgotResetCodeCtrl = TextEditingController();
+  final _forgotNewPasswordCtrl = TextEditingController();
+  final _forgotConfirmPasswordCtrl = TextEditingController();
+  bool _forgotCodeSent = false;
+
+  // Inline auth status feedback
+  String? _authError;
+  String? _authSuccessMessage;
 
   // Organizer Sign-in & KVK + Govt ID Verification fields
-  String? _selectedOrganizerAuthMethod; // 'Google', 'Apple', 'Email (OTP)'
+  String? _selectedOrganizerAuthMethod; // 'Google', 'Apple', 'Email & Password'
   bool _organizerEmailCodeVerified = false;
   final _orgAuthEmailCtrl = TextEditingController(text: 'contact@pulselive.nl');
   final _orgOtpCtrl = TextEditingController();
@@ -51,12 +71,19 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   String _selectedGovIdType = 'Dutch / EU Passport';
   final _govIdNumberCtrl = TextEditingController(text: 'NW8492017');
   String? _uploadedGovIdFileName;
-  String? _organizerFormError;
 
   @override
   void dispose() {
-    _visitorEmailInputCtrl.dispose();
-    _visitorOtpInputCtrl.dispose();
+    _loginEmailCtrl.dispose();
+    _loginPasswordCtrl.dispose();
+    _signupEmailCtrl.dispose();
+    _signupPasswordCtrl.dispose();
+    _signupRepeatPasswordCtrl.dispose();
+    _signupVerifyCodeCtrl.dispose();
+    _forgotEmailCtrl.dispose();
+    _forgotResetCodeCtrl.dispose();
+    _forgotNewPasswordCtrl.dispose();
+    _forgotConfirmPasswordCtrl.dispose();
     _orgAuthEmailCtrl.dispose();
     _orgOtpCtrl.dispose();
     _companyNameCtrl.dispose();
@@ -746,7 +773,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Expanded(
                   child: GestureDetector(
                     onTap: () {
-                      setState(() => _isOrganizerView = false);
+                      setState(() {
+                        _isOrganizerView = false;
+                        _authMode = _AuthViewMode.login;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                        _awaitingSignupEmailCode = false;
+                        _forgotCodeSent = false;
+                      });
                       appState.setProfileViewingOrganizer(false);
                     },
                     child: AnimatedContainer(
@@ -797,7 +831,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Expanded(
                   child: GestureDetector(
                     onTap: () {
-                      setState(() => _isOrganizerView = true);
+                      setState(() {
+                        _isOrganizerView = true;
+                        _authMode = _AuthViewMode.login;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                        _awaitingSignupEmailCode = false;
+                        _forgotCodeSent = false;
+                      });
                       appState.setProfileViewingOrganizer(true);
                     },
                     child: AnimatedContainer(
@@ -855,281 +896,828 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     );
   }
 
-  // ============================================================================
-  // VISITOR SECTION: 3 SIGN-IN OPTIONS (GOOGLE / APPLE / EMAIL OTP) -> PROFILE
-  // ============================================================================
-  Widget _buildVisitorSection(BuildContext context, AppState appState) {
-    if (!appState.isVisitorAuthenticated) {
-      return PixelCard(
-        strokeColor: ArcadeStyle.cyan,
-        strokeWidth: 2,
-        fillColor: Colors.transparent,
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildAuthFeedbackBanner() {
+    if (_authError == null && _authSuccessMessage == null) {
+      return const SizedBox.shrink();
+    }
+    final isError = _authError != null;
+    final borderColor = isError ? Colors.redAccent : ArcadeStyle.cyan;
+    final text = _authError ?? _authSuccessMessage!;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: borderColor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: borderColor),
+      ),
+      child: Text(
+        text,
+        style: ArcadeStyle.pixel(
+          color: borderColor,
+          fontSize: 8.5,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAuthTextField({
+    required TextEditingController controller,
+    required String hint,
+    required IconData icon,
+    required Color accent,
+    bool obscureText = false,
+    Widget? suffixIcon,
+    TextInputType? keyboardType,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.04)
+            : Colors.black.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.55), width: 1.4),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: TextField(
+        controller: controller,
+        obscureText: obscureText,
+        keyboardType: keyboardType,
+        style: ArcadeStyle.body(
+          color: ArcadeStyle.adaptiveText(context),
+          fontSize: 13,
+        ),
+        decoration: InputDecoration(
+          prefixIcon: Icon(icon, color: accent, size: 19),
+          suffixIcon: suffixIcon,
+          hintText: hint,
+          hintStyle: ArcadeStyle.body(
+            color: ArcadeStyle.adaptiveTextSecondary(context),
+            fontSize: 12,
+          ),
+          border: InputBorder.none,
+          isDense: true,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSocialAuthRow({
+    required String dividerLabel,
+    required Color accent,
+    required VoidCallback onGoogle,
+    required VoidCallback onApple,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
+    final btnBg = isDark ? const Color(0xFF0D0A1E) : Colors.white;
+    final btnText = isDark ? Colors.white : const Color(0xFF0F172A);
+
+    return Column(
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: ArcadeStyle.cyan.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6)),
-                  ),
-                  child: const Icon(Icons.login_rounded, color: ArcadeStyle.cyan, size: 20),
+            Expanded(child: Divider(color: secondaryText.withValues(alpha: 0.25))),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                dividerLabel,
+                style: ArcadeStyle.pixel(
+                  fontSize: 8,
+                  color: secondaryText,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'VISITOR SIGN IN',
-                    style: ArcadeStyle.pixel(
-                      color: ArcadeStyle.adaptiveYellow(context),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Currently browsing as Guest. Sign in with Google, Apple, or Email Verification Code for saved passes and custom alerts:',
-              style: ArcadeStyle.body(
-                fontSize: 11,
-                color: ArcadeStyle.adaptiveTextSecondary(context),
               ),
             ),
-            const SizedBox(height: 16),
-            if (_visitorAuthError != null)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.redAccent),
+            Expanded(child: Divider(color: secondaryText.withValues(alpha: 0.25))),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: onGoogle,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: btnBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.65),
+                      width: 1.4,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.g_mobiledata_rounded, color: accent, size: 26),
+                      const SizedBox(width: 4),
+                      Text(
+                        'GOOGLE',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 8.5,
+                          color: btnText,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: InkWell(
+                onTap: onApple,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: btnBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark ? Colors.white38 : Colors.black26,
+                      width: 1.4,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.apple_rounded, color: btnText, size: 20),
+                      const SizedBox(width: 6),
+                      Text(
+                        'APPLE',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 8.5,
+                          color: btnText,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUnifiedLoginCard(BuildContext context, AppState appState) {
+    final isOrg = _isOrganizerView;
+    final accent = isOrg ? ArcadeStyle.magenta : ArcadeStyle.cyan;
+    final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
+
+    return PixelCard(
+      strokeColor: accent,
+      strokeWidth: 2,
+      fillColor: Colors.transparent,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: accent.withValues(alpha: 0.6)),
+                ),
+                child: Icon(Icons.login_rounded, color: accent, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Text(
-                  _visitorAuthError!,
+                  isOrg ? 'ORGANIZER LOG IN' : 'VISITOR LOG IN',
                   style: ArcadeStyle.pixel(
-                    color: Colors.redAccent,
-                    fontSize: 8,
+                    color: ArcadeStyle.adaptiveYellow(context),
+                    fontSize: 12,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
-
-            // Option 1: Google Sign-In
-            InkWell(
-              onTap: () {
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            isOrg
+                ? 'Log in to manage your festivals, ticket check-in, and organizer profile.'
+                : 'Log in with your email and password, or continue with Google or Apple.',
+            style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
+          ),
+          const SizedBox(height: 14),
+          _buildAuthFeedbackBanner(),
+          _buildAuthTextField(
+            controller: _loginEmailCtrl,
+            hint: 'Email address',
+            icon: Icons.email_outlined,
+            accent: accent,
+            keyboardType: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 10),
+          _buildAuthTextField(
+            controller: _loginPasswordCtrl,
+            hint: 'Password (use 0000)',
+            icon: Icons.lock_outline_rounded,
+            accent: accent,
+            obscureText: _obscureLoginPassword,
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscureLoginPassword
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                size: 18,
+                color: secondaryText,
+              ),
+              onPressed: () => setState(
+                () => _obscureLoginPassword = !_obscureLoginPassword,
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () {
+                setState(() {
+                  _forgotEmailCtrl.text = _loginEmailCtrl.text.trim();
+                  _forgotCodeSent = false;
+                  _authError = null;
+                  _authSuccessMessage = null;
+                  _authMode = _AuthViewMode.forgotPassword;
+                });
+              },
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                'Forgot password?',
+                style: ArcadeStyle.body(
+                  fontSize: 11.5,
+                  color: accent,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          InkWell(
+            onTap: () {
+              final email = _loginEmailCtrl.text.trim();
+              final password = _loginPasswordCtrl.text.trim();
+              if (email.isEmpty || !email.contains('@')) {
+                setState(() {
+                  _authError = 'Please enter a valid email address.';
+                  _authSuccessMessage = null;
+                });
+                return;
+              }
+              if (password != '0000') {
+                setState(() {
+                  _authError = 'Incorrect password. Use 0000 for test login.';
+                  _authSuccessMessage = null;
+                });
+                return;
+              }
+              setState(() {
+                _authError = null;
+                _authSuccessMessage = null;
+              });
+              if (isOrg) {
+                appState.completeOrganizerLogin(
+                  method: 'Email & Password',
+                  email: email,
+                );
+              } else {
+                appState.completeVisitorSignIn(
+                  method: 'Email & Password',
+                  email: email,
+                );
+              }
+            },
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              decoration: BoxDecoration(
+                color: accent,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.35),
+                    blurRadius: 10,
+                  ),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                'LOG IN',
+                style: ArcadeStyle.pixel(
+                  fontSize: 10,
+                  color: isOrg ? Colors.white : Colors.black,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _buildSocialAuthRow(
+            dividerLabel: 'OR LOG IN WITH',
+            accent: accent,
+            onGoogle: () {
+              setState(() {
+                _authError = null;
+                _authSuccessMessage = null;
+              });
+              if (isOrg) {
+                appState.completeOrganizerLogin(
+                  method: 'Google',
+                  email: 'contact@pulselive.nl',
+                  name: 'Pulse Live Events B.V.',
+                );
+              } else {
                 appState.completeVisitorSignIn(
                   method: 'Google',
                   email: 'maruf.google@gmail.com',
                   name: 'Maruf Ahmed',
                 );
-              },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D0A1E),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.7), width: 1.5),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.g_mobiledata_rounded, color: ArcadeStyle.cyan, size: 26),
-                    const SizedBox(width: 8),
-                    Text(
-                      'CONTINUE WITH GOOGLE',
-                      style: ArcadeStyle.pixel(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Option 2: Apple Sign-In
-            InkWell(
-              onTap: () {
+              }
+            },
+            onApple: () {
+              setState(() {
+                _authError = null;
+                _authSuccessMessage = null;
+              });
+              if (isOrg) {
+                appState.completeOrganizerLogin(
+                  method: 'Apple ID',
+                  email: 'organizer.apple@icloud.com',
+                  name: 'Pulse Live Events B.V.',
+                );
+              } else {
                 appState.completeVisitorSignIn(
                   method: 'Apple ID',
                   email: 'maruf.apple@icloud.com',
                   name: 'Maruf Ahmed',
                 );
-              },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D0A1E),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white38, width: 1.5),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.apple_rounded, color: Colors.white, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      'CONTINUE WITH APPLE',
-                      style: ArcadeStyle.pixel(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                "Don't have an account? ",
+                style: ArcadeStyle.body(fontSize: 12, color: secondaryText),
               ),
-            ),
-            const SizedBox(height: 10),
-
-            // Option 3: Email with Verification Code
-            InkWell(
-              onTap: () => setState(
-                () => _showVisitorEmailOtpForm = !_showVisitorEmailOtpForm,
-              ),
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D0A1E),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.7), width: 1.5),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.mark_email_read_rounded, color: ArcadeStyle.magenta, size: 18),
-                    const SizedBox(width: 8),
-                    Text(
-                      'CONTINUE WITH EMAIL (CODE)',
-                      style: ArcadeStyle.pixel(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            if (_showVisitorEmailOtpForm) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6), width: 1.5),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                      child: TextField(
-                        controller: _visitorEmailInputCtrl,
-                        style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
-                        decoration: InputDecoration(
-                          hintText: 'Enter Email Address',
-                          hintStyle: ArcadeStyle.body(color: Colors.white38, fontSize: 11),
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      final code = appState.sendEmailVerificationCode(
-                        _visitorEmailInputCtrl.text,
-                      );
-                      setState(() {
-                        _visitorSentCode = code;
-                        _visitorOtpInputCtrl.text = code;
-                        _visitorAuthError = null;
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: ArcadeStyle.cyan,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'SEND CODE',
-                        style: ArcadeStyle.pixel(fontSize: 8, color: Colors.black, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_visitorSentCode != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Code sent to email: $_visitorSentCode',
-                  style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.cyanLight),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.6), width: 1.5),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                child: TextField(
-                  controller: _visitorOtpInputCtrl,
-                  style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.pin_rounded, color: ArcadeStyle.magenta, size: 18),
-                    hintText: 'Enter 6-Digit Code',
-                    hintStyle: ArcadeStyle.body(color: Colors.white38, fontSize: 11),
-                    border: InputBorder.none,
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              InkWell(
+              GestureDetector(
                 onTap: () {
-                  if (!appState.verifyEmailOtpCode(_visitorOtpInputCtrl.text)) {
-                    setState(() {
-                      _visitorAuthError =
-                          'Invalid verification code. Tap "SEND CODE" first.';
-                    });
-                    return;
-                  }
-                  appState.completeVisitorSignIn(
-                    method: 'Email (Code Verified)',
-                    email: _visitorEmailInputCtrl.text,
-                  );
+                  setState(() {
+                    _authError = null;
+                    _authSuccessMessage = null;
+                    _awaitingSignupEmailCode = false;
+                    _signupVerifyCodeCtrl.clear();
+                    _signupPasswordCtrl.clear();
+                    _signupRepeatPasswordCtrl.clear();
+                    _authMode = _AuthViewMode.createAccount;
+                  });
                 },
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: ArcadeStyle.magenta,
-                    borderRadius: BorderRadius.circular(8),
-                    boxShadow: [
-                      BoxShadow(
-                        color: ArcadeStyle.magenta.withValues(alpha: 0.4),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'VERIFY CODE & SIGN IN',
-                    style: ArcadeStyle.pixel(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
+                child: Text(
+                  'Create account',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9,
+                    color: accent,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildForgotPasswordCard(BuildContext context) {
+    final isOrg = _isOrganizerView;
+    final accent = isOrg ? ArcadeStyle.magenta : ArcadeStyle.cyan;
+    final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
+
+    return PixelCard(
+      strokeColor: accent,
+      strokeWidth: 2,
+      fillColor: Colors.transparent,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() {
+              _authError = null;
+              _authSuccessMessage = null;
+              _forgotCodeSent = false;
+              _authMode = _AuthViewMode.login;
+            }),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_back_rounded, size: 16, color: accent),
+                const SizedBox(width: 6),
+                Text(
+                  'Back to Log in',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 8.5,
+                    color: accent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'RESET PASSWORD',
+            style: ArcadeStyle.pixel(
+              fontSize: 11,
+              color: ArcadeStyle.adaptiveYellow(context),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Enter your account email and we will send a password reset link and code (use 0000).',
+            style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
+          ),
+          const SizedBox(height: 14),
+          _buildAuthFeedbackBanner(),
+          _buildAuthTextField(
+            controller: _forgotEmailCtrl,
+            hint: 'Email address',
+            icon: Icons.email_outlined,
+            accent: accent,
+            keyboardType: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 12),
+          if (!_forgotCodeSent)
+            InkWell(
+              onTap: () {
+                final email = _forgotEmailCtrl.text.trim();
+                if (email.isEmpty || !email.contains('@')) {
+                  setState(() {
+                    _authError = 'Please enter a valid email address.';
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
+                setState(() {
+                  _forgotCodeSent = true;
+                  _authError = null;
+                  _authSuccessMessage =
+                      'Reset link & code sent to $email (enter 0000 below).';
+                });
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'SEND RESET LINK',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9.5,
+                    color: isOrg ? Colors.white : Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            _buildAuthTextField(
+              controller: _forgotResetCodeCtrl,
+              hint: 'Reset code (0000)',
+              icon: Icons.pin_rounded,
+              accent: accent,
+              keyboardType: TextInputType.number,
+            ),
+            const SizedBox(height: 10),
+            _buildAuthTextField(
+              controller: _forgotNewPasswordCtrl,
+              hint: 'New password (0000)',
+              icon: Icons.lock_outline_rounded,
+              accent: accent,
+              obscureText: true,
+            ),
+            const SizedBox(height: 10),
+            _buildAuthTextField(
+              controller: _forgotConfirmPasswordCtrl,
+              hint: 'Repeat new password (0000)',
+              icon: Icons.lock_reset_rounded,
+              accent: accent,
+              obscureText: true,
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: () {
+                final code = _forgotResetCodeCtrl.text.trim();
+                final newPass = _forgotNewPasswordCtrl.text.trim();
+                final confirmPass = _forgotConfirmPasswordCtrl.text.trim();
+                if (code != '0000') {
+                  setState(() {
+                    _authError = 'Invalid reset code. Enter 0000.';
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
+                if (newPass != '0000' || newPass != confirmPass) {
+                  setState(() {
+                    _authError =
+                        'Passwords must match and use 0000 for frontend demo.';
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
+                setState(() {
+                  _loginEmailCtrl.text = _forgotEmailCtrl.text.trim();
+                  _loginPasswordCtrl.clear();
+                  _forgotResetCodeCtrl.clear();
+                  _forgotNewPasswordCtrl.clear();
+                  _forgotConfirmPasswordCtrl.clear();
+                  _forgotCodeSent = false;
+                  _authError = null;
+                  _authSuccessMessage =
+                      'Password reset! Log in below using password 0000.';
+                  _authMode = _AuthViewMode.login;
+                });
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'RESET PASSWORD',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9.5,
+                    color: isOrg ? Colors.white : Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
           ],
-        ),
-      );
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVisitorCreateAccountCard(BuildContext context, AppState appState) {
+    final accent = ArcadeStyle.cyan;
+    final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
+
+    return PixelCard(
+      strokeColor: accent,
+      strokeWidth: 2,
+      fillColor: Colors.transparent,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() {
+              _authError = null;
+              _authSuccessMessage = null;
+              _awaitingSignupEmailCode = false;
+              _authMode = _AuthViewMode.login;
+            }),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_back_rounded, size: 16, color: accent),
+                const SizedBox(width: 6),
+                Text(
+                  'Back to Log in',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 8.5,
+                    color: accent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'CREATE VISITOR ACCOUNT',
+            style: ArcadeStyle.pixel(
+              color: ArcadeStyle.adaptiveYellow(context),
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Create your account with email & password, or continue with Google or Apple.',
+            style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
+          ),
+          const SizedBox(height: 14),
+          _buildAuthFeedbackBanner(),
+          _buildAuthTextField(
+            controller: _signupEmailCtrl,
+            hint: 'Email address',
+            icon: Icons.email_outlined,
+            accent: accent,
+            keyboardType: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 10),
+          _buildAuthTextField(
+            controller: _signupPasswordCtrl,
+            hint: 'Choose password',
+            icon: Icons.lock_outline_rounded,
+            accent: accent,
+            obscureText: _obscureSignupPassword,
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscureSignupPassword
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                size: 18,
+                color: secondaryText,
+              ),
+              onPressed: () => setState(
+                () => _obscureSignupPassword = !_obscureSignupPassword,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _buildAuthTextField(
+            controller: _signupRepeatPasswordCtrl,
+            hint: 'Repeat password',
+            icon: Icons.lock_outline_rounded,
+            accent: accent,
+            obscureText: _obscureSignupRepeatPassword,
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscureSignupRepeatPassword
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_rounded,
+                size: 18,
+                color: secondaryText,
+              ),
+              onPressed: () => setState(
+                () => _obscureSignupRepeatPassword =
+                    !_obscureSignupRepeatPassword,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (!_awaitingSignupEmailCode)
+            InkWell(
+              onTap: () {
+                final email = _signupEmailCtrl.text.trim();
+                final pass = _signupPasswordCtrl.text.trim();
+                final repeat = _signupRepeatPasswordCtrl.text.trim();
+                if (email.isEmpty || !email.contains('@')) {
+                  setState(() {
+                    _authError = 'Please enter a valid email address.';
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
+                if (pass.isEmpty || pass != repeat) {
+                  setState(() {
+                    _authError = 'Passwords must not be empty and must match.';
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
+                appState.sendEmailVerificationCode(email);
+                setState(() {
+                  _awaitingSignupEmailCode = true;
+                  _authError = null;
+                  _authSuccessMessage =
+                      'Verification code sent to $email (enter 0000).';
+                });
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'CREATE ACCOUNT',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9.5,
+                    color: Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            _buildAuthTextField(
+              controller: _signupVerifyCodeCtrl,
+              hint: 'Enter verification code (0000)',
+              icon: Icons.pin_rounded,
+              accent: ArcadeStyle.magenta,
+              keyboardType: TextInputType.number,
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: () {
+                if (!appState.verifyEmailOtpCode(_signupVerifyCodeCtrl.text)) {
+                  setState(() {
+                    _authError = 'Invalid code. Enter 0000 to verify your email.';
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
+                setState(() {
+                  _authError = null;
+                  _authSuccessMessage = null;
+                  _awaitingSignupEmailCode = false;
+                });
+                appState.completeVisitorSignIn(
+                  method: 'Email (Verified)',
+                  email: _signupEmailCtrl.text.trim(),
+                );
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                decoration: BoxDecoration(
+                  color: ArcadeStyle.magenta,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'VERIFY CODE & CREATE ACCOUNT',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          _buildSocialAuthRow(
+            dividerLabel: 'OR CREATE ACCOUNT WITH',
+            accent: accent,
+            onGoogle: () {
+              appState.completeVisitorSignIn(
+                method: 'Google',
+                email: 'maruf.google@gmail.com',
+                name: 'Maruf Ahmed',
+              );
+            },
+            onApple: () {
+              appState.completeVisitorSignIn(
+                method: 'Apple ID',
+                email: 'maruf.apple@icloud.com',
+                name: 'Maruf Ahmed',
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================================
+  // VISITOR SECTION: LOG IN / CREATE ACCOUNT / FORGOT PASSWORD -> PROFILE
+  // ============================================================================
+  Widget _buildVisitorSection(BuildContext context, AppState appState) {
+    if (!appState.isVisitorAuthenticated) {
+      if (_authMode == _AuthViewMode.forgotPassword) {
+        return _buildForgotPasswordCard(context);
+      }
+      if (_authMode == _AuthViewMode.createAccount) {
+        return _buildVisitorCreateAccountCard(context, appState);
+      }
+      return _buildUnifiedLoginCard(context, appState);
     }
 
     // Authenticated Visitor Profile View
@@ -1281,10 +1869,57 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     );
   }
   // ============================================================================
-  // ORGANIZER SECTION: GOOGLE/APPLE/EMAIL OTP + KVK & GOVT ID VERIFICATION
+  // ORGANIZER SECTION: LOG IN / CREATE ACCOUNT (3-STEP + SOCIAL) / FORGOT PW
   // ============================================================================
+  void _submitOrganizerSocialCreateAccount(
+    AppState appState, {
+    required String method,
+    required String defaultEmail,
+  }) {
+    setState(() {
+      _selectedOrganizerAuthMethod = method;
+      _organizerEmailCodeVerified = true;
+      if (_orgAuthEmailCtrl.text.trim().isEmpty) {
+        _orgAuthEmailCtrl.text = defaultEmail;
+      }
+      _authError = null;
+      _authSuccessMessage =
+          'Connected via $method — complete Steps 2 & 3 above and submit.';
+    });
+
+    final step2Ready = _companyNameCtrl.text.trim().isNotEmpty &&
+        _kvkNumberCtrl.text.trim().length >= 6 &&
+        _vatNumberCtrl.text.trim().isNotEmpty &&
+        _orgPhoneCtrl.text.trim().isNotEmpty &&
+        _orgAddressCtrl.text.trim().isNotEmpty &&
+        _govIdNumberCtrl.text.trim().isNotEmpty;
+
+    if (step2Ready && _uploadedGovIdFileName != null) {
+      appState.completeOrganizerRegistration(
+        authMethod: method,
+        companyName: _companyNameCtrl.text,
+        email: _orgAuthEmailCtrl.text,
+        phone: _orgPhoneCtrl.text,
+        businessAddress: _orgAddressCtrl.text,
+        kvkNumber: _kvkNumberCtrl.text,
+        vatNumber: _vatNumberCtrl.text,
+        govIdType: _selectedGovIdType,
+        govIdDocumentNumber: _govIdNumberCtrl.text,
+        govIdFileName: _uploadedGovIdFileName!,
+      );
+    }
+  }
+
   Widget _buildOrganizerSection(BuildContext context, AppState appState) {
     if (!appState.isOrganizerAuthenticated) {
+      if (_authMode == _AuthViewMode.forgotPassword) {
+        return _buildForgotPasswordCard(context);
+      }
+      if (_authMode != _AuthViewMode.createAccount) {
+        return _buildUnifiedLoginCard(context, appState);
+      }
+
+      final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
       return PixelCard(
         strokeColor: ArcadeStyle.magenta,
         strokeWidth: 2,
@@ -1293,6 +1928,33 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            InkWell(
+              onTap: () => setState(() {
+                _authError = null;
+                _authSuccessMessage = null;
+                _authMode = _AuthViewMode.login;
+              }),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.arrow_back_rounded,
+                    size: 16,
+                    color: ArcadeStyle.magenta,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Back to Log in',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 8.5,
+                      color: ArcadeStyle.magenta,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Container(
@@ -1300,17 +1962,23 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   decoration: BoxDecoration(
                     color: ArcadeStyle.magenta.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.6)),
+                    border: Border.all(
+                      color: ArcadeStyle.magenta.withValues(alpha: 0.6),
+                    ),
                   ),
-                  child: const Icon(Icons.verified_user_rounded, color: ArcadeStyle.magenta, size: 20),
+                  child: const Icon(
+                    Icons.verified_user_rounded,
+                    color: ArcadeStyle.magenta,
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'ORGANIZER VERIFICATION & SIGN IN',
+                    'CREATE ORGANIZER ACCOUNT',
                     style: ArcadeStyle.pixel(
-                      color: ArcadeStyle.yellow,
-                      fontSize: 10,
+                      color: ArcadeStyle.adaptiveYellow(context),
+                      fontSize: 10.5,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -1319,257 +1987,176 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'To prevent fraud, festival organizers must authenticate and verify Dutch KVK registration and Official Government ID:',
-              style: ArcadeStyle.body(fontSize: 11, color: Colors.white70),
+              'To prevent fraud, festival organizers must create credentials and verify Dutch KVK registration and Official Government ID:',
+              style: ArcadeStyle.body(fontSize: 11, color: secondaryText),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            if (_organizerFormError != null)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.redAccent),
+            _buildAuthFeedbackBanner(),
+
+            // Step 1: Email, Password, Repeat Password + Verification Code (0000)
+            Text(
+              'STEP 1: ACCOUNT CREDENTIALS *',
+              style: ArcadeStyle.pixel(
+                fontSize: 9,
+                color: ArcadeStyle.cyan,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildAuthTextField(
+              controller: _orgAuthEmailCtrl,
+              hint: 'Business Email Address',
+              icon: Icons.email_outlined,
+              accent: ArcadeStyle.cyan,
+              keyboardType: TextInputType.emailAddress,
+            ),
+            const SizedBox(height: 8),
+            _buildAuthTextField(
+              controller: _signupPasswordCtrl,
+              hint: 'Choose Password',
+              icon: Icons.lock_outline_rounded,
+              accent: ArcadeStyle.cyan,
+              obscureText: _obscureSignupPassword,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureSignupPassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 18,
+                  color: secondaryText,
                 ),
-                child: Text(
-                  _organizerFormError!,
-                  style: ArcadeStyle.pixel(
-                    color: Colors.redAccent,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
+                onPressed: () => setState(
+                  () => _obscureSignupPassword = !_obscureSignupPassword,
                 ),
               ),
-
-            // Step 1: 3 Sign-In Options (Google, Apple, Email with Verification Code)
-            Text(
-              'STEP 1: CHOOSE SIGN-IN METHOD',
-              style: ArcadeStyle.pixel(fontSize: 9, color: ArcadeStyle.cyan, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            _buildAuthTextField(
+              controller: _signupRepeatPasswordCtrl,
+              hint: 'Repeat Password',
+              icon: Icons.lock_outline_rounded,
+              accent: ArcadeStyle.cyan,
+              obscureText: _obscureSignupRepeatPassword,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureSignupRepeatPassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 18,
+                  color: secondaryText,
+                ),
+                onPressed: () => setState(
+                  () => _obscureSignupRepeatPassword =
+                      !_obscureSignupRepeatPassword,
+                ),
+              ),
             ),
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() {
-                      _selectedOrganizerAuthMethod = 'Google';
-                      _organizerEmailCodeVerified = true;
-                    }),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _selectedOrganizerAuthMethod == 'Google'
-                            ? ArcadeStyle.cyan.withValues(alpha: 0.2)
-                            : const Color(0xFF0D0A1E),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _selectedOrganizerAuthMethod == 'Google' ? ArcadeStyle.cyan : Colors.white24,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.g_mobiledata_rounded, color: ArcadeStyle.cyan, size: 22),
-                          const SizedBox(width: 4),
-                          Text(
-                            'GOOGLE',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 8,
-                              color: _selectedOrganizerAuthMethod == 'Google' ? ArcadeStyle.cyan : Colors.white70,
-                            ),
-                          ),
-                        ],
+                  child: _buildAuthTextField(
+                    controller: _orgOtpCtrl,
+                    hint: 'Email Code (0000)',
+                    icon: Icons.pin_rounded,
+                    accent: ArcadeStyle.magenta,
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () {
+                    final email = _orgAuthEmailCtrl.text.trim();
+                    if (email.isEmpty || !email.contains('@')) {
+                      setState(() {
+                        _authError = 'Enter your business email first.';
+                        _authSuccessMessage = null;
+                      });
+                      return;
+                    }
+                    appState.sendEmailVerificationCode(email);
+                    setState(() {
+                      _orgSentOtpCode = '0000';
+                      _authError = null;
+                      _authSuccessMessage =
+                          'Verification code sent to $email (enter 0000).';
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ArcadeStyle.cyan,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'SEND CODE',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 8,
+                        color: Colors.black,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() {
-                      _selectedOrganizerAuthMethod = 'Apple';
-                      _organizerEmailCodeVerified = true;
-                    }),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _selectedOrganizerAuthMethod == 'Apple'
-                            ? Colors.white12
-                            : const Color(0xFF0D0A1E),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _selectedOrganizerAuthMethod == 'Apple' ? Colors.white : Colors.white24,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.apple_rounded, color: Colors.white, size: 18),
-                          const SizedBox(width: 4),
-                          Text(
-                            'APPLE',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 8,
-                              color: _selectedOrganizerAuthMethod == 'Apple' ? Colors.white : Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: () {
+                    if (appState.verifyEmailOtpCode(_orgOtpCtrl.text)) {
+                      setState(() {
+                        _organizerEmailCodeVerified = true;
+                        _selectedOrganizerAuthMethod = 'Email & Password';
+                        _authError = null;
+                        _authSuccessMessage = 'Business email verified!';
+                      });
+                    } else {
+                      setState(() {
+                        _authError = 'Invalid code. Enter 0000 to verify.';
+                        _authSuccessMessage = null;
+                      });
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() {
-                      _selectedOrganizerAuthMethod = 'Email (OTP)';
-                      _organizerEmailCodeVerified = false;
-                    }),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _selectedOrganizerAuthMethod == 'Email (OTP)'
-                            ? ArcadeStyle.magenta.withValues(alpha: 0.2)
-                            : const Color(0xFF0D0A1E),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _selectedOrganizerAuthMethod == 'Email (OTP)' ? ArcadeStyle.magenta : Colors.white24,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.mark_email_read_rounded, color: ArcadeStyle.magenta, size: 16),
-                          const SizedBox(width: 4),
-                          Text(
-                            'EMAIL',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 8,
-                              color: _selectedOrganizerAuthMethod == 'Email (OTP)' ? ArcadeStyle.magenta : Colors.white70,
-                            ),
-                          ),
-                        ],
+                    decoration: BoxDecoration(
+                      color: _organizerEmailCodeVerified
+                          ? Colors.greenAccent
+                          : ArcadeStyle.magenta,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _organizerEmailCodeVerified ? 'VERIFIED ✓' : 'VERIFY',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 8,
+                        color: _organizerEmailCodeVerified
+                            ? Colors.black
+                            : Colors.white,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                 ),
               ],
             ),
-
-            if (_selectedOrganizerAuthMethod == 'Email (OTP)') ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6), width: 1.5),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                      child: TextField(
-                        controller: _orgAuthEmailCtrl,
-                        style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
-                        decoration: InputDecoration(
-                          hintText: 'Enter Business Email',
-                          hintStyle: ArcadeStyle.body(color: Colors.white38, fontSize: 11),
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      final code = appState.sendEmailVerificationCode(
-                        _orgAuthEmailCtrl.text,
-                      );
-                      setState(() {
-                        _orgSentOtpCode = code;
-                        _orgOtpCtrl.text = code;
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: ArcadeStyle.cyan,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'SEND CODE',
-                        style: ArcadeStyle.pixel(fontSize: 8, color: Colors.black, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_orgSentOtpCode != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    'Code sent to email: $_orgSentOtpCode',
-                    style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.cyanLight),
+            if (_orgSentOtpCode != null && !_organizerEmailCodeVerified)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Enter 0000 and tap VERIFY to confirm email.',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 8,
+                    color: ArcadeStyle.cyanLight,
                   ),
                 ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.6), width: 1.5),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                      child: TextField(
-                        controller: _orgOtpCtrl,
-                        style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
-                        decoration: InputDecoration(
-                          hintText: 'Enter 6-Digit Code',
-                          hintStyle: ArcadeStyle.body(color: Colors.white38, fontSize: 11),
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      if (appState.verifyEmailOtpCode(_orgOtpCtrl.text)) {
-                        setState(() => _organizerEmailCodeVerified = true);
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _organizerEmailCodeVerified ? Colors.greenAccent : ArcadeStyle.magenta,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        _organizerEmailCodeVerified ? 'VERIFIED ✓' : 'VERIFY',
-                        style: ArcadeStyle.pixel(
-                          fontSize: 8,
-                          color: _organizerEmailCodeVerified ? Colors.black : Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ),
-            ],
 
             const SizedBox(height: 18),
 
@@ -1780,17 +2367,35 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 16),
             InkWell(
               onTap: () {
-                if (_selectedOrganizerAuthMethod == null) {
-                  setState(() {
-                    _organizerFormError = 'Please select Google, Apple, or Email sign-in in Step 1.';
-                  });
-                  return;
-                }
-                if (_selectedOrganizerAuthMethod == 'Email (OTP)' && !_organizerEmailCodeVerified) {
-                  setState(() {
-                    _organizerFormError = 'Please send and verify your 6-digit email code in Step 1.';
-                  });
-                  return;
+                final isSocial = _selectedOrganizerAuthMethod == 'Google' ||
+                    _selectedOrganizerAuthMethod == 'Apple';
+                if (!isSocial) {
+                  final email = _orgAuthEmailCtrl.text.trim();
+                  final pass = _signupPasswordCtrl.text.trim();
+                  final repeat = _signupRepeatPasswordCtrl.text.trim();
+                  if (email.isEmpty || !email.contains('@')) {
+                    setState(() {
+                      _authError = 'Please enter a valid business email in Step 1.';
+                      _authSuccessMessage = null;
+                    });
+                    return;
+                  }
+                  if (pass.isEmpty || pass != repeat) {
+                    setState(() {
+                      _authError =
+                          'Step 1 passwords must not be empty and must match.';
+                      _authSuccessMessage = null;
+                    });
+                    return;
+                  }
+                  if (!_organizerEmailCodeVerified) {
+                    setState(() {
+                      _authError =
+                          'Please send and verify your email code (0000) in Step 1.';
+                      _authSuccessMessage = null;
+                    });
+                    return;
+                  }
                 }
                 if (_companyNameCtrl.text.trim().isEmpty ||
                     _kvkNumberCtrl.text.trim().length < 6 ||
@@ -1799,19 +2404,27 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     _orgAddressCtrl.text.trim().isEmpty ||
                     _govIdNumberCtrl.text.trim().isEmpty) {
                   setState(() {
-                    _organizerFormError = 'Please complete all Business, KVK, and Govt. ID fields.';
+                    _authError =
+                        'Please complete all Business, KVK, and Govt. ID fields.';
+                    _authSuccessMessage = null;
                   });
                   return;
                 }
                 if (_uploadedGovIdFileName == null) {
                   setState(() {
-                    _organizerFormError = 'Please upload your Official Government ID scan in Step 3.';
+                    _authError =
+                        'Please upload your Official Government ID scan in Step 3.';
+                    _authSuccessMessage = null;
                   });
                   return;
                 }
 
+                setState(() {
+                  _authError = null;
+                  _authSuccessMessage = null;
+                });
                 appState.completeOrganizerRegistration(
-                  authMethod: _selectedOrganizerAuthMethod!,
+                  authMethod: _selectedOrganizerAuthMethod ?? 'Email & Password',
                   companyName: _companyNameCtrl.text,
                   email: _orgAuthEmailCtrl.text,
                   phone: _orgPhoneCtrl.text,
@@ -1849,6 +2462,21 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     ),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildSocialAuthRow(
+              dividerLabel: 'OR CONTINUE WITH',
+              accent: ArcadeStyle.magenta,
+              onGoogle: () => _submitOrganizerSocialCreateAccount(
+                appState,
+                method: 'Google',
+                defaultEmail: 'contact@pulselive.nl',
+              ),
+              onApple: () => _submitOrganizerSocialCreateAccount(
+                appState,
+                method: 'Apple',
+                defaultEmail: 'organizer.apple@icloud.com',
               ),
             ),
           ],
