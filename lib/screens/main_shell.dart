@@ -17,6 +17,8 @@ import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
 
+const _kIosFluidCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+
 class PixelCompassPainter extends CustomPainter {
   final Color color;
   final bool isSelected;
@@ -560,8 +562,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
           _pageController
               .animateToPage(
                 0,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.fastEaseInToSlowEaseOut,
+                duration: const Duration(milliseconds: 420),
+                curve: _kIosFluidCurve,
               )
               .whenComplete(() => _isAnimatingTabTap = false);
         }
@@ -596,8 +598,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
       _pageController
           .animateToPage(
             idx,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.fastEaseInToSlowEaseOut,
+            duration: const Duration(milliseconds: 420),
+            curve: _kIosFluidCurve,
           )
           .whenComplete(() => _isAnimatingTabTap = false);
     }
@@ -612,7 +614,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final isOrganizer = appState.isOrganizerAuthenticated;
     final showCommunity = appState.canShowCommunityTab;
 
-    final bodyChildren = <Widget>[
+    final rawPages = <Widget>[
       if (isOrganizer) ...[
         _KeepAliveTab(child: _buildOrganizerPublishedTab(context)),
         _KeepAliveTab(
@@ -626,8 +628,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 _pageController
                     .animateToPage(
                       0,
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.fastEaseInToSlowEaseOut,
+                      duration: const Duration(milliseconds: 420),
+                      curve: _kIosFluidCurve,
                     )
                     .whenComplete(() => _isAnimatingTabTap = false);
               }
@@ -638,9 +640,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
       ] else ...[
         _KeepAliveTab(child: _buildSimpleVisualDiscoverTab(context)),
         _KeepAliveTab(child: _buildSavedAndTicketsTab(context)),
-        if (showCommunity) _KeepAliveTab(child: FriendsChatScreen(appState: appState)),
+        if (showCommunity)
+          _KeepAliveTab(child: FriendsChatScreen(appState: appState)),
       ],
     ];
+    final bodyChildren = List<Widget>.generate(
+      rawPages.length,
+      (i) => _FluidTabPage(
+        pageController: _pageController,
+        index: i,
+        child: rawPages[i],
+      ),
+    );
 
     final maxBodyIndex = bodyChildren.isNotEmpty ? bodyChildren.length - 1 : 0;
     final safeIndex = _currentIndex.clamp(0, maxBodyIndex);
@@ -697,25 +708,40 @@ class _MainShellScreenState extends State<MainShellScreen> {
         ),
         actions: [
           // 1. Neon Glowing Heart Icon (Favorites Filter — Discover tab only)
-          if (!isOrganizer && safeIndex == 0)
-            IconButton(
-              tooltip: 'Saved Favorites',
-              onPressed: () {
-                setState(() {
-                  _showFavoritesOnly = !_showFavoritesOnly;
-                });
-              },
-              icon: Icon(
-                _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
-                size: 24,
-                shadows: isDark
-                    ? const [
-                        Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
-                      ]
-                    : null,
-              ),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: _kIosFluidCurve,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(scale: anim, child: child),
             ),
+            child: (!isOrganizer && safeIndex == 0)
+                ? IconButton(
+                    key: const ValueKey('discover_heart'),
+                    tooltip: 'Saved Favorites',
+                    onPressed: () {
+                      setState(() {
+                        _showFavoritesOnly = !_showFavoritesOnly;
+                      });
+                    },
+                    icon: Icon(
+                      _showFavoritesOnly
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: isDark
+                          ? ArcadeStyle.magentaHot
+                          : ArcadeStyle.daylightMagenta,
+                      size: 24,
+                      shadows: isDark
+                          ? const [
+                              Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
+                            ]
+                          : null,
+                    ),
+                  )
+                : const SizedBox.shrink(key: ValueKey('no_heart')),
+          ),
 
           // 2. Neon Glowing Notifications Bell Icon
           IconButton(
@@ -1775,29 +1801,32 @@ class _MainShellScreenState extends State<MainShellScreen> {
             const SizedBox(height: 10),
 
             // 2. MIDDLE: Prominent Festival Banner Artwork (Full card width, tall and clear!)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: double.infinity,
-                height: 140,
-                child: buildFestivalBannerImage(
-                  festival.bannerImagePath,
-                  fit: BoxFit.cover,
-                  fallbackWidget: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          festival.primaryColor,
-                          festival.secondaryColor,
-                          const Color(0xFF0D0B18),
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+            Hero(
+              tag: 'festival_banner_${festival.id}',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 140,
+                  child: buildFestivalBannerImage(
+                    festival.bannerImagePath,
+                    fit: BoxFit.cover,
+                    fallbackWidget: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            festival.primaryColor,
+                            festival.secondaryColor,
+                            const Color(0xFF0D0B18),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
                       ),
-                    ),
-                    child: CustomPaint(
-                      painter: _FestivalThumbnailPosterPainter(
-                        seed: festival.id.hashCode,
+                      child: CustomPaint(
+                        painter: _FestivalThumbnailPosterPainter(
+                          seed: festival.id.hashCode,
+                        ),
                       ),
                     ),
                   ),
@@ -2240,6 +2269,45 @@ class _FestivalThumbnailPosterPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _FestivalThumbnailPosterPainter oldDelegate) =>
       oldDelegate.seed != seed;
+}
+
+/// Applies subtle GPU scale + opacity depth to PageView tabs as they glide.
+class _FluidTabPage extends StatelessWidget {
+  const _FluidTabPage({
+    required this.pageController,
+    required this.index,
+    required this.child,
+  });
+
+  final PageController pageController;
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: pageController,
+      child: child,
+      builder: (context, cachedChild) {
+        double dist = 0.0;
+        if (pageController.hasClients &&
+            pageController.positions.length == 1 &&
+            pageController.position.haveDimensions) {
+          final page = pageController.page ?? index.toDouble();
+          dist = (page - index).abs().clamp(0.0, 1.0);
+        }
+        final scale = 1.0 - dist * 0.035;
+        final opacity = 1.0 - dist * 0.28;
+        return Transform.scale(
+          scale: scale,
+          child: Opacity(
+            opacity: opacity,
+            child: cachedChild,
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Keeps tabs alive across swipes so PageView does not drop frames or rebuild

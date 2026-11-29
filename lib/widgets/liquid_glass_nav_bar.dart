@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+const _kIosFluidCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+
 class LiquidGlassNavItem {
   const LiquidGlassNavItem({
     required this.tooltip,
@@ -21,9 +23,9 @@ class LiquidGlassNavItem {
 ///
 /// Matches the iOS 26 / Instagram Liquid Glass tab bar:
 /// - Translucent frosted outer capsule with directional specular rim.
+/// - Pure-GPU scroll zoom-out & reshape (no BackdropFilter texture reallocation).
 /// - Wide horizontal frosted-glass active pill synchronized 1:1 with
-///   [pageController] for silky-smooth tab switches and horizontal swipes.
-/// - Optional [isMinimized] mode for scroll-down zoom-out & scroll-up reshape.
+///   [pageController] and continuous per-icon scale & color focus.
 class LiquidGlassNavBar extends StatefulWidget {
   const LiquidGlassNavBar({
     super.key,
@@ -119,9 +121,9 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
     final basePillWidth = (slotWidth - 4).clamp(54.0, totalWidth);
     final basePillHeight = barHeight - 10.0;
 
-    // Frame-locked liquid stretch mid-glide + subtle bloom when pressed/dragged
-    final pillWidth = basePillWidth + stretch * 24.0 + bloomT * 6.0;
-    final pillHeight = basePillHeight - stretch * 3.0 + bloomT * 3.0;
+    // Expressive frame-locked liquid stretch mid-glide + bloom when pressed/dragged
+    final pillWidth = basePillWidth + stretch * 28.0 + bloomT * 8.0;
+    final pillHeight = basePillHeight - stretch * 4.0 + bloomT * 3.5;
 
     final centerX = (effectivePos + 0.5) * slotWidth;
     final pillLeft = (centerX - pillWidth / 2).clamp(
@@ -140,7 +142,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
     return Stack(
       alignment: Alignment.center,
       children: [
-        // Frame-locked iOS 26 Liquid Glass active capsule (no nested AnimatedContainer)
+        // Frame-locked iOS 26 Liquid Glass active capsule
         Positioned(
           left: pillLeft,
           child: Container(
@@ -166,13 +168,20 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
           ),
         ),
 
-        // Icon Slots
+        // Icon Slots with continuous scale & color focus synchronized to the pill
         Row(
           children: List.generate(count, (i) {
             final item = widget.items[i];
-            final isSelected =
-                item.isSelectable && i == widget.selectedIndex;
+            final focus = item.isSelectable
+                ? (1.0 - (effectivePos - i).abs()).clamp(0.0, 1.0)
+                : 0.0;
+            final iconColor = Color.lerp(
+              unselectedIconColor,
+              selectedIconColor,
+              focus,
+            )!;
             final isPressed = _pressedIndex == i;
+            final iconScale = isPressed ? 0.88 : (1.0 + focus * 0.12);
 
             return Expanded(
               child: Tooltip(
@@ -192,14 +201,9 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
                     item.onTap();
                   },
                   child: Center(
-                    child: AnimatedScale(
-                      scale: isPressed ? 0.90 : (isSelected ? 1.05 : 1.0),
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeOutCubic,
-                      child: item.iconBuilder(
-                        isSelected,
-                        isSelected ? selectedIconColor : unselectedIconColor,
-                      ),
+                    child: Transform.scale(
+                      scale: iconScale,
+                      child: item.iconBuilder(focus > 0.5, iconColor),
                     ),
                   ),
                 ),
@@ -226,101 +230,139 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
         ? Colors.white.withValues(alpha: 0.86)
         : const Color(0xFF0F172A).withValues(alpha: 0.72);
 
-    const double fullHeight = 62.0;
-    const double minimizedHeight = 52.0;
-    final double barHeight =
-        widget.isMinimized ? minimizedHeight : fullHeight;
-    final double horizontalInset = widget.isMinimized ? 42.0 : 18.0;
+    const double barHeight = 62.0;
 
     return RepaintBoundary(
-      child: AnimatedPadding(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.fastEaseInToSlowEaseOut,
-        padding: EdgeInsets.symmetric(horizontal: horizontalInset),
+      child: AnimatedSlide(
+        offset: widget.isMinimized ? const Offset(0, 0.16) : Offset.zero,
+        duration: const Duration(milliseconds: 380),
+        curve: _kIosFluidCurve,
         child: AnimatedScale(
-          scale: widget.isMinimized ? 0.90 : 1.0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.fastEaseInToSlowEaseOut,
-          child: GestureDetector(
-            onTap: widget.isMinimized ? widget.onExpandRequested : null,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.fastEaseInToSlowEaseOut,
-              height: barHeight,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(barHeight / 2),
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(barHeight / 2),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: CustomPaint(
-                    painter: _SpecularRimPainter(
-                      radius: barHeight / 2,
-                      isDark: isDark,
+          scale: widget.isMinimized ? 0.86 : 1.0,
+          duration: const Duration(milliseconds: 380),
+          curve: _kIosFluidCurve,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: GestureDetector(
+              onTap: widget.isMinimized ? widget.onExpandRequested : null,
+              child: Container(
+                height: barHeight,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(barHeight / 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color:
+                          Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
                     ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      decoration: BoxDecoration(
-                        color: outerBg,
-                        borderRadius: BorderRadius.circular(barHeight / 2),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(barHeight / 2),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    child: CustomPaint(
+                      painter: _SpecularRimPainter(
+                        radius: barHeight / 2,
+                        isDark: isDark,
                       ),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final totalWidth = constraints.maxWidth;
-                          final targetIndex = widget.selectedIndex
-                              .clamp(0, count - 1)
-                              .toDouble();
-                          final isInteracting =
-                              _isDragging || _pressedIndex != null;
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        decoration: BoxDecoration(
+                          color: outerBg,
+                          borderRadius: BorderRadius.circular(barHeight / 2),
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final totalWidth = constraints.maxWidth;
+                            final targetIndex = widget.selectedIndex
+                                .clamp(0, count - 1)
+                                .toDouble();
+                            final isInteracting =
+                                _isDragging || _pressedIndex != null;
 
-                          return GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onHorizontalDragStart: widget.isMinimized
-                                ? null
-                                : (details) {
-                                    HapticFeedback.selectionClick();
-                                    setState(() => _isDragging = true);
-                                    _updateDragPosition(
-                                      details.localPosition.dx,
-                                      totalWidth,
+                            return GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onHorizontalDragStart: widget.isMinimized
+                                  ? null
+                                  : (details) {
+                                      HapticFeedback.selectionClick();
+                                      setState(() => _isDragging = true);
+                                      _updateDragPosition(
+                                        details.localPosition.dx,
+                                        totalWidth,
+                                      );
+                                    },
+                              onHorizontalDragUpdate: widget.isMinimized
+                                  ? null
+                                  : (details) {
+                                      _updateDragPosition(
+                                        details.localPosition.dx,
+                                        totalWidth,
+                                      );
+                                    },
+                              onHorizontalDragEnd:
+                                  widget.isMinimized ? null : (_) => _endDrag(),
+                              onHorizontalDragCancel:
+                                  widget.isMinimized ? null : _endDrag,
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween<double>(
+                                  end: isInteracting ? 1.0 : 0.0,
+                                ),
+                                duration: const Duration(milliseconds: 220),
+                                curve: _kIosFluidCurve,
+                                builder: (context, bloomT, _) {
+                                  if (_isDragging && _dragPos != null) {
+                                    return TweenAnimationBuilder<double>(
+                                      tween: Tween<double>(end: _dragPos!),
+                                      duration: const Duration(milliseconds: 50),
+                                      curve: Curves.easeOutCubic,
+                                      builder: (context, dragAnimPos, _) =>
+                                          _buildPillAndSlots(
+                                        effectivePos: dragAnimPos,
+                                        bloomT: bloomT,
+                                        totalWidth: totalWidth,
+                                        barHeight: barHeight,
+                                        count: count,
+                                        isDark: isDark,
+                                        selectedIconColor: selectedIconColor,
+                                        unselectedIconColor:
+                                            unselectedIconColor,
+                                      ),
                                     );
-                                  },
-                            onHorizontalDragUpdate: widget.isMinimized
-                                ? null
-                                : (details) {
-                                    _updateDragPosition(
-                                      details.localPosition.dx,
-                                      totalWidth,
+                                  }
+
+                                  final controller = widget.pageController;
+                                  if (controller != null) {
+                                    return AnimatedBuilder(
+                                      animation: controller,
+                                      builder: (context, _) {
+                                        final livePos =
+                                            _readLivePagePos(count) ??
+                                                targetIndex;
+                                        return _buildPillAndSlots(
+                                          effectivePos: livePos,
+                                          bloomT: bloomT,
+                                          totalWidth: totalWidth,
+                                          barHeight: barHeight,
+                                          count: count,
+                                          isDark: isDark,
+                                          selectedIconColor: selectedIconColor,
+                                          unselectedIconColor:
+                                              unselectedIconColor,
+                                        );
+                                      },
                                     );
-                                  },
-                            onHorizontalDragEnd:
-                                widget.isMinimized ? null : (_) => _endDrag(),
-                            onHorizontalDragCancel:
-                                widget.isMinimized ? null : _endDrag,
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween<double>(
-                                end: isInteracting ? 1.0 : 0.0,
-                              ),
-                              duration: const Duration(milliseconds: 140),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, bloomT, _) {
-                                if (_isDragging && _dragPos != null) {
+                                  }
+
                                   return TweenAnimationBuilder<double>(
-                                    tween: Tween<double>(end: _dragPos!),
-                                    duration: const Duration(milliseconds: 50),
-                                    curve: Curves.easeOutCubic,
-                                    builder: (context, dragAnimPos, _) =>
+                                    tween: Tween<double>(end: targetIndex),
+                                    duration: const Duration(milliseconds: 380),
+                                    curve: _kIosFluidCurve,
+                                    builder: (context, animPos, _) =>
                                         _buildPillAndSlots(
-                                      effectivePos: dragAnimPos,
+                                      effectivePos: animPos,
                                       bloomT: bloomT,
                                       totalWidth: totalWidth,
                                       barHeight: barHeight,
@@ -330,51 +372,11 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
                                       unselectedIconColor: unselectedIconColor,
                                     ),
                                   );
-                                }
-
-                                final controller = widget.pageController;
-                                if (controller != null) {
-                                  return AnimatedBuilder(
-                                    animation: controller,
-                                    builder: (context, _) {
-                                      final livePos =
-                                          _readLivePagePos(count) ??
-                                              targetIndex;
-                                      return _buildPillAndSlots(
-                                        effectivePos: livePos,
-                                        bloomT: bloomT,
-                                        totalWidth: totalWidth,
-                                        barHeight: barHeight,
-                                        count: count,
-                                        isDark: isDark,
-                                        selectedIconColor: selectedIconColor,
-                                        unselectedIconColor:
-                                            unselectedIconColor,
-                                      );
-                                    },
-                                  );
-                                }
-
-                                return TweenAnimationBuilder<double>(
-                                  tween: Tween<double>(end: targetIndex),
-                                  duration: const Duration(milliseconds: 280),
-                                  curve: Curves.fastEaseInToSlowEaseOut,
-                                  builder: (context, animPos, _) =>
-                                      _buildPillAndSlots(
-                                    effectivePos: animPos,
-                                    bloomT: bloomT,
-                                    totalWidth: totalWidth,
-                                    barHeight: barHeight,
-                                    count: count,
-                                    isDark: isDark,
-                                    selectedIconColor: selectedIconColor,
-                                    unselectedIconColor: unselectedIconColor,
-                                  ),
-                                );
-                              },
-                            ),
-                          );
-                        },
+                                },
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),

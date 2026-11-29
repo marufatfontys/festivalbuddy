@@ -885,14 +885,31 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           const SizedBox(height: 18),
         ],
 
-        if (isVisitorLoggedIn)
-          _buildVisitorSection(context, appState)
-        else if (isOrganizerLoggedIn)
-          _buildOrganizerSection(context, appState)
-        else if (!_isOrganizerView)
-          _buildVisitorSection(context, appState)
-        else
-          _buildOrganizerSection(context, appState),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 320),
+          switchInCurve: const Cubic(0.22, 1.0, 0.36, 1.0),
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.03),
+                end: Offset.zero,
+              ).animate(anim),
+              child: child,
+            ),
+          ),
+          child: KeyedSubtree(
+            key: ValueKey('${isLoggedIn}_${_isOrganizerView}_${_authMode.name}'),
+            child: isVisitorLoggedIn
+                ? _buildVisitorSection(context, appState)
+                : isOrganizerLoggedIn
+                    ? _buildOrganizerSection(context, appState)
+                    : !_isOrganizerView
+                        ? _buildVisitorSection(context, appState)
+                        : _buildOrganizerSection(context, appState),
+          ),
+        ),
       ],
     );
   }
