@@ -114,6 +114,7 @@ class MainShellScreen extends StatefulWidget {
 class _MainShellScreenState extends State<MainShellScreen> {
   // 0 = Discover, 1 = Tickets, 2 = Friends, 3 = Profile (4 = 3-dot Settings menu trigger)
   int _currentIndex = 0;
+  bool _navMinimized = false;
   late final PageController _pageController;
   final _searchCtrl = TextEditingController();
   SearchFilterState _searchFilter = SearchFilterState();
@@ -763,14 +764,32 @@ class _MainShellScreenState extends State<MainShellScreen> {
       ),
       body: Stack(
         children: [
-          PageView(
-            controller: _pageController,
-            physics: const BouncingScrollPhysics(),
-            onPageChanged: (page) {
-              setState(() => _currentIndex = page);
-              appState.recordUserActivity();
+          NotificationListener<ScrollUpdateNotification>(
+            onNotification: (notification) {
+              if (notification.metrics.axis != Axis.vertical) return false;
+              final delta = notification.scrollDelta ?? 0.0;
+              final pixels = notification.metrics.pixels;
+              if (pixels <= 8 && _navMinimized) {
+                setState(() => _navMinimized = false);
+              } else if (delta > 4.0 && pixels > 24 && !_navMinimized) {
+                setState(() => _navMinimized = true);
+              } else if (delta < -4.0 && _navMinimized) {
+                setState(() => _navMinimized = false);
+              }
+              return false;
             },
-            children: bodyChildren,
+            child: PageView(
+              controller: _pageController,
+              physics: const BouncingScrollPhysics(),
+              onPageChanged: (page) {
+                setState(() {
+                  _currentIndex = page;
+                  _navMinimized = false;
+                });
+                appState.recordUserActivity();
+              },
+              children: bodyChildren,
+            ),
           ),
           // Floating walking AI Buddy + iOS Liquid Glass pill navigation bar
           Positioned(
@@ -790,12 +809,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   const SizedBox(height: 2),
                   LiquidGlassNavBar(
                     selectedIndex: safeIndex,
+                    isMinimized: _navMinimized,
+                    onExpandRequested: () =>
+                        setState(() => _navMinimized = false),
                     items: isOrganizer
                         ? [
                             LiquidGlassNavItem(
                               tooltip: 'Published',
                               iconBuilder: (sel, color) => Icon(
-                                Icons.inventory_2_outlined,
+                                sel
+                                    ? Icons.inventory_2_rounded
+                                    : Icons.inventory_2_outlined,
                                 color: color,
                                 size: 24,
                               ),
@@ -804,7 +828,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             LiquidGlassNavItem(
                               tooltip: 'Create',
                               iconBuilder: (sel, color) => Icon(
-                                Icons.add_box_outlined,
+                                sel
+                                    ? Icons.add_box_rounded
+                                    : Icons.add_box_outlined,
                                 color: color,
                                 size: 24,
                               ),
@@ -824,9 +850,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               isSelectable: false,
                               iconBuilder: (sel, color) => Icon(
                                 Icons.more_horiz_rounded,
-                                color: isDark
-                                    ? ArcadeStyle.magentaHot
-                                    : ArcadeStyle.daylightMagenta,
+                                color: color,
                                 size: 25,
                               ),
                               onTap: () => _openThreeDotSettingsMenu(),
@@ -847,7 +871,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             LiquidGlassNavItem(
                               tooltip: 'Tickets',
                               iconBuilder: (sel, color) => Icon(
-                                Icons.confirmation_number_outlined,
+                                sel
+                                    ? Icons.confirmation_number_rounded
+                                    : Icons.confirmation_number_outlined,
                                 color: color,
                                 size: 24,
                               ),
@@ -869,9 +895,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               isSelectable: false,
                               iconBuilder: (sel, color) => Icon(
                                 Icons.more_horiz_rounded,
-                                color: isDark
-                                    ? ArcadeStyle.magentaHot
-                                    : ArcadeStyle.daylightMagenta,
+                                color: color,
                                 size: 25,
                               ),
                               onTap: () => _openThreeDotSettingsMenu(),
