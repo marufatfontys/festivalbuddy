@@ -1801,32 +1801,29 @@ class _MainShellScreenState extends State<MainShellScreen> {
             const SizedBox(height: 10),
 
             // 2. MIDDLE: Prominent Festival Banner Artwork (Full card width, tall and clear!)
-            Hero(
-              tag: 'festival_banner_${festival.id}',
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 140,
-                  child: buildFestivalBannerImage(
-                    festival.bannerImagePath,
-                    fit: BoxFit.cover,
-                    fallbackWidget: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            festival.primaryColor,
-                            festival.secondaryColor,
-                            const Color(0xFF0D0B18),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: double.infinity,
+                height: 140,
+                child: buildFestivalBannerImage(
+                  festival.bannerImagePath,
+                  fit: BoxFit.cover,
+                  fallbackWidget: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          festival.primaryColor,
+                          festival.secondaryColor,
+                          const Color(0xFF0D0B18),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                      child: CustomPaint(
-                        painter: _FestivalThumbnailPosterPainter(
-                          seed: festival.id.hashCode,
-                        ),
+                    ),
+                    child: CustomPaint(
+                      painter: _FestivalThumbnailPosterPainter(
+                        seed: festival.id.hashCode,
                       ),
                     ),
                   ),

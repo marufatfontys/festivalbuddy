@@ -377,27 +377,24 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               const SizedBox(height: 10),
 
               // Middle: Full-width Visual Artwork with rounded corners
-              Hero(
-                tag: 'festival_banner_${festival.id}',
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 140,
-                    child: buildFestivalBannerImage(
-                      festival.bannerImagePath,
-                      fit: BoxFit.cover,
-                      fallbackWidget: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              festival.primaryColor,
-                              festival.secondaryColor,
-                              const Color(0xFF0D0B18),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 140,
+                  child: buildFestivalBannerImage(
+                    festival.bannerImagePath,
+                    fit: BoxFit.cover,
+                    fallbackWidget: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            festival.primaryColor,
+                            festival.secondaryColor,
+                            const Color(0xFF0D0B18),
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
                       ),
                     ),
