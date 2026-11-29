@@ -54,7 +54,11 @@ if (fs.existsSync(publicWebDir)) {
   app.use(express.static(publicWebDir, {
     maxAge: '7d',
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith('index.html') || filePath.endsWith('flutter_bootstrap.js') || filePath.endsWith('version.json')) {
+      if (filePath.endsWith('index.html') ||
+          filePath.endsWith('flutter_bootstrap.js') ||
+          filePath.endsWith('flutter_service_worker.js') ||
+          filePath.endsWith('main.dart.js') ||
+          filePath.endsWith('version.json')) {
         res.setHeader('Cache-Control', 'no-cache');
       } else {
         res.setHeader('Cache-Control', 'public, max-age=604800');
