@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
@@ -74,6 +75,13 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
             brightness: Brightness.dark,
           ),
           scaffoldBackgroundColor: const Color(0xFF080713),
+          pageTransitionsTheme: const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+            },
+          ),
           textTheme: Typography.material2021().white.apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
@@ -122,6 +130,13 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
             tertiary: const Color(0xFFB45309),
             surface: Colors.white,
             brightness: Brightness.light,
+          ),
+          pageTransitionsTheme: const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+            },
           ),
           scaffoldBackgroundColor: const Color(0xFFF4F6F9),
           textTheme: Typography.material2021().black.apply(

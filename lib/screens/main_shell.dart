@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/festival_models.dart';
@@ -115,7 +114,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
   // 0 = Discover, 1 = Tickets, 2 = Friends, 3 = Profile (4 = 3-dot Settings menu trigger)
   int _currentIndex = 0;
   int _ticketSwipeResetCounter = 0;
-  bool _navMinimized = false;
+  final ValueNotifier<bool> _navMinimizedNotifier = ValueNotifier<bool>(false);
+  bool _isAnimatingTabTap = false;
   late final PageController _pageController;
   final _searchCtrl = TextEditingController();
   SearchFilterState _searchFilter = SearchFilterState();
@@ -198,6 +198,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   @override
   void dispose() {
+    _navMinimizedNotifier.dispose();
     _pageController.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -552,13 +553,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
       context,
       widget.appState,
       onApplyPersonalizedFeed: () {
+        _navMinimizedNotifier.value = false;
         setState(() => _currentIndex = 0);
         if (_pageController.hasClients) {
-          _pageController.animateToPage(
-            0,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeInOutCubic,
-          );
+          _isAnimatingTabTap = true;
+          _pageController
+              .animateToPage(
+                0,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.fastEaseInToSlowEaseOut,
+              )
+              .whenComplete(() => _isAnimatingTabTap = false);
         }
       },
     );
@@ -581,16 +586,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void _onTabSelected(int idx) {
     widget.appState.recordUserActivity();
     if (_currentIndex == idx) return;
+    _navMinimizedNotifier.value = false;
     setState(() {
       _currentIndex = idx;
       _ticketSwipeResetCounter++;
     });
     if (_pageController.hasClients) {
-      _pageController.animateToPage(
-        idx,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-      );
+      _isAnimatingTabTap = true;
+      _pageController
+          .animateToPage(
+            idx,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.fastEaseInToSlowEaseOut,
+          )
+          .whenComplete(() => _isAnimatingTabTap = false);
     }
   }
 
@@ -610,13 +619,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
           child: OrganizerCreateStudioScreen(
             appState: appState,
             onEventSubmitted: () {
+              _navMinimizedNotifier.value = false;
               setState(() => _currentIndex = 0);
               if (_pageController.hasClients) {
-                _pageController.animateToPage(
-                  0,
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                );
+                _isAnimatingTabTap = true;
+                _pageController
+                    .animateToPage(
+                      0,
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.fastEaseInToSlowEaseOut,
+                    )
+                    .whenComplete(() => _isAnimatingTabTap = false);
               }
             },
           ),
@@ -747,21 +760,26 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: (appState.isVisitorAuthenticated &&
-                        appState.visitorAvatarBase64 != null &&
-                        appState.visitorAvatarBase64!.isNotEmpty)
-                    ? Image.memory(
-                        base64Decode(appState.visitorAvatarBase64!),
-                        fit: BoxFit.cover,
-                      )
-                    : const Icon(
-                        Icons.person_outline_rounded,
-                        size: 20,
-                        color: ArcadeStyle.magenta,
-                        shadows: [
-                          Shadow(color: Color(0xFFA855F7), blurRadius: 8),
-                        ],
-                      ),
+                child: () {
+                  final avatarBytes = appState.isVisitorAuthenticated
+                      ? decodeBase64Cached(appState.visitorAvatarBase64)
+                      : null;
+                  if (avatarBytes != null) {
+                    return Image.memory(
+                      avatarBytes,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    );
+                  }
+                  return const Icon(
+                    Icons.person_outline_rounded,
+                    size: 20,
+                    color: ArcadeStyle.magenta,
+                    shadows: [
+                      Shadow(color: Color(0xFFA855F7), blurRadius: 8),
+                    ],
+                  );
+                }(),
               ),
             ),
           ),
@@ -774,29 +792,34 @@ class _MainShellScreenState extends State<MainShellScreen> {
               if (notification.metrics.axis != Axis.vertical) return false;
               final delta = notification.scrollDelta ?? 0.0;
               final pixels = notification.metrics.pixels;
-              if (pixels <= 8 && _navMinimized) {
-                setState(() => _navMinimized = false);
-              } else if (delta > 4.0 && pixels > 24 && !_navMinimized) {
-                setState(() => _navMinimized = true);
-              } else if (delta < -4.0 && _navMinimized) {
-                setState(() => _navMinimized = false);
+              if (pixels <= 8 && _navMinimizedNotifier.value) {
+                _navMinimizedNotifier.value = false;
+              } else if (delta > 4.0 &&
+                  pixels > 24 &&
+                  !_navMinimizedNotifier.value) {
+                _navMinimizedNotifier.value = true;
+              } else if (delta < -4.0 && _navMinimizedNotifier.value) {
+                _navMinimizedNotifier.value = false;
               }
               return false;
             },
-            child: PageView(
-              controller: _pageController,
-              physics: const BouncingScrollPhysics(),
-              onPageChanged: (page) {
-                setState(() {
-                  if (_currentIndex != page) {
-                    _ticketSwipeResetCounter++;
-                  }
-                  _currentIndex = page;
-                  _navMinimized = false;
-                });
-                appState.recordUserActivity();
-              },
-              children: bodyChildren,
+            child: RepaintBoundary(
+              child: PageView(
+                controller: _pageController,
+                physics: const BouncingScrollPhysics(),
+                onPageChanged: (page) {
+                  if (_isAnimatingTabTap) return;
+                  _navMinimizedNotifier.value = false;
+                  setState(() {
+                    if (_currentIndex != page) {
+                      _ticketSwipeResetCounter++;
+                    }
+                    _currentIndex = page;
+                  });
+                  appState.recordUserActivity();
+                },
+                children: bodyChildren,
+              ),
             ),
           ),
           // Floating walking AI Buddy + iOS Liquid Glass pill navigation bar
@@ -809,106 +832,112 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AnimatedAiBuddy(
-                    size: 40,
-                    onTap: () =>
-                        AiBuddyChatSheet.show(context, appState: widget.appState),
+                  RepaintBoundary(
+                    child: AnimatedAiBuddy(
+                      size: 40,
+                      onTap: () =>
+                          AiBuddyChatSheet.show(context, appState: widget.appState),
+                    ),
                   ),
                   const SizedBox(height: 2),
-                  LiquidGlassNavBar(
-                    selectedIndex: safeIndex,
-                    isMinimized: _navMinimized,
-                    onExpandRequested: () =>
-                        setState(() => _navMinimized = false),
-                    items: isOrganizer
-                        ? [
-                            LiquidGlassNavItem(
-                              tooltip: 'Published',
-                              iconBuilder: (sel, color) => Icon(
-                                sel
-                                    ? Icons.inventory_2_rounded
-                                    : Icons.inventory_2_outlined,
-                                color: color,
-                                size: 24,
-                              ),
-                              onTap: () => _onTabSelected(0),
-                            ),
-                            LiquidGlassNavItem(
-                              tooltip: 'Create',
-                              iconBuilder: (sel, color) => Icon(
-                                sel
-                                    ? Icons.add_box_rounded
-                                    : Icons.add_box_outlined,
-                                color: color,
-                                size: 24,
-                              ),
-                              onTap: () => _onTabSelected(1),
-                            ),
-                            LiquidGlassNavItem(
-                              tooltip: 'Ticket Check',
-                              iconBuilder: (sel, color) => Icon(
-                                Icons.qr_code_scanner_rounded,
-                                color: color,
-                                size: 24,
-                              ),
-                              onTap: () => _onTabSelected(2),
-                            ),
-                            LiquidGlassNavItem(
-                              tooltip: 'More',
-                              isSelectable: false,
-                              iconBuilder: (sel, color) => Icon(
-                                Icons.more_horiz_rounded,
-                                color: color,
-                                size: 25,
-                              ),
-                              onTap: () => _openThreeDotSettingsMenu(),
-                            ),
-                          ]
-                        : [
-                            LiquidGlassNavItem(
-                              tooltip: 'Discover',
-                              iconBuilder: (sel, color) => CustomPaint(
-                                size: const Size(24, 24),
-                                painter: PixelCompassPainter(
-                                  color: color,
-                                  isSelected: sel,
-                                ),
-                              ),
-                              onTap: () => _onTabSelected(0),
-                            ),
-                            LiquidGlassNavItem(
-                              tooltip: 'Tickets',
-                              iconBuilder: (sel, color) => Icon(
-                                sel
-                                    ? Icons.confirmation_number_rounded
-                                    : Icons.confirmation_number_outlined,
-                                color: color,
-                                size: 24,
-                              ),
-                              onTap: () => _onTabSelected(1),
-                            ),
-                            if (showCommunity)
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _navMinimizedNotifier,
+                    builder: (context, isMinimized, _) => LiquidGlassNavBar(
+                      selectedIndex: safeIndex,
+                      pageController: _pageController,
+                      isMinimized: isMinimized,
+                      onExpandRequested: () =>
+                          _navMinimizedNotifier.value = false,
+                      items: isOrganizer
+                          ? [
                               LiquidGlassNavItem(
-                                tooltip: 'Community',
-                                iconBuilder: (sel, color) => CustomPaint(
-                                  size: const Size(26, 22),
-                                  painter: PixelCommunityPainter(
-                                    color: color,
-                                  ),
+                                tooltip: 'Published',
+                                iconBuilder: (sel, color) => Icon(
+                                  sel
+                                      ? Icons.inventory_2_rounded
+                                      : Icons.inventory_2_outlined,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(0),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'Create',
+                                iconBuilder: (sel, color) => Icon(
+                                  sel
+                                      ? Icons.add_box_rounded
+                                      : Icons.add_box_outlined,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(1),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'Ticket Check',
+                                iconBuilder: (sel, color) => Icon(
+                                  Icons.qr_code_scanner_rounded,
+                                  color: color,
+                                  size: 24,
                                 ),
                                 onTap: () => _onTabSelected(2),
                               ),
-                            LiquidGlassNavItem(
-                              tooltip: 'More',
-                              isSelectable: false,
-                              iconBuilder: (sel, color) => Icon(
-                                Icons.more_horiz_rounded,
-                                color: color,
-                                size: 25,
+                              LiquidGlassNavItem(
+                                tooltip: 'More',
+                                isSelectable: false,
+                                iconBuilder: (sel, color) => Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: color,
+                                  size: 25,
+                                ),
+                                onTap: () => _openThreeDotSettingsMenu(),
                               ),
-                              onTap: () => _openThreeDotSettingsMenu(),
-                            ),
-                          ],
+                            ]
+                          : [
+                              LiquidGlassNavItem(
+                                tooltip: 'Discover',
+                                iconBuilder: (sel, color) => CustomPaint(
+                                  size: const Size(24, 24),
+                                  painter: PixelCompassPainter(
+                                    color: color,
+                                    isSelected: sel,
+                                  ),
+                                ),
+                                onTap: () => _onTabSelected(0),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'Tickets',
+                                iconBuilder: (sel, color) => Icon(
+                                  sel
+                                      ? Icons.confirmation_number_rounded
+                                      : Icons.confirmation_number_outlined,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(1),
+                              ),
+                              if (showCommunity)
+                                LiquidGlassNavItem(
+                                  tooltip: 'Community',
+                                  iconBuilder: (sel, color) => CustomPaint(
+                                    size: const Size(26, 22),
+                                    painter: PixelCommunityPainter(
+                                      color: color,
+                                    ),
+                                  ),
+                                  onTap: () => _onTabSelected(2),
+                                ),
+                              LiquidGlassNavItem(
+                                tooltip: 'More',
+                                isSelectable: false,
+                                iconBuilder: (sel, color) => Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: color,
+                                  size: 25,
+                                ),
+                                onTap: () => _openThreeDotSettingsMenu(),
+                              ),
+                            ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],

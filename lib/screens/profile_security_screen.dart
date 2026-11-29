@@ -8,6 +8,7 @@ import '../services/app_state.dart';
 import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../widgets/festival_banner_image.dart';
 
 enum _AuthViewMode { login, createAccount, forgotPassword }
 
@@ -2768,12 +2769,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     String? avatarBase64,
     VoidCallback? onTapAvatar,
   }) {
-    Uint8List? avatarBytes;
-    if (avatarBase64 != null && avatarBase64.isNotEmpty) {
-      try {
-        avatarBytes = base64Decode(avatarBase64);
-      } catch (_) {}
-    }
+    final Uint8List? avatarBytes = decodeBase64Cached(avatarBase64);
 
     return PixelCard(
       strokeColor: glowColor,
@@ -2803,7 +2799,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: avatarBytes != null
-                      ? Image.memory(avatarBytes, fit: BoxFit.cover)
+                      ? Image.memory(
+                          avatarBytes,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                        )
                       : Icon(
                           icon,
                           color: Theme.of(context).brightness == Brightness.dark
