@@ -4,10 +4,10 @@ import 'package:http/http.dart' as http;
 import '../models/festival_models.dart';
 
 class ApiService {
-  /// Live Fontys EduCloud REST API URL (via Cloudflare HTTPS Tunnel)
+  /// Live Fontys EduCloud REST API URL (via Permanent Cloudflare Tunnel)
   static const String cloudApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://duke-fusion-badly-address.trycloudflare.com',
+    defaultValue: 'https://festivalbuddy.live',
   );
 
   // Configured dynamically:
