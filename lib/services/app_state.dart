@@ -2273,6 +2273,30 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  Future<String?> requestPasswordReset(String email) async {
+    final res = await ApiService.authForgotPassword(email: email);
+    if (!res.ok) {
+      return res.error ?? 'The email is not registered with us.';
+    }
+    return null;
+  }
+
+  Future<String?> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    final res = await ApiService.authResetPassword(
+      email: email,
+      code: code,
+      newPassword: newPassword,
+    );
+    if (!res.ok) {
+      return res.error ?? 'Could not reset password.';
+    }
+    return null;
+  }
+
   void completeOrganizerRegistration({
     required String authMethod,
     required String companyName,

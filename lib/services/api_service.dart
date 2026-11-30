@@ -448,6 +448,7 @@ User question: $message
               'email': email.trim(),
               'username': username.trim(),
               'password': password,
+              'verificationCode': '0000',
             }),
           )
           .timeout(const Duration(seconds: 10));
@@ -477,6 +478,7 @@ User question: $message
               'email': email.trim(),
               'username': username.trim(),
               'password': password,
+              'verificationCode': '0000',
               ...organizerData,
             }),
           )
@@ -545,5 +547,55 @@ User question: $message
         },
       ).timeout(const Duration(seconds: 5));
     } catch (_) {}
+  }
+
+  static Future<AuthApiResult> authForgotPassword({
+    required String email,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/forgot-password');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 8));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authResetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/reset-password');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+              'newPassword': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
   }
 }

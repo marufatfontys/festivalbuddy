@@ -965,6 +965,68 @@ function validateAuthInputs({ email, username, password }) {
   return { normalizedEmail, normalizedUsername };
 }
 
+function validateStrongPasswordOnly(password) {
+  if (
+    typeof password !== 'string' ||
+    password.length < 9 ||
+    password.length > 128 ||
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/[^A-Za-z0-9\s]/.test(password)
+  ) {
+    return 'Password must contain 9–128 characters, an uppercase letter, a lowercase letter, and a special character.';
+  }
+  return null;
+}
+
+function buildSafeUsername(email) {
+  let base = email
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!base) base = 'buddy';
+  const suffix = String(Math.floor(1000 + Math.random() * 9000));
+  return `${base.slice(0, 25)}_${suffix}`;
+}
+
+async function findRegisteredEmailAccount(normalizedEmail) {
+  const authUser = await dbGet(
+    `SELECT id, email, username, role, status FROM auth_users WHERE LOWER(email) = ?`,
+    [normalizedEmail]
+  );
+  if (authUser) {
+    return { exists: true, authUser, legacyRole: authUser.role, legacyRecord: null };
+  }
+
+  const orgApproved = await dbGet(
+    `SELECT email, name, companyName FROM organizer_accounts WHERE LOWER(email) = ?`,
+    [normalizedEmail]
+  );
+  if (orgApproved) {
+    return { exists: true, authUser: null, legacyRole: 'organizer', legacyRecord: orgApproved };
+  }
+
+  const orgPending = await dbGet(
+    `SELECT email, name, companyName FROM pending_organizer_accounts WHERE LOWER(email) = ?`,
+    [normalizedEmail]
+  );
+  if (orgPending) {
+    return { exists: true, authUser: null, legacyRole: 'organizer', legacyRecord: orgPending };
+  }
+
+  const visitor = await dbGet(
+    `SELECT email, name, username FROM visitor_accounts WHERE LOWER(email) = ?`,
+    [normalizedEmail]
+  );
+  if (visitor) {
+    return { exists: true, authUser: null, legacyRole: 'visitor', legacyRecord: visitor };
+  }
+
+  return { exists: false, authUser: null, legacyRole: null, legacyRecord: null };
+}
+
 async function issueAuthSession(req, userId) {
   await new Promise((resolve, reject) => {
     req.session.regenerate((err) => (err ? reject(err) : resolve()));
@@ -1045,11 +1107,17 @@ function requireRole(requiredRole) {
 
 // Visitor Registration
 app.post('/api/auth/register', async (req, res) => {
-  const { email, username, password, role } = req.body || {};
+  const { email, username, password, role, verificationCode, name } = req.body || {};
 
   if (role !== undefined) {
     return res.status(400).json({
       error: 'You cannot choose an account role during registration.',
+    });
+  }
+
+  if (verificationCode !== undefined && String(verificationCode).trim() !== '0000') {
+    return res.status(400).json({
+      error: 'Invalid verification code. Enter 0000 to verify your email.',
     });
   }
 
@@ -1069,6 +1137,17 @@ app.post('/api/auth/register', async (req, res) => {
       `INSERT INTO auth_users (id, email, username, password_hash, role, status)
        VALUES (?, ?, ?, ?, 'visitor', 'active')`,
       [userId, normalizedEmail, normalizedUsername, passwordHash]
+    );
+
+    const displayName =
+      typeof name === 'string' && name.trim()
+        ? name.trim()
+        : normalizedEmail.split('@')[0];
+
+    await dbRun(
+      `INSERT OR REPLACE INTO visitor_accounts (email, name, username, authMethod, phone, address)
+       VALUES (?, ?, ?, 'Email & Password (Argon2id)', '+31 6 0000 0000', 'Netherlands')`,
+      [normalizedEmail, displayName, `@${normalizedUsername}`]
     );
 
     const token = await issueAuthSession(req, userId);
@@ -1101,6 +1180,7 @@ app.post('/api/auth/register-organizer', async (req, res) => {
     email,
     username,
     password,
+    verificationCode,
     name,
     companyName,
     kvkNumber,
@@ -1110,6 +1190,12 @@ app.post('/api/auth/register-organizer', async (req, res) => {
     govIdType,
     govIdNumber,
   } = req.body || {};
+
+  if (verificationCode !== undefined && String(verificationCode).trim() !== '0000') {
+    return res.status(400).json({
+      error: 'Invalid verification code. Enter 0000 to verify your email.',
+    });
+  }
 
   const validation = validateAuthInputs({ email, username, password });
   if (validation.error) {
@@ -1316,6 +1402,111 @@ app.post('/api/auth/logout', async (req, res) => {
     if (userId) logSecurityEvent('logout', userId);
     return res.status(200).json({ message: 'Logged out.' });
   });
+});
+
+// Forgot Password: Check both auth_users & legacy tables before issuing reset code
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const { email } = req.body || {};
+  if (typeof email !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedEmail);
+    if (!found.exists) {
+      logSecurityEvent('password_reset_unknown_email');
+      return res.status(404).json({
+        error: 'The email is not registered with us.',
+      });
+    }
+
+    logSecurityEvent('password_reset_requested', found.authUser?.id || null);
+    return res.status(200).json({
+      message: `Verification code sent to ${normalizedEmail} (enter 0000).`,
+    });
+  } catch (error) {
+    console.error('Forgot password check failed:', error.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not process password reset request.' });
+  }
+});
+
+// Reset Password: Verify code (0000 until email service ready) & store new Argon2id hash
+app.post('/api/auth/reset-password', async (req, res) => {
+  const { email, code, newPassword } = req.body || {};
+  if (typeof email !== 'string' || typeof code !== 'string') {
+    return res.status(400).json({ error: 'Email, reset code, and new password are required.' });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  if (code.trim() !== '0000') {
+    return res.status(400).json({ error: 'Invalid verification code. Enter 0000.' });
+  }
+
+  const pwError = validateStrongPasswordOnly(newPassword);
+  if (pwError) {
+    return res.status(400).json({ error: pwError });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedEmail);
+    if (!found.exists) {
+      return res.status(404).json({
+        error: 'The email is not registered with us.',
+      });
+    }
+
+    const passwordHash = await argon2.hash(newPassword, ARGON2_OPTIONS);
+    let targetUserId;
+
+    if (found.authUser) {
+      targetUserId = found.authUser.id;
+      await dbRun(
+        `UPDATE auth_users
+         SET password_hash = ?,
+             failed_login_count = 0,
+             failed_login_window_start = NULL,
+             locked_until = NULL
+         WHERE id = ?`,
+        [passwordHash, targetUserId]
+      );
+      await dbRun(`DELETE FROM auth_sessions WHERE user_id = ?`, [targetUserId]);
+    } else {
+      targetUserId = randomUUID();
+      const safeUsername = buildSafeUsername(normalizedEmail);
+      const role = found.legacyRole === 'organizer' ? 'organizer' : 'visitor';
+      await dbRun(
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+         VALUES (?, ?, ?, ?, ?, 'active')`,
+        [targetUserId, normalizedEmail, safeUsername, passwordHash, role]
+      );
+    }
+
+    logSecurityEvent('password_reset_completed', targetUserId);
+    return res.status(200).json({
+      message: 'Password updated! You can now log in with your new password.',
+    });
+  } catch (error) {
+    console.error('Reset password failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not reset password.' });
+  }
 });
 
 // ============================================================================

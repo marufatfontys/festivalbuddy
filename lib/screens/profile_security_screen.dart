@@ -1388,7 +1388,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Enter your account email to receive a password reset link (email reset backend coming soon from cyber team; preview with 0000).',
+            'Enter your registered email to receive a password reset code (enter 0000 until email delivery is connected).',
             style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
           ),
           const SizedBox(height: 14),
@@ -1403,22 +1403,37 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           const SizedBox(height: 12),
           if (!_forgotCodeSent)
             InkWell(
-              onTap: () {
-                final email = _forgotEmailCtrl.text.trim();
-                if (email.isEmpty || !email.contains('@')) {
-                  setState(() {
-                    _authError = 'Please enter a valid email address.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                setState(() {
-                  _forgotCodeSent = true;
-                  _authError = null;
-                  _authSuccessMessage =
-                      'Reset link & code sent to $email (enter 0000 below).';
-                });
-              },
+              onTap: _authLoading
+                  ? null
+                  : () async {
+                      final email = _forgotEmailCtrl.text.trim();
+                      if (email.isEmpty || !email.contains('@')) {
+                        setState(() {
+                          _authError = 'Please enter a valid email address.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _authLoading = true;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                      });
+                      final err =
+                          await widget.appState.requestPasswordReset(email);
+                      if (!mounted) return;
+                      setState(() {
+                        _authLoading = false;
+                        if (err != null) {
+                          _forgotCodeSent = false;
+                          _authError = err;
+                        } else {
+                          _forgotCodeSent = true;
+                          _authSuccessMessage =
+                              'Verification code sent to $email (enter 0000 below).';
+                        }
+                      });
+                    },
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 width: double.infinity,
@@ -1429,7 +1444,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 alignment: Alignment.center,
                 child: Text(
-                  'SEND RESET LINK',
+                  _authLoading ? 'CHECKING EMAIL...' : 'SEND RESET LINK',
                   style: ArcadeStyle.pixel(
                     fontSize: 9.5,
                     color: isOrg ? Colors.white : Colors.black,
@@ -1449,7 +1464,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 10),
             _buildAuthTextField(
               controller: _forgotNewPasswordCtrl,
-              hint: 'New password (0000)',
+              hint: 'New password (9+ chars, A-z & symbol)',
               icon: Icons.lock_outline_rounded,
               accent: accent,
               obscureText: true,
@@ -1457,45 +1472,70 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 10),
             _buildAuthTextField(
               controller: _forgotConfirmPasswordCtrl,
-              hint: 'Repeat new password (0000)',
+              hint: 'Repeat new password',
               icon: Icons.lock_reset_rounded,
               accent: accent,
               obscureText: true,
             ),
             const SizedBox(height: 12),
             InkWell(
-              onTap: () {
-                final code = _forgotResetCodeCtrl.text.trim();
-                final newPass = _forgotNewPasswordCtrl.text.trim();
-                final confirmPass = _forgotConfirmPasswordCtrl.text.trim();
-                if (code != '0000') {
-                  setState(() {
-                    _authError = 'Invalid reset code. Enter 0000.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                if (newPass != '0000' || newPass != confirmPass) {
-                  setState(() {
-                    _authError =
-                        'Passwords must match and use 0000 for frontend demo.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                setState(() {
-                  _loginEmailCtrl.text = _forgotEmailCtrl.text.trim();
-                  _loginPasswordCtrl.clear();
-                  _forgotResetCodeCtrl.clear();
-                  _forgotNewPasswordCtrl.clear();
-                  _forgotConfirmPasswordCtrl.clear();
-                  _forgotCodeSent = false;
-                  _authError = null;
-                  _authSuccessMessage =
-                      'Password reset! Log in below using password 0000.';
-                  _authMode = _AuthViewMode.login;
-                });
-              },
+              onTap: _authLoading
+                  ? null
+                  : () async {
+                      final email = _forgotEmailCtrl.text.trim();
+                      final code = _forgotResetCodeCtrl.text.trim();
+                      final newPass = _forgotNewPasswordCtrl.text;
+                      final confirmPass = _forgotConfirmPasswordCtrl.text;
+                      if (code != '0000') {
+                        setState(() {
+                          _authError = 'Invalid reset code. Enter 0000.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      if (newPass.isEmpty || newPass != confirmPass) {
+                        setState(() {
+                          _authError = 'Passwords must match.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      final pwErr = _validateStrongPassword(newPass);
+                      if (pwErr != null) {
+                        setState(() {
+                          _authError = pwErr;
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _authLoading = true;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                      });
+                      final err = await widget.appState.confirmPasswordReset(
+                        email: email,
+                        code: code,
+                        newPassword: newPass,
+                      );
+                      if (!mounted) return;
+                      setState(() {
+                        _authLoading = false;
+                        if (err != null) {
+                          _authError = err;
+                        } else {
+                          _loginEmailCtrl.text = email;
+                          _loginPasswordCtrl.clear();
+                          _forgotResetCodeCtrl.clear();
+                          _forgotNewPasswordCtrl.clear();
+                          _forgotConfirmPasswordCtrl.clear();
+                          _forgotCodeSent = false;
+                          _authSuccessMessage =
+                              'Password updated! Log in below with your new password.';
+                          _authMode = _AuthViewMode.login;
+                        }
+                      });
+                    },
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 width: double.infinity,
@@ -1506,7 +1546,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 alignment: Alignment.center,
                 child: Text(
-                  'RESET PASSWORD',
+                  _authLoading ? 'RESETTING...' : 'RESET PASSWORD',
                   style: ArcadeStyle.pixel(
                     fontSize: 9.5,
                     color: isOrg ? Colors.white : Colors.black,
