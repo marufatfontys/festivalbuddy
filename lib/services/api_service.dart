@@ -549,6 +549,26 @@ User question: $message
     } catch (_) {}
   }
 
+  static Future<bool?> authCheckEmail(String email) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/check-email');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return decoded['registered'] == true;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<AuthApiResult> authForgotPassword({
     required String email,
   }) async {

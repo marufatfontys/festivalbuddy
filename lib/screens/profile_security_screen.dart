@@ -66,6 +66,21 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     return null;
   }
 
+  void _handleSignOut(AppState appState) {
+    setState(() {
+      _authMode = _AuthViewMode.login;
+      _awaitingSignupEmailCode = false;
+      _forgotCodeSent = false;
+      _organizerEmailCodeVerified = false;
+      _orgSentOtpCode = null;
+      _selectedOrganizerAuthMethod = null;
+      _authError = null;
+      _authSuccessMessage = null;
+      _loginPasswordCtrl.clear();
+    });
+    appState.signOutToGuest();
+  }
+
   // Organizer Sign-in & KVK + Govt ID Verification fields
   String? _selectedOrganizerAuthMethod; // 'Google', 'Apple', 'Email & Password'
   bool _organizerEmailCodeVerified = false;
@@ -1663,40 +1678,61 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           const SizedBox(height: 12),
           if (!_awaitingSignupEmailCode)
             InkWell(
-              onTap: () {
-                final email = _signupEmailCtrl.text.trim();
-                final pass = _signupPasswordCtrl.text.trim();
-                final repeat = _signupRepeatPasswordCtrl.text.trim();
-                if (email.isEmpty || !email.contains('@')) {
-                  setState(() {
-                    _authError = 'Please enter a valid email address.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                if (pass.isEmpty || pass != repeat) {
-                  setState(() {
-                    _authError = 'Passwords must not be empty and must match.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                final pwErr = _validateStrongPassword(pass);
-                if (pwErr != null) {
-                  setState(() {
-                    _authError = pwErr;
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                appState.sendEmailVerificationCode(email);
-                setState(() {
-                  _awaitingSignupEmailCode = true;
-                  _authError = null;
-                  _authSuccessMessage =
-                      'Verification code sent to $email (enter 0000).';
-                });
-              },
+              onTap: _authLoading
+                  ? null
+                  : () async {
+                      final email = _signupEmailCtrl.text.trim();
+                      final pass = _signupPasswordCtrl.text;
+                      final repeat = _signupRepeatPasswordCtrl.text;
+                      if (email.isEmpty || !email.contains('@')) {
+                        setState(() {
+                          _authError = 'Please enter a valid email address.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      if (pass.isEmpty || pass != repeat) {
+                        setState(() {
+                          _authError =
+                              'Passwords must not be empty and must match.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      final pwErr = _validateStrongPassword(pass);
+                      if (pwErr != null) {
+                        setState(() {
+                          _authError = pwErr;
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _authLoading = true;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                      });
+                      final alreadyRegistered =
+                          await appState.checkEmailRegistered(email);
+                      if (!mounted) return;
+                      if (alreadyRegistered) {
+                        setState(() {
+                          _authLoading = false;
+                          _awaitingSignupEmailCode = false;
+                          _authError =
+                              'This account is already registered. Please log in instead.';
+                        });
+                        return;
+                      }
+                      appState.sendEmailVerificationCode(email);
+                      setState(() {
+                        _authLoading = false;
+                        _awaitingSignupEmailCode = true;
+                        _authError = null;
+                        _authSuccessMessage =
+                            'Verification code sent to $email (enter 0000).';
+                      });
+                    },
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 width: double.infinity,
@@ -1707,7 +1743,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 alignment: Alignment.center,
                 child: Text(
-                  'CREATE ACCOUNT',
+                  _authLoading ? 'CHECKING EMAIL...' : 'CREATE ACCOUNT',
                   style: ArcadeStyle.pixel(
                     fontSize: 9.5,
                     color: Colors.black,
@@ -1754,6 +1790,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                           _authError = err;
                         } else {
                           _awaitingSignupEmailCode = false;
+                          _authMode = _AuthViewMode.login;
                         }
                       });
                     },
@@ -1784,6 +1821,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             dividerLabel: 'OR CREATE ACCOUNT WITH',
             accent: accent,
             onGoogle: () {
+              setState(() => _authMode = _AuthViewMode.login);
               appState.completeVisitorSignIn(
                 method: 'Google',
                 email: 'maruf.google@gmail.com',
@@ -1791,6 +1829,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               );
             },
             onApple: () {
+              setState(() => _authMode = _AuthViewMode.login);
               appState.completeVisitorSignIn(
                 method: 'Apple ID',
                 email: 'maruf.apple@icloud.com',
@@ -1940,7 +1979,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         ),
         const SizedBox(height: 16),
         InkWell(
-          onTap: appState.signOutToGuest,
+          onTap: () => _handleSignOut(appState),
           borderRadius: BorderRadius.circular(10),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1992,6 +2031,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         _govIdNumberCtrl.text.trim().isNotEmpty;
 
     if (step2Ready && _uploadedGovIdFileName != null) {
+      setState(() => _authMode = _AuthViewMode.login);
       appState.completeOrganizerRegistration(
         authMethod: method,
         companyName: _companyNameCtrl.text,
@@ -2163,23 +2203,44 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 const SizedBox(width: 8),
                 InkWell(
-                  onTap: () {
-                    final email = _orgAuthEmailCtrl.text.trim();
-                    if (email.isEmpty || !email.contains('@')) {
-                      setState(() {
-                        _authError = 'Enter your business email first.';
-                        _authSuccessMessage = null;
-                      });
-                      return;
-                    }
-                    appState.sendEmailVerificationCode(email);
-                    setState(() {
-                      _orgSentOtpCode = '0000';
-                      _authError = null;
-                      _authSuccessMessage =
-                          'Verification code sent to $email (enter 0000).';
-                    });
-                  },
+                  onTap: _authLoading
+                      ? null
+                      : () async {
+                          final email = _orgAuthEmailCtrl.text.trim();
+                          if (email.isEmpty || !email.contains('@')) {
+                            setState(() {
+                              _authError = 'Enter your business email first.';
+                              _authSuccessMessage = null;
+                            });
+                            return;
+                          }
+                          setState(() {
+                            _authLoading = true;
+                            _authError = null;
+                            _authSuccessMessage = null;
+                          });
+                          final alreadyRegistered =
+                              await appState.checkEmailRegistered(email);
+                          if (!mounted) return;
+                          if (alreadyRegistered) {
+                            setState(() {
+                              _authLoading = false;
+                              _orgSentOtpCode = null;
+                              _organizerEmailCodeVerified = false;
+                              _authError =
+                                  'This account is already registered. Please log in instead.';
+                            });
+                            return;
+                          }
+                          appState.sendEmailVerificationCode(email);
+                          setState(() {
+                            _authLoading = false;
+                            _orgSentOtpCode = '0000';
+                            _authError = null;
+                            _authSuccessMessage =
+                                'Verification code sent to $email (enter 0000).';
+                          });
+                        },
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -2191,7 +2252,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      'SEND CODE',
+                      _authLoading ? 'CHECKING...' : 'SEND CODE',
                       style: ArcadeStyle.pixel(
                         fontSize: 8,
                         color: Colors.black,
@@ -2529,6 +2590,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
 
                       if (isSocial) {
                         setState(() {
+                          _authMode = _AuthViewMode.login;
                           _authError = null;
                           _authSuccessMessage = null;
                         });
@@ -2569,6 +2631,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                         _authLoading = false;
                         if (err != null) {
                           _authError = err;
+                        } else {
+                          _authMode = _AuthViewMode.login;
+                          _organizerEmailCodeVerified = false;
+                          _orgSentOtpCode = null;
                         }
                       });
                     },
@@ -2841,7 +2907,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         ),
         const SizedBox(height: 16),
         InkWell(
-          onTap: appState.signOutToGuest,
+          onTap: () => _handleSignOut(appState),
           borderRadius: BorderRadius.circular(10),
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 12),

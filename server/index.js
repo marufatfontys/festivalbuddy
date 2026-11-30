@@ -1105,6 +1105,31 @@ function requireRole(requiredRole) {
   };
 }
 
+// Check whether an email is already registered in any account table
+app.post('/api/auth/check-email', async (req, res) => {
+  const { email } = req.body || {};
+  if (typeof email !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedEmail);
+    return res.status(200).json({ registered: found.exists });
+  } catch (error) {
+    console.error('Check email failed:', error.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not check email availability.' });
+  }
+});
+
 // Visitor Registration
 app.post('/api/auth/register', async (req, res) => {
   const { email, username, password, role, verificationCode, name } = req.body || {};

@@ -2273,6 +2273,21 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  Future<bool> checkEmailRegistered(String email) async {
+    final normalized = email.trim().toLowerCase();
+    final remote = await ApiService.authCheckEmail(normalized);
+    if (remote != null) {
+      return remote;
+    }
+    final inVisitors = _registeredVisitors.any(
+      (v) => (v['email'] as String?)?.toLowerCase() == normalized,
+    );
+    final inOrganizers = _adminOrganizersQueue.any(
+      (o) => (o['email'] as String?)?.toLowerCase() == normalized,
+    );
+    return inVisitors || inOrganizers;
+  }
+
   Future<String?> requestPasswordReset(String email) async {
     final res = await ApiService.authForgotPassword(email: email);
     if (!res.ok) {
