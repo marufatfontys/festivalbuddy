@@ -5,7 +5,7 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { randomUUID, randomBytes } = require('node:crypto');
+const { randomUUID, randomBytes, createHash } = require('node:crypto');
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -78,6 +78,52 @@ if (!process.env.VERCEL && fs.existsSync(uploadsDir)) {
 // Serve the built Flutter Web Admin Panel static files from ../public
 const publicWebDir = path.join(__dirname, '..', 'public');
 if (fs.existsSync(publicWebDir)) {
+  const mainDartJsPath = path.join(publicWebDir, 'main.dart.js');
+  const webBuildHash = fs.existsSync(mainDartJsPath)
+    ? createHash('sha256')
+        .update(fs.readFileSync(mainDartJsPath))
+        .digest('hex')
+        .slice(0, 12)
+    : String(Date.now());
+
+  function setNoStoreHeaders(res) {
+    res.setHeader(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, proxy-revalidate'
+    );
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+
+  app.get(['/', '/index.html'], (req, res, next) => {
+    const indexPath = path.join(publicWebDir, 'index.html');
+    if (!fs.existsSync(indexPath)) return next();
+    setNoStoreHeaders(res);
+    res.type('text/html; charset=utf-8');
+    const html = fs
+      .readFileSync(indexPath, 'utf8')
+      .replace(
+        'src="flutter_bootstrap.js"',
+        `src="flutter_bootstrap.js?v=${webBuildHash}"`
+      );
+    return res.send(html);
+  });
+
+  app.get('/flutter_bootstrap.js', (req, res, next) => {
+    const bootstrapPath = path.join(publicWebDir, 'flutter_bootstrap.js');
+    if (!fs.existsSync(bootstrapPath)) return next();
+    setNoStoreHeaders(res);
+    res.type('application/javascript; charset=utf-8');
+    const js = fs
+      .readFileSync(bootstrapPath, 'utf8')
+      .replace(
+        '"mainJsPath":"main.dart.js"',
+        `"mainJsPath":"main.dart.js?v=${webBuildHash}"`
+      );
+    return res.send(js);
+  });
+
   app.use(express.static(publicWebDir, {
     maxAge: '7d',
     setHeaders: (res, filePath) => {
@@ -86,7 +132,7 @@ if (fs.existsSync(publicWebDir)) {
           filePath.endsWith('flutter_service_worker.js') ||
           filePath.endsWith('main.dart.js') ||
           filePath.endsWith('version.json')) {
-        res.setHeader('Cache-Control', 'no-cache');
+        setNoStoreHeaders(res);
       } else {
         res.setHeader('Cache-Control', 'public, max-age=604800');
       }
