@@ -66,8 +66,6 @@ flutter:
   assets:
     - shorebird.yaml
     - assets/fonts/
-    - assets/figma/
-    - assets/figma/opt/
 
   fonts:
     - family: Jersey10
@@ -82,26 +80,6 @@ flutter:
     - family: Jost
       fonts:
         - asset: assets/fonts/Jost-Variable.ttf
-    - family: PixelifySans
-      fonts:
-        - asset: assets/fonts/PixelifySans-Variable.ttf
-    - family: AtkinsonHyperlegible
-      fonts:
-        - asset: assets/fonts/AtkinsonHyperlegible-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/AtkinsonHyperlegible-Bold.ttf
-          weight: 700
-    - family: IBMPlexMono
-      fonts:
-        - asset: assets/fonts/IBMPlexMono-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/IBMPlexMono-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/IBMPlexMono-Bold.ttf
-          weight: 700
-    - family: PressStart2P
-      fonts:
-        - asset: assets/fonts/PressStart2P-Regular.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
