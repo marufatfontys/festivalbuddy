@@ -51,8 +51,20 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   bool _forgotCodeSent = false;
 
   // Inline auth status feedback
+  bool _authLoading = false;
   String? _authError;
   String? _authSuccessMessage;
+
+  String? _validateStrongPassword(String password) {
+    if (password.length < 9 ||
+        password.length > 128 ||
+        !RegExp(r'[A-Z]').hasMatch(password) ||
+        !RegExp(r'[a-z]').hasMatch(password) ||
+        !RegExp(r'[^A-Za-z0-9\s]').hasMatch(password)) {
+      return 'Password must be 9–128 characters with uppercase, lowercase, and a special character.';
+    }
+    return null;
+  }
 
   // Organizer Sign-in & KVK + Govt ID Verification fields
   String? _selectedOrganizerAuthMethod; // 'Google', 'Apple', 'Email & Password'
@@ -1142,7 +1154,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           const SizedBox(height: 10),
           _buildAuthTextField(
             controller: _loginPasswordCtrl,
-            hint: 'Password (use 0000)',
+            hint: 'Password',
             icon: Icons.lock_outline_rounded,
             accent: accent,
             obscureText: _obscureLoginPassword,
@@ -1188,39 +1200,43 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 10),
           InkWell(
-            onTap: () {
-              final email = _loginEmailCtrl.text.trim();
-              final password = _loginPasswordCtrl.text.trim();
-              if (email.isEmpty || !email.contains('@')) {
-                setState(() {
-                  _authError = 'Please enter a valid email address.';
-                  _authSuccessMessage = null;
-                });
-                return;
-              }
-              if (password != '0000') {
-                setState(() {
-                  _authError = 'Incorrect password. Use 0000 for test login.';
-                  _authSuccessMessage = null;
-                });
-                return;
-              }
-              setState(() {
-                _authError = null;
-                _authSuccessMessage = null;
-              });
-              if (isOrg) {
-                appState.completeOrganizerLogin(
-                  method: 'Email & Password',
-                  email: email,
-                );
-              } else {
-                appState.completeVisitorSignIn(
-                  method: 'Email & Password',
-                  email: email,
-                );
-              }
-            },
+            onTap: _authLoading
+                ? null
+                : () async {
+                    final email = _loginEmailCtrl.text.trim();
+                    final password = _loginPasswordCtrl.text;
+                    if (email.isEmpty || !email.contains('@')) {
+                      setState(() {
+                        _authError = 'Please enter a valid email address.';
+                        _authSuccessMessage = null;
+                      });
+                      return;
+                    }
+                    if (password.isEmpty) {
+                      setState(() {
+                        _authError = 'Please enter your password.';
+                        _authSuccessMessage = null;
+                      });
+                      return;
+                    }
+                    setState(() {
+                      _authLoading = true;
+                      _authError = null;
+                      _authSuccessMessage = null;
+                    });
+                    final err = await appState.loginWithBackend(
+                      email: email,
+                      password: password,
+                      expectOrganizer: isOrg,
+                    );
+                    if (!mounted) return;
+                    setState(() {
+                      _authLoading = false;
+                      if (err != null) {
+                        _authError = err;
+                      }
+                    });
+                  },
             borderRadius: BorderRadius.circular(10),
             child: Container(
               width: double.infinity,
@@ -1237,7 +1253,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               ),
               alignment: Alignment.center,
               child: Text(
-                'LOG IN',
+                _authLoading ? 'LOGGING IN...' : 'LOG IN',
                 style: ArcadeStyle.pixel(
                   fontSize: 10,
                   color: isOrg ? Colors.white : Colors.black,
@@ -1372,7 +1388,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Enter your account email and we will send a password reset link and code (use 0000).',
+            'Enter your account email to receive a password reset link (email reset backend coming soon from cyber team; preview with 0000).',
             style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
           ),
           const SizedBox(height: 14),
@@ -1566,7 +1582,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           const SizedBox(height: 10),
           _buildAuthTextField(
             controller: _signupPasswordCtrl,
-            hint: 'Choose password',
+            hint: 'Choose password (9+ chars, A-z & symbol)',
             icon: Icons.lock_outline_rounded,
             accent: accent,
             obscureText: _obscureSignupPassword,
@@ -1625,6 +1641,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   });
                   return;
                 }
+                final pwErr = _validateStrongPassword(pass);
+                if (pwErr != null) {
+                  setState(() {
+                    _authError = pwErr;
+                    _authSuccessMessage = null;
+                  });
+                  return;
+                }
                 appState.sendEmailVerificationCode(email);
                 setState(() {
                   _awaitingSignupEmailCode = true;
@@ -1662,24 +1686,37 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             ),
             const SizedBox(height: 10),
             InkWell(
-              onTap: () {
-                if (!appState.verifyEmailOtpCode(_signupVerifyCodeCtrl.text)) {
-                  setState(() {
-                    _authError = 'Invalid code. Enter 0000 to verify your email.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                setState(() {
-                  _authError = null;
-                  _authSuccessMessage = null;
-                  _awaitingSignupEmailCode = false;
-                });
-                appState.completeVisitorSignIn(
-                  method: 'Email (Verified)',
-                  email: _signupEmailCtrl.text.trim(),
-                );
-              },
+              onTap: _authLoading
+                  ? null
+                  : () async {
+                      if (!appState.verifyEmailOtpCode(
+                          _signupVerifyCodeCtrl.text)) {
+                        setState(() {
+                          _authError =
+                              'Invalid code. Enter 0000 to verify your email.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _authLoading = true;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                      });
+                      final err = await appState.registerVisitorWithBackend(
+                        email: _signupEmailCtrl.text.trim(),
+                        password: _signupPasswordCtrl.text,
+                      );
+                      if (!mounted) return;
+                      setState(() {
+                        _authLoading = false;
+                        if (err != null) {
+                          _authError = err;
+                        } else {
+                          _awaitingSignupEmailCode = false;
+                        }
+                      });
+                    },
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 width: double.infinity,
@@ -1690,7 +1727,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 alignment: Alignment.center,
                 child: Text(
-                  'VERIFY CODE & CREATE ACCOUNT',
+                  _authLoading
+                      ? 'CREATING ACCOUNT...'
+                      : 'VERIFY CODE & CREATE ACCOUNT',
                   style: ArcadeStyle.pixel(
                     fontSize: 9,
                     color: Colors.white,
@@ -2032,7 +2071,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             const SizedBox(height: 8),
             _buildAuthTextField(
               controller: _signupPasswordCtrl,
-              hint: 'Choose Password',
+              hint: 'Choose Password (9+ chars, A-z & symbol)',
               icon: Icons.lock_outline_rounded,
               accent: ArcadeStyle.cyan,
               obscureText: _obscureSignupPassword,
@@ -2384,76 +2423,115 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
 
             const SizedBox(height: 16),
             InkWell(
-              onTap: () {
-                final isSocial = _selectedOrganizerAuthMethod == 'Google' ||
-                    _selectedOrganizerAuthMethod == 'Apple';
-                if (!isSocial) {
-                  final email = _orgAuthEmailCtrl.text.trim();
-                  final pass = _signupPasswordCtrl.text.trim();
-                  final repeat = _signupRepeatPasswordCtrl.text.trim();
-                  if (email.isEmpty || !email.contains('@')) {
-                    setState(() {
-                      _authError = 'Please enter a valid business email in Step 1.';
-                      _authSuccessMessage = null;
-                    });
-                    return;
-                  }
-                  if (pass.isEmpty || pass != repeat) {
-                    setState(() {
-                      _authError =
-                          'Step 1 passwords must not be empty and must match.';
-                      _authSuccessMessage = null;
-                    });
-                    return;
-                  }
-                  if (!_organizerEmailCodeVerified) {
-                    setState(() {
-                      _authError =
-                          'Please send and verify your email code (0000) in Step 1.';
-                      _authSuccessMessage = null;
-                    });
-                    return;
-                  }
-                }
-                if (_companyNameCtrl.text.trim().isEmpty ||
-                    _kvkNumberCtrl.text.trim().length < 6 ||
-                    _vatNumberCtrl.text.trim().isEmpty ||
-                    _orgPhoneCtrl.text.trim().isEmpty ||
-                    _orgAddressCtrl.text.trim().isEmpty ||
-                    _govIdNumberCtrl.text.trim().isEmpty) {
-                  setState(() {
-                    _authError =
-                        'Please complete all Business, KVK, and Govt. ID fields.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
-                if (_uploadedGovIdFileName == null) {
-                  setState(() {
-                    _authError =
-                        'Please upload your Official Government ID scan in Step 3.';
-                    _authSuccessMessage = null;
-                  });
-                  return;
-                }
+              onTap: _authLoading
+                  ? null
+                  : () async {
+                      final isSocial = _selectedOrganizerAuthMethod == 'Google' ||
+                          _selectedOrganizerAuthMethod == 'Apple';
+                      if (!isSocial) {
+                        final email = _orgAuthEmailCtrl.text.trim();
+                        final pass = _signupPasswordCtrl.text;
+                        final repeat = _signupRepeatPasswordCtrl.text;
+                        if (email.isEmpty || !email.contains('@')) {
+                          setState(() {
+                            _authError =
+                                'Please enter a valid business email in Step 1.';
+                            _authSuccessMessage = null;
+                          });
+                          return;
+                        }
+                        if (pass.isEmpty || pass != repeat) {
+                          setState(() {
+                            _authError =
+                                'Step 1 passwords must not be empty and must match.';
+                            _authSuccessMessage = null;
+                          });
+                          return;
+                        }
+                        final pwErr = _validateStrongPassword(pass);
+                        if (pwErr != null) {
+                          setState(() {
+                            _authError = pwErr;
+                            _authSuccessMessage = null;
+                          });
+                          return;
+                        }
+                        if (!_organizerEmailCodeVerified) {
+                          setState(() {
+                            _authError =
+                                'Please send and verify your email code (0000) in Step 1.';
+                            _authSuccessMessage = null;
+                          });
+                          return;
+                        }
+                      }
+                      if (_companyNameCtrl.text.trim().isEmpty ||
+                          _kvkNumberCtrl.text.trim().length < 6 ||
+                          _vatNumberCtrl.text.trim().isEmpty ||
+                          _orgPhoneCtrl.text.trim().isEmpty ||
+                          _orgAddressCtrl.text.trim().isEmpty ||
+                          _govIdNumberCtrl.text.trim().isEmpty) {
+                        setState(() {
+                          _authError =
+                              'Please complete all Business, KVK, and Govt. ID fields.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
+                      if (_uploadedGovIdFileName == null) {
+                        setState(() {
+                          _authError =
+                              'Please upload your Official Government ID scan in Step 3.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
 
-                setState(() {
-                  _authError = null;
-                  _authSuccessMessage = null;
-                });
-                appState.completeOrganizerRegistration(
-                  authMethod: _selectedOrganizerAuthMethod ?? 'Email & Password',
-                  companyName: _companyNameCtrl.text,
-                  email: _orgAuthEmailCtrl.text,
-                  phone: _orgPhoneCtrl.text,
-                  businessAddress: _orgAddressCtrl.text,
-                  kvkNumber: _kvkNumberCtrl.text,
-                  vatNumber: _vatNumberCtrl.text,
-                  govIdType: _selectedGovIdType,
-                  govIdDocumentNumber: _govIdNumberCtrl.text,
-                  govIdFileName: _uploadedGovIdFileName!,
-                );
-              },
+                      if (isSocial) {
+                        setState(() {
+                          _authError = null;
+                          _authSuccessMessage = null;
+                        });
+                        appState.completeOrganizerRegistration(
+                          authMethod: _selectedOrganizerAuthMethod!,
+                          companyName: _companyNameCtrl.text,
+                          email: _orgAuthEmailCtrl.text,
+                          phone: _orgPhoneCtrl.text,
+                          businessAddress: _orgAddressCtrl.text,
+                          kvkNumber: _kvkNumberCtrl.text,
+                          vatNumber: _vatNumberCtrl.text,
+                          govIdType: _selectedGovIdType,
+                          govIdDocumentNumber: _govIdNumberCtrl.text,
+                          govIdFileName: _uploadedGovIdFileName!,
+                        );
+                        return;
+                      }
+
+                      setState(() {
+                        _authLoading = true;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                      });
+                      final err = await appState.registerOrganizerWithBackend(
+                        companyName: _companyNameCtrl.text,
+                        email: _orgAuthEmailCtrl.text,
+                        password: _signupPasswordCtrl.text,
+                        phone: _orgPhoneCtrl.text,
+                        businessAddress: _orgAddressCtrl.text,
+                        kvkNumber: _kvkNumberCtrl.text,
+                        vatNumber: _vatNumberCtrl.text,
+                        govIdType: _selectedGovIdType,
+                        govIdDocumentNumber: _govIdNumberCtrl.text,
+                        govIdFileName: _uploadedGovIdFileName!,
+                      );
+                      if (!mounted) return;
+                      setState(() {
+                        _authLoading = false;
+                        if (err != null) {
+                          _authError = err;
+                        }
+                      });
+                    },
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 width: double.infinity,
@@ -2475,7 +2553,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     const Icon(Icons.send_rounded, color: Colors.white, size: 18),
                     const SizedBox(width: 8),
                     Text(
-                      'SUBMIT APPLICATION FOR APPROVAL',
+                      _authLoading
+                          ? 'SUBMITTING APPLICATION...'
+                          : 'SUBMIT APPLICATION FOR APPROVAL',
                       style: ArcadeStyle.pixel(fontSize: 8.5, color: Colors.white, fontWeight: FontWeight.bold),
                     ),
                   ],

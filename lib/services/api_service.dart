@@ -3,6 +3,22 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/festival_models.dart';
 
+class AuthApiResult {
+  const AuthApiResult({
+    required this.ok,
+    required this.statusCode,
+    this.error,
+    this.token,
+    this.user,
+  });
+
+  final bool ok;
+  final int statusCode;
+  final String? error;
+  final String? token;
+  final Map<String, dynamic>? user;
+}
+
 class ApiService {
   /// Live Fontys EduCloud REST API URL (via Permanent Cloudflare Tunnel)
   static const String cloudApiUrl = String.fromEnvironment(
@@ -388,5 +404,146 @@ User question: $message
     }
 
     return 'Hey! I am Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!';
+  }
+
+  // ============================================================================
+  // ARGON2ID AUTHENTICATION & SESSION API
+  // ============================================================================
+
+  static AuthApiResult _parseAuthResponse(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final ok = response.statusCode >= 200 && response.statusCode < 300;
+        return AuthApiResult(
+          ok: ok,
+          statusCode: response.statusCode,
+          error: decoded['error'] as String?,
+          token: decoded['token'] as String?,
+          user: decoded['user'] is Map
+              ? Map<String, dynamic>.from(decoded['user'] as Map)
+              : null,
+        );
+      }
+    } catch (_) {}
+    return AuthApiResult(
+      ok: false,
+      statusCode: response.statusCode,
+      error: 'Unexpected server response (${response.statusCode}).',
+    );
+  }
+
+  static Future<AuthApiResult> authRegisterVisitor({
+    required String email,
+    required String username,
+    required String password,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/register');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'username': username.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authRegisterOrganizer({
+    required String email,
+    required String username,
+    required String password,
+    required Map<String, dynamic> organizerData,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/register-organizer');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'username': username.trim(),
+              'password': password,
+              ...organizerData,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authLogin({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/login');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authMe(String token) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/me');
+      final response = await http.get(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 6));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not verify session.',
+      );
+    }
+  }
+
+  static Future<void> authLogout(String? token) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/logout');
+      await http.post(
+        uri,
+        headers: {
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 5));
+    } catch (_) {}
   }
 }

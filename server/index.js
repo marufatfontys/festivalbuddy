@@ -1,8 +1,11 @@
 const express = require('express');
+const session = require('express-session');
+const argon2 = require('argon2');
 const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { randomUUID, randomBytes } = require('node:crypto');
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -26,9 +29,33 @@ for (const envPath of envPaths) {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+const sessionCookieOptions = {
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: process.env.NODE_ENV === 'production',
+  path: '/',
+};
+
 // Middleware
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
+app.use(session({
+  name: 'fb.sid',
+  secret: process.env.SESSION_SECRET || randomBytes(32).toString('hex'),
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    ...sessionCookieOptions,
+    maxAge: 15 * 60 * 1000,
+  },
+}));
+app.use('/api/auth', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // Log incoming requests
 app.use((req, res, next) => {
@@ -281,6 +308,34 @@ async function ensureDbInitialized() {
           category TEXT DEFAULT 'Important Notice',
           isActive INTEGER DEFAULT 1,
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      // 7. Auth Users Table (Priya's Argon2id + RBAC + Brute-force Lockout Schema)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS auth_users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'visitor'
+            CHECK (role IN ('visitor', 'organizer', 'admin')),
+          status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('active', 'disabled')),
+          failed_login_count INTEGER NOT NULL DEFAULT 0,
+          failed_login_window_start INTEGER,
+          locked_until INTEGER,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      // 8. Bearer Auth Sessions Table (for Flutter Mobile + API clients)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+          token TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `);
 
@@ -851,7 +906,420 @@ app.delete('/api/announcements/:id', async (req, res) => {
 });
 
 // ============================================================================
-// 6. AI CHATBOT ROUTE (`/api/chat`)
+// 6. SECURITY AUTH & RBAC ROUTES (`/api/auth/*` — Argon2id + Lockout + Session)
+// Integrated from origin/cyber (Priya's security prototype)
+// ============================================================================
+const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+};
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function logSecurityEvent(event, userId = null) {
+  console.log(JSON.stringify({
+    timestamp: new Date().toISOString(),
+    event,
+    userId,
+  }));
+}
+
+function validateAuthInputs({ email, username, password }) {
+  if (
+    typeof email !== 'string' ||
+    typeof username !== 'string' ||
+    typeof password !== 'string'
+  ) {
+    return { error: 'Email, username, and password are required.' };
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedUsername = username.trim().toLowerCase();
+
+  if (
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return { error: 'Enter a valid email address.' };
+  }
+
+  if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
+    return { error: 'Username must contain 3–30 letters, numbers, or underscores.' };
+  }
+
+  if (
+    password.length < 9 ||
+    password.length > 128 ||
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/[^A-Za-z0-9\s]/.test(password)
+  ) {
+    return {
+      error:
+        'Password must contain 9–128 characters, an uppercase letter, ' +
+        'a lowercase letter, and a special character.',
+    };
+  }
+
+  return { normalizedEmail, normalizedUsername };
+}
+
+async function issueAuthSession(req, userId) {
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((err) => (err ? reject(err) : resolve()));
+  });
+  req.session.userId = userId;
+  await new Promise((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+
+  const token = randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  await dbRun(
+    `INSERT INTO auth_sessions (token, user_id, expires_at) VALUES (?, ?, ?)`,
+    [token, userId, expiresAt]
+  );
+  logSecurityEvent('session_created', userId);
+  return token;
+}
+
+function extractBearerToken(req) {
+  const header = req.headers.authorization || '';
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    return header.slice(7).trim();
+  }
+  return null;
+}
+
+async function resolveAuthenticatedUser(req) {
+  let userId = req.session?.userId || null;
+  const bearerToken = extractBearerToken(req);
+
+  if (!userId && bearerToken) {
+    const sess = await dbGet(
+      `SELECT user_id, expires_at FROM auth_sessions WHERE token = ?`,
+      [bearerToken]
+    );
+    if (sess && Number(sess.expires_at) > Date.now()) {
+      userId = sess.user_id;
+    } else if (sess) {
+      await dbRun(`DELETE FROM auth_sessions WHERE token = ?`, [bearerToken]);
+    }
+  }
+
+  if (!userId) return null;
+
+  const user = await dbGet(
+    `SELECT id, email, username, role, status FROM auth_users WHERE id = ?`,
+    [userId]
+  );
+  if (!user || user.status !== 'active') return null;
+  return {
+    id: user.id,
+    email: user.email,
+    username: user.username,
+    role: user.role,
+  };
+}
+
+function requireRole(requiredRole) {
+  return async (req, res, next) => {
+    try {
+      const user = await resolveAuthenticatedUser(req);
+      if (!user) {
+        return res.status(401).json({ error: 'You must be logged in.' });
+      }
+      if (user.role !== requiredRole) {
+        return res.status(403).json({
+          error: 'You do not have permission to perform this action.',
+        });
+      }
+      req.authUser = user;
+      next();
+    } catch (_) {
+      return res.status(500).json({ error: 'Access could not be checked.' });
+    }
+  };
+}
+
+// Visitor Registration
+app.post('/api/auth/register', async (req, res) => {
+  const { email, username, password, role } = req.body || {};
+
+  if (role !== undefined) {
+    return res.status(400).json({
+      error: 'You cannot choose an account role during registration.',
+    });
+  }
+
+  const validation = validateAuthInputs({ email, username, password });
+  if (validation.error) {
+    return res.status(400).json({ error: validation.error });
+  }
+
+  const { normalizedEmail, normalizedUsername } = validation;
+
+  try {
+    await ensureDbInitialized();
+    const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
+    const userId = randomUUID();
+
+    await dbRun(
+      `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+       VALUES (?, ?, ?, ?, 'visitor', 'active')`,
+      [userId, normalizedEmail, normalizedUsername, passwordHash]
+    );
+
+    const token = await issueAuthSession(req, userId);
+    logSecurityEvent('visitor_registered', userId);
+
+    return res.status(201).json({
+      message: 'Account created.',
+      token,
+      user: {
+        id: userId,
+        email: normalizedEmail,
+        username: normalizedUsername,
+        role: 'visitor',
+      },
+    });
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) {
+      return res.status(409).json({
+        error: 'An account with that email or username already exists.',
+      });
+    }
+    console.error('Registration failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Account could not be created.' });
+  }
+});
+
+// Organizer Registration (Argon2id auth + KVK/Govt ID staging)
+app.post('/api/auth/register-organizer', async (req, res) => {
+  const {
+    email,
+    username,
+    password,
+    name,
+    companyName,
+    kvkNumber,
+    vatNumber,
+    phone,
+    businessAddress,
+    govIdType,
+    govIdNumber,
+  } = req.body || {};
+
+  const validation = validateAuthInputs({ email, username, password });
+  if (validation.error) {
+    return res.status(400).json({ error: validation.error });
+  }
+
+  const { normalizedEmail, normalizedUsername } = validation;
+
+  try {
+    await ensureDbInitialized();
+    const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
+    const userId = randomUUID();
+
+    await dbRun(
+      `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+       VALUES (?, ?, ?, ?, 'organizer', 'active')`,
+      [userId, normalizedEmail, normalizedUsername, passwordHash]
+    );
+
+    await dbRun(
+      `INSERT OR REPLACE INTO pending_organizer_accounts
+       (email, name, companyName, kvkNumber, vatNumber, phone, businessAddress, govIdType, govIdNumber, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Approval')`,
+      [
+        normalizedEmail,
+        name || companyName || normalizedUsername,
+        companyName || name || normalizedUsername,
+        kvkNumber || 'PENDING',
+        vatNumber || '',
+        phone || 'N/A',
+        businessAddress || 'Netherlands',
+        govIdType || 'Dutch / EU Passport',
+        govIdNumber || 'N/A',
+      ]
+    );
+
+    const token = await issueAuthSession(req, userId);
+    logSecurityEvent('organizer_registered', userId);
+
+    return res.status(201).json({
+      message: 'Organizer account created.',
+      token,
+      user: {
+        id: userId,
+        email: normalizedEmail,
+        username: normalizedUsername,
+        role: 'organizer',
+      },
+    });
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) {
+      return res.status(409).json({
+        error: 'An account with that email or username already exists.',
+      });
+    }
+    console.error('Organizer registration failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Organizer account could not be created.' });
+  }
+});
+
+// Login (Argon2id + 5-attempt 15-min lockout protection)
+app.post('/api/auth/login', async (req, res) => {
+  const MAX_FAILURES = 5;
+  const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+  const LOCKOUT_MS = 15 * 60 * 1000;
+  const loginError = 'Incorrect email or password.';
+
+  const { email, password } = req.body || {};
+
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !password ||
+    password.length > 128
+  ) {
+    return res.status(400).json({ error: 'Invalid login input.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const user = await dbGet(
+      `SELECT id, email, username, password_hash, role, status,
+              failed_login_count, failed_login_window_start, locked_until
+       FROM auth_users
+       WHERE email = ?`,
+      [normalizedEmail]
+    );
+
+    const now = Date.now();
+    if (!user) {
+      logSecurityEvent('credential_check_failed');
+      return res.status(401).json({ error: loginError });
+    }
+
+    const lockedUntil = Number(user.locked_until || 0);
+    if (lockedUntil > now) {
+      logSecurityEvent('login_blocked_locked_account', user.id);
+      return res.status(401).json({ error: loginError });
+    }
+
+    if (user.status !== 'active') {
+      logSecurityEvent('credential_check_failed', user.id);
+      return res.status(401).json({ error: loginError });
+    }
+
+    const passwordMatches = await argon2.verify(user.password_hash, password);
+    if (!passwordMatches) {
+      const previousWindowStart = Number(user.failed_login_window_start || 0);
+      const lockoutExpired = lockedUntil > 0 && lockedUntil <= now;
+      const windowExpired =
+        previousWindowStart === 0 ||
+        now - previousWindowStart >= FAILURE_WINDOW_MS;
+      const startNewWindow = lockoutExpired || windowExpired;
+
+      const failureCount = startNewWindow
+        ? 1
+        : Number(user.failed_login_count || 0) + 1;
+      const windowStart = startNewWindow ? now : previousWindowStart;
+      const newLockedUntil =
+        failureCount >= MAX_FAILURES ? now + LOCKOUT_MS : null;
+
+      await dbRun(
+        `UPDATE auth_users
+         SET failed_login_count = ?,
+             failed_login_window_start = ?,
+             locked_until = ?
+         WHERE id = ?`,
+        [failureCount, windowStart, newLockedUntil, user.id]
+      );
+
+      logSecurityEvent('credential_check_failed', user.id);
+      if (newLockedUntil !== null) {
+        logSecurityEvent('account_temporarily_locked', user.id);
+      }
+      return res.status(401).json({ error: loginError });
+    }
+
+    await dbRun(
+      `UPDATE auth_users
+       SET failed_login_count = 0,
+           failed_login_window_start = NULL,
+           locked_until = NULL
+       WHERE id = ?`,
+      [user.id]
+    );
+
+    logSecurityEvent('credential_check_succeeded', user.id);
+    const token = await issueAuthSession(req, user.id);
+
+    return res.status(200).json({
+      message: 'Logged in.',
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error('Login failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Login could not be completed.' });
+  }
+});
+
+// Check Current Session
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.clearCookie('fb.sid', sessionCookieOptions);
+      return res.status(401).json({ error: 'You are not logged in.' });
+    }
+    return res.status(200).json({ user });
+  } catch (error) {
+    console.error('Session check failed:', error.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Session could not be checked.' });
+  }
+});
+
+// Logout
+app.post('/api/auth/logout', async (req, res) => {
+  const bearerToken = extractBearerToken(req);
+  const userId = req.session?.userId || null;
+
+  try {
+    if (bearerToken) {
+      await ensureDbInitialized();
+      await dbRun(`DELETE FROM auth_sessions WHERE token = ?`, [bearerToken]);
+    }
+  } catch (_) {}
+
+  req.session.destroy((error) => {
+    if (error) {
+      return res.status(500).json({ error: 'Logout could not be completed.' });
+    }
+    res.clearCookie('fb.sid', sessionCookieOptions);
+    if (userId) logSecurityEvent('logout', userId);
+    return res.status(200).json({ message: 'Logged out.' });
+  });
+});
+
+// ============================================================================
+// 7. AI CHATBOT ROUTE (`/api/chat`)
 // Connects to Gemini 2.5 Flash / Chatbot Microservice
 // ============================================================================
 app.post('/api/chat', async (req, res) => {

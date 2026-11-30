@@ -111,6 +111,7 @@ class AppState extends ChangeNotifier {
         isVisitorAuthenticated = false;
         isProfileViewingOrganizer = false;
       }
+      authSessionToken = prefs.getString('saved_auth_session_token');
 
       // 2. Restore Newly User-Created Festivals (fest_custom_*)
       final savedCustomFestivalsJson = prefs.getString('saved_custom_festivals');
@@ -344,6 +345,12 @@ class AppState extends ChangeNotifier {
       } else {
         await prefs.setString('saved_auth_mode', 'guest');
         await prefs.remove('saved_user_email');
+      }
+
+      if (authSessionToken != null && authSessionToken!.isNotEmpty) {
+        await prefs.setString('saved_auth_session_token', authSessionToken!);
+      } else {
+        await prefs.remove('saved_auth_session_token');
       }
 
       // Save Custom / Published Festivals (Festivals not originally in SampleData)
@@ -1953,6 +1960,7 @@ class AppState extends ChangeNotifier {
   String visitorUsername = '@maruf_fb84';
   String? visitorAvatarBase64;
   String organizerAuthMethod = 'Email (Verified)';
+  String? authSessionToken;
   String? _pendingEmailVerificationCode;
   OrganizerKvkVerification? organizerKvkVerification;
 
@@ -2129,6 +2137,142 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Formats a valid lowercase `[a-z0-9_]{3,30}` username for the Argon2id backend.
+  String buildValidAuthUsername(String email) {
+    var base = email
+        .split('@')
+        .first
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_]'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    if (base.isEmpty) base = 'buddy';
+    final suffix = (1000 + Random().nextInt(9000)).toString();
+    final maxPrefixLen = 25;
+    if (base.length > maxPrefixLen) {
+      base = base.substring(0, maxPrefixLen);
+    }
+    return '${base}_$suffix';
+  }
+
+  Future<String?> loginWithBackend({
+    required String email,
+    required String password,
+    required bool expectOrganizer,
+  }) async {
+    final res = await ApiService.authLogin(email: email, password: password);
+    if (!res.ok || res.user == null) {
+      return res.error ?? 'Incorrect email or password.';
+    }
+
+    final role = (res.user!['role'] as String?) ?? 'visitor';
+    final returnedEmail = (res.user!['email'] as String?) ?? email.trim();
+    final returnedUsername = res.user!['username'] as String?;
+
+    if (expectOrganizer && role != 'organizer' && role != 'admin') {
+      await ApiService.authLogout(res.token);
+      return 'This account is registered as a Visitor. Switch to VISITOR above to log in.';
+    }
+    if (!expectOrganizer && role == 'organizer') {
+      await ApiService.authLogout(res.token);
+      return 'This account is registered as an Organizer. Switch to ORGANIZER above to log in.';
+    }
+
+    authSessionToken = res.token;
+    if (expectOrganizer) {
+      await refreshFromBackend();
+      completeOrganizerLogin(
+        method: 'Email & Password (Argon2id)',
+        email: returnedEmail,
+        name: returnedUsername,
+      );
+    } else {
+      completeVisitorSignIn(
+        method: 'Email & Password (Argon2id)',
+        email: returnedEmail,
+      );
+      if (returnedUsername != null && returnedUsername.isNotEmpty) {
+        visitorUsername = '@$returnedUsername';
+        _savePersistedState();
+        notifyListeners();
+      }
+    }
+    return null;
+  }
+
+  Future<String?> registerVisitorWithBackend({
+    required String email,
+    required String password,
+  }) async {
+    final username = buildValidAuthUsername(email);
+    final res = await ApiService.authRegisterVisitor(
+      email: email,
+      username: username,
+      password: password,
+    );
+    if (!res.ok || res.user == null) {
+      return res.error ?? 'Account could not be created.';
+    }
+
+    authSessionToken = res.token;
+    completeVisitorSignIn(
+      method: 'Email & Password (Argon2id)',
+      email: (res.user!['email'] as String?) ?? email.trim(),
+    );
+    visitorUsername = '@${res.user!['username'] ?? username}';
+    _savePersistedState();
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> registerOrganizerWithBackend({
+    required String companyName,
+    required String email,
+    required String password,
+    required String phone,
+    required String businessAddress,
+    required String kvkNumber,
+    required String vatNumber,
+    required String govIdType,
+    required String govIdDocumentNumber,
+    required String govIdFileName,
+  }) async {
+    final username = buildValidAuthUsername(email);
+    final res = await ApiService.authRegisterOrganizer(
+      email: email,
+      username: username,
+      password: password,
+      organizerData: {
+        'name': companyName.trim(),
+        'companyName': companyName.trim(),
+        'kvkNumber': kvkNumber.trim(),
+        'vatNumber': vatNumber.trim(),
+        'phone': phone.trim(),
+        'businessAddress': businessAddress.trim(),
+        'govIdType': govIdType,
+        'govIdNumber': govIdDocumentNumber.trim(),
+      },
+    );
+    if (!res.ok) {
+      return res.error ?? 'Organizer account could not be created.';
+    }
+
+    authSessionToken = res.token;
+    completeOrganizerRegistration(
+      authMethod: 'Email & Password (Argon2id)',
+      companyName: companyName,
+      email: (res.user?['email'] as String?) ?? email.trim(),
+      phone: phone,
+      businessAddress: businessAddress,
+      kvkNumber: kvkNumber,
+      vatNumber: vatNumber,
+      govIdType: govIdType,
+      govIdDocumentNumber: govIdDocumentNumber,
+      govIdFileName: govIdFileName,
+    );
+    return null;
+  }
+
   void completeOrganizerRegistration({
     required String authMethod,
     required String companyName,
@@ -2270,6 +2414,11 @@ class AppState extends ChangeNotifier {
   }
 
   void signOutToGuest() {
+    final tokenToRevoke = authSessionToken;
+    authSessionToken = null;
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      ApiService.authLogout(tokenToRevoke);
+    }
     isVisitorAuthenticated = false;
     isOrganizerAuthenticated = false;
     _activeRole = UserRole.guest;
