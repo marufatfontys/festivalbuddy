@@ -861,15 +861,17 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Message is required' });
     }
 
-    // 1. If Python chatbot is running (e.g. configured via CHATBOT_URL), forward to it
-    const chatbotUrl = process.env.CHATBOT_URL;
+    // 1. Forward to Python Flask chatbot microservice (defaults to localhost:5000 outside Vercel)
+    const chatbotUrl =
+      process.env.CHATBOT_URL ||
+      (!process.env.VERCEL ? 'http://127.0.0.1:5000/chat' : '');
     if (chatbotUrl) {
       try {
         const pyRes = await fetch(chatbotUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message }),
-          signal: AbortSignal.timeout(3000)
+          signal: AbortSignal.timeout(12000)
         });
         if (pyRes.ok) {
           const pyData = await pyRes.json();
