@@ -9,7 +9,7 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 def _local_fallback_reply(user_message: str) -> str:
@@ -79,9 +79,9 @@ User question: {user_message}
 """
             models_to_try = list(
                 dict.fromkeys([
-                    GEMINI_MODEL,
-                    "gemini-2.5-flash",
-                    "gemini-2.0-flash",
+                    GEMINI_MODEL if GEMINI_MODEL != "gemini-3.8-flash" else "gemini-3.5-flash-lite",
+                    "gemini-3.5-flash-lite",
+                    "gemini-3.8-flash",
                 ])
             )
             last_error = None
