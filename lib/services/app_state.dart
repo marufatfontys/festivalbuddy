@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -112,6 +113,7 @@ class AppState extends ChangeNotifier {
         isProfileViewingOrganizer = false;
       }
       authSessionToken = prefs.getString('saved_auth_session_token');
+      _syncApiAuthToken();
 
       // 2. Restore Newly User-Created Festivals (fest_custom_*)
       final savedCustomFestivalsJson = prefs.getString('saved_custom_festivals');
@@ -1229,7 +1231,7 @@ class AppState extends ChangeNotifier {
 
       _addAuditLog(
         category: 'FESTIVAL_DELETED',
-        actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+        actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
         action: 'Permanently removed festival "${removed.name}" (ID: $festivalId).',
         severity: 'CRITICAL',
       );
@@ -1281,7 +1283,7 @@ class AppState extends ChangeNotifier {
 
       _addAuditLog(
         category: 'FESTIVAL_UPDATED',
-        actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+        actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
         action: 'Updated metadata for festival "${updated.name}".',
         severity: 'INFO',
       );
@@ -1401,7 +1403,7 @@ class AppState extends ChangeNotifier {
     );
     _addAuditLog(
       category: 'ANNOUNCEMENT_PUBLISHED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: 'Published system announcement: "$title".',
       severity: 'INFO',
     );
@@ -1414,7 +1416,7 @@ class AppState extends ChangeNotifier {
     _notifications.removeWhere((n) => n.id == 'ann_$id' || n.id == id);
     _addAuditLog(
       category: 'ANNOUNCEMENT_DELETED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: 'Deleted system announcement (ID: $id).',
       severity: 'WARN',
     );
@@ -1432,7 +1434,7 @@ class AppState extends ChangeNotifier {
 
       _addAuditLog(
         category: 'FESTIVAL_APPROVED',
-        actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+        actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
         action: 'Approved listing "${current.name}" for public discovery.',
         severity: 'INFO',
       );
@@ -1560,7 +1562,7 @@ class AppState extends ChangeNotifier {
 
     _addAuditLog(
       category: approved ? 'ORGANIZER_APPROVED' : 'ORGANIZER_REJECTED_DELETED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: approved
           ? 'Approved organizer $email and moved to organizer_accounts DB.'
           : 'Rejected and deleted organizer application for $email.',
@@ -1961,6 +1963,21 @@ class AppState extends ChangeNotifier {
   String? visitorAvatarBase64;
   String organizerAuthMethod = 'Email (Verified)';
   String? authSessionToken;
+  bool isAdminAuthenticated = false;
+  String? adminSessionToken;
+  String? adminName;
+  String? adminUsername;
+  String? adminEmail;
+
+  void _syncApiAuthToken() {
+    if (kIsWeb && isAdminAuthenticated && adminSessionToken != null) {
+      ApiService.activeAuthToken = adminSessionToken;
+    } else if (authSessionToken != null && authSessionToken!.isNotEmpty) {
+      ApiService.activeAuthToken = authSessionToken;
+    } else {
+      ApiService.activeAuthToken = adminSessionToken;
+    }
+  }
   String? _pendingEmailVerificationCode;
   OrganizerKvkVerification? organizerKvkVerification;
 
@@ -2179,6 +2196,7 @@ class AppState extends ChangeNotifier {
     }
 
     authSessionToken = res.token;
+    _syncApiAuthToken();
     if (expectOrganizer) {
       await refreshFromBackend();
       completeOrganizerLogin(
@@ -2200,6 +2218,129 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  Future<bool> restoreAdminSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedToken = prefs.getString('saved_admin_session_token');
+      if (savedToken == null || savedToken.isEmpty) {
+        isAdminAuthenticated = false;
+        adminSessionToken = null;
+        _syncApiAuthToken();
+        notifyListeners();
+        return false;
+      }
+
+      final res = await ApiService.authMe(savedToken);
+      if (res.ok && res.user != null && res.user!['role'] == 'admin') {
+        isAdminAuthenticated = true;
+        adminSessionToken = savedToken;
+        adminUsername = res.user!['username'] as String?;
+        adminEmail = res.user!['email'] as String?;
+        adminName = (res.user!['name'] as String?) ??
+            adminUsername ??
+            prefs.getString('saved_admin_name') ??
+            'Admin';
+        _currentUserEmail = adminEmail;
+        _syncApiAuthToken();
+        notifyListeners();
+        return true;
+      }
+
+      await prefs.remove('saved_admin_session_token');
+      await prefs.remove('saved_admin_name');
+      await prefs.remove('saved_admin_username');
+      await prefs.remove('saved_admin_email');
+    } catch (_) {}
+
+    isAdminAuthenticated = false;
+    adminSessionToken = null;
+    adminName = null;
+    adminUsername = null;
+    adminEmail = null;
+    _syncApiAuthToken();
+    notifyListeners();
+    return false;
+  }
+
+  Future<String?> loginAdminWithBackend({
+    required String identifier,
+    required String password,
+  }) async {
+    final res = await ApiService.authAdminLogin(
+      identifier: identifier,
+      password: password,
+    );
+    if (!res.ok || res.user == null || res.token == null) {
+      return res.error ?? 'Incorrect username/email or password.';
+    }
+
+    isAdminAuthenticated = true;
+    adminSessionToken = res.token;
+    adminUsername = res.user!['username'] as String?;
+    adminEmail = res.user!['email'] as String?;
+    adminName = (res.user!['name'] as String?) ?? adminUsername ?? 'Admin';
+    _currentUserEmail = adminEmail;
+    _syncApiAuthToken();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('saved_admin_session_token', res.token!);
+      if (adminName != null) {
+        await prefs.setString('saved_admin_name', adminName!);
+      }
+      if (adminUsername != null) {
+        await prefs.setString('saved_admin_username', adminUsername!);
+      }
+      if (adminEmail != null) {
+        await prefs.setString('saved_admin_email', adminEmail!);
+      }
+    } catch (_) {}
+
+    _addAuditLog(
+      category: 'ADMIN_LOGIN',
+      actor: adminEmail ?? identifier.trim(),
+      action: 'Admin "$adminName" logged in to Web Admin Console.',
+      severity: 'INFO',
+    );
+    notifyListeners();
+    await refreshFromBackend();
+    return null;
+  }
+
+  Future<void> logoutAdmin() async {
+    final tokenToRevoke = adminSessionToken;
+    final actor = adminEmail;
+    isAdminAuthenticated = false;
+    adminSessionToken = null;
+    adminName = null;
+    adminUsername = null;
+    adminEmail = null;
+    _currentUserEmail = null;
+    _syncApiAuthToken();
+
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      await ApiService.authLogout(tokenToRevoke);
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('saved_admin_session_token');
+      await prefs.remove('saved_admin_name');
+      await prefs.remove('saved_admin_username');
+      await prefs.remove('saved_admin_email');
+    } catch (_) {}
+
+    if (actor != null) {
+      _addAuditLog(
+        category: 'ADMIN_LOGOUT',
+        actor: actor,
+        action: 'Admin signed out cleanly.',
+        severity: 'INFO',
+      );
+    }
+    notifyListeners();
+  }
+
   Future<String?> registerVisitorWithBackend({
     required String email,
     required String password,
@@ -2215,6 +2356,7 @@ class AppState extends ChangeNotifier {
     }
 
     authSessionToken = res.token;
+    _syncApiAuthToken();
     completeVisitorSignIn(
       method: 'Email & Password (Argon2id)',
       email: (res.user!['email'] as String?) ?? email.trim(),
@@ -2258,6 +2400,7 @@ class AppState extends ChangeNotifier {
     }
 
     authSessionToken = res.token;
+    _syncApiAuthToken();
     completeOrganizerRegistration(
       authMethod: 'Email & Password (Argon2id)',
       companyName: companyName,
@@ -2455,6 +2598,7 @@ class AppState extends ChangeNotifier {
   void signOutToGuest() {
     final tokenToRevoke = authSessionToken;
     authSessionToken = null;
+    _syncApiAuthToken();
     if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
       ApiService.authLogout(tokenToRevoke);
     }
@@ -2770,7 +2914,7 @@ class AppState extends ChangeNotifier {
     _reports[idx] = _reports[idx].copyWith(status: newStatus);
     _addAuditLog(
       category: 'REPORT_REVIEWED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: 'Admin updated report $reportId to "$newStatus".',
       severity: 'INFO',
     );

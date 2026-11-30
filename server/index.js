@@ -329,7 +329,7 @@ async function ensureDbInitialized() {
         )
       `);
 
-      // 8. Bearer Auth Sessions Table (for Flutter Mobile + API clients)
+      // 8. Bearer Auth Sessions Table (for Flutter Mobile + Web Admin + API clients)
       await dbRun(`
         CREATE TABLE IF NOT EXISTS auth_sessions (
           token TEXT PRIMARY KEY,
@@ -338,6 +338,71 @@ async function ensureDbInitialized() {
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `);
+
+      // 9. Admin Accounts Table (5 seeded team admins: Maruf, Priya, Burcu, Yusuf, Filip)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS admin_accounts (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'admin',
+          status TEXT NOT NULL DEFAULT 'active',
+          createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      const defaultAdmins = [
+        [
+          'admin_maruf',
+          'Maruf',
+          'maruf',
+          'maruf@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$T15Nr9pau/5tA+FsDOeuOA$2YjqCpupoFxWuGSShPj/GzLW9jI9FIWrR3fcmqGxJto',
+        ],
+        [
+          'admin_priya',
+          'Priya',
+          'priya',
+          'priya@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$7JT6kfASfUSg//ov4LyAzA$pPJR5BJ6vigY+so2RyX4LOnx44li2Gl8v/kijeI1Pxc',
+        ],
+        [
+          'admin_burcu',
+          'Burcu',
+          'burcu',
+          'burcu@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$i+IUb+rhhvxeSlq6cDinng$Q/Pr7DDJFOpXaX8G+iKBbHoYN4a4wIpKyUaMbQ+M1Ko',
+        ],
+        [
+          'admin_yusuf',
+          'Yusuf',
+          'yusuf',
+          'yusuf@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$w0ac/JaG0dZ1yXr78R8YVA$UGiZfAuVIp0qqm3hWY6LvCFZD5kYJp2ufg6v3QCti/U',
+        ],
+        [
+          'admin_filip',
+          'Filip',
+          'filip',
+          'filip@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$ja1QzO/Pu25IoA9hSL+svA$dR7khLd1Gg/K8JKzHCvgjmOpT6e2IZ1csTLLQCtaTHs',
+        ],
+      ];
+
+      for (const [adminId, adminName, adminUsername, adminEmail, adminHash] of defaultAdmins) {
+        await dbRun(
+          `INSERT OR IGNORE INTO admin_accounts (id, name, username, email, password_hash, role, status)
+           VALUES (?, ?, ?, ?, ?, 'admin', 'active')`,
+          [adminId, adminName, adminUsername, adminEmail, adminHash]
+        );
+        await dbRun(
+          `INSERT OR IGNORE INTO auth_users (id, email, username, password_hash, role, status)
+           VALUES (?, ?, ?, ?, 'admin', 'active')`,
+          [adminId, adminEmail, adminUsername, adminHash]
+        );
+      }
 
       // Seed default announcement if empty
       const annCount = await dbGet('SELECT COUNT(*) AS count FROM announcements');
@@ -464,7 +529,7 @@ function formatEventRow(row, isApproved) {
 
 // ---------------------- API ROUTES ----------------------
 
-// Health check showing all 5 tables
+// Health check showing all databases
 app.get('/api/health', async (req, res) => {
   res.json({
     status: 'ok',
@@ -474,7 +539,8 @@ app.get('/api/health', async (req, res) => {
       'organizer_accounts',
       'pending_organizer_accounts',
       'published_events',
-      'pending_event_approvals'
+      'pending_event_approvals',
+      'admin_accounts'
     ],
     time: new Date().toISOString()
   });
@@ -611,7 +677,7 @@ app.post('/api/organizers/register', async (req, res) => {
 // POST /api/organizers/:email/approve
 // If approved == true: moves record from `pending_organizer_accounts` -> `organizer_accounts`
 // If approved == false (Rejected): deletes from both tables immediately!
-app.post('/api/organizers/:email/approve', async (req, res) => {
+app.post('/api/organizers/:email/approve', requireRole('admin'), async (req, res) => {
   try {
     const email = req.params.email;
     const { approved } = req.body;
@@ -652,7 +718,7 @@ app.post('/api/organizers/:email/approve', async (req, res) => {
 });
 
 // DELETE /api/organizers/:email
-app.delete('/api/organizers/:email', async (req, res) => {
+app.delete('/api/organizers/:email', requireRole('admin'), async (req, res) => {
   try {
     const email = req.params.email;
     await dbRun('DELETE FROM pending_organizer_accounts WHERE email = ?', [email]);
@@ -706,6 +772,23 @@ app.post('/api/festivals', async (req, res) => {
   try {
     const f = req.body;
     const isApproved = Boolean(f.isApprovedByAdmin);
+    if (isApproved) {
+      const existingPublished = await dbGet(
+        'SELECT id FROM published_events WHERE id = ?',
+        [f.id]
+      );
+      if (!existingPublished) {
+        const user = await resolveAuthenticatedUser(req);
+        if (!user) {
+          return res.status(401).json({ error: 'You must be logged in.' });
+        }
+        if (user.role !== 'admin') {
+          return res.status(403).json({
+            error: 'You do not have permission to perform this action.',
+          });
+        }
+      }
+    }
     const targetTable = isApproved ? 'published_events' : 'pending_event_approvals';
 
     // If it is being approved, remove it from pending_event_approvals
@@ -758,7 +841,7 @@ app.post('/api/festivals', async (req, res) => {
 });
 
 // POST /api/festivals/:id/approve -> Moves from `pending_event_approvals` to `published_events`
-app.post('/api/festivals/:id/approve', async (req, res) => {
+app.post('/api/festivals/:id/approve', requireRole('admin'), async (req, res) => {
   try {
     const festivalId = req.params.id;
     const pending = await dbGet('SELECT * FROM pending_event_approvals WHERE id = ?', [festivalId]);
@@ -790,7 +873,7 @@ app.post('/api/festivals/:id/approve', async (req, res) => {
 });
 
 // PUT / update festival in whichever table it resides
-app.put('/api/festivals/:id', async (req, res) => {
+app.put('/api/festivals/:id', requireRole('admin'), async (req, res) => {
   try {
     const festivalId = req.params.id;
     const f = req.body;
@@ -848,7 +931,7 @@ app.put('/api/festivals/:id', async (req, res) => {
 });
 
 // DELETE festival (Reject or Delete removes from both pending_event_approvals and published_events)
-app.delete('/api/festivals/:id', async (req, res) => {
+app.delete('/api/festivals/:id', requireRole('admin'), async (req, res) => {
   try {
     const festivalId = req.params.id;
     await dbRun('DELETE FROM pending_event_approvals WHERE id = ?', [festivalId]);
@@ -874,7 +957,7 @@ app.get('/api/announcements', async (req, res) => {
   }
 });
 
-app.post('/api/announcements', async (req, res) => {
+app.post('/api/announcements', requireRole('admin'), async (req, res) => {
   try {
     const a = req.body;
     const id = a.id || `ann_${Date.now()}`;
@@ -895,7 +978,7 @@ app.post('/api/announcements', async (req, res) => {
   }
 });
 
-app.delete('/api/announcements/:id', async (req, res) => {
+app.delete('/api/announcements/:id', requireRole('admin'), async (req, res) => {
   try {
     const id = req.params.id;
     const result = await dbRun('DELETE FROM announcements WHERE id = ?', [id]);
@@ -991,40 +1074,70 @@ function buildSafeUsername(email) {
   return `${base.slice(0, 25)}_${suffix}`;
 }
 
-async function findRegisteredEmailAccount(normalizedEmail) {
+async function findRegisteredEmailAccount(identifier) {
+  const normalized = String(identifier || '').trim().toLowerCase();
+  if (!normalized) {
+    return { exists: false, authUser: null, adminRecord: null, legacyRole: null, legacyRecord: null };
+  }
+
   const authUser = await dbGet(
-    `SELECT id, email, username, role, status FROM auth_users WHERE LOWER(email) = ?`,
-    [normalizedEmail]
+    `SELECT id, email, username, role, status
+     FROM auth_users
+     WHERE LOWER(email) = ? OR LOWER(username) = ?`,
+    [normalized, normalized]
   );
+  const adminRecord = await dbGet(
+    `SELECT id, name, username, email, role, status
+     FROM admin_accounts
+     WHERE LOWER(email) = ? OR LOWER(username) = ?`,
+    [normalized, normalized]
+  );
+
   if (authUser) {
-    return { exists: true, authUser, legacyRole: authUser.role, legacyRecord: null };
+    return {
+      exists: true,
+      authUser,
+      adminRecord,
+      legacyRole: authUser.role,
+      legacyRecord: null,
+    };
+  }
+
+  if (adminRecord) {
+    return {
+      exists: true,
+      authUser: null,
+      adminRecord,
+      legacyRole: 'admin',
+      legacyRecord: adminRecord,
+    };
   }
 
   const orgApproved = await dbGet(
     `SELECT email, name, companyName FROM organizer_accounts WHERE LOWER(email) = ?`,
-    [normalizedEmail]
+    [normalized]
   );
   if (orgApproved) {
-    return { exists: true, authUser: null, legacyRole: 'organizer', legacyRecord: orgApproved };
+    return { exists: true, authUser: null, adminRecord: null, legacyRole: 'organizer', legacyRecord: orgApproved };
   }
 
   const orgPending = await dbGet(
     `SELECT email, name, companyName FROM pending_organizer_accounts WHERE LOWER(email) = ?`,
-    [normalizedEmail]
+    [normalized]
   );
   if (orgPending) {
-    return { exists: true, authUser: null, legacyRole: 'organizer', legacyRecord: orgPending };
+    return { exists: true, authUser: null, adminRecord: null, legacyRole: 'organizer', legacyRecord: orgPending };
   }
 
   const visitor = await dbGet(
     `SELECT email, name, username FROM visitor_accounts WHERE LOWER(email) = ?`,
-    [normalizedEmail]
+    [normalized]
   );
   if (visitor) {
-    return { exists: true, authUser: null, legacyRole: 'visitor', legacyRecord: visitor };
+    return { exists: true, authUser: null, adminRecord: null, legacyRole: 'visitor', legacyRecord: visitor };
   }
 
-  return { exists: false, authUser: null, legacyRole: null, legacyRecord: null };
+  return { exists: false, authUser: null, adminRecord: null, legacyRole: null, legacyRecord: null };
 }
 
 async function issueAuthSession(req, userId) {
@@ -1055,19 +1168,24 @@ function extractBearerToken(req) {
 }
 
 async function resolveAuthenticatedUser(req) {
-  let userId = req.session?.userId || null;
+  let userId = null;
   const bearerToken = extractBearerToken(req);
 
-  if (!userId && bearerToken) {
+  if (bearerToken) {
     const sess = await dbGet(
       `SELECT user_id, expires_at FROM auth_sessions WHERE token = ?`,
       [bearerToken]
     );
     if (sess && Number(sess.expires_at) > Date.now()) {
       userId = sess.user_id;
-    } else if (sess) {
-      await dbRun(`DELETE FROM auth_sessions WHERE token = ?`, [bearerToken]);
+    } else {
+      if (sess) {
+        await dbRun(`DELETE FROM auth_sessions WHERE token = ?`, [bearerToken]);
+      }
+      return null;
     }
+  } else {
+    userId = req.session?.userId || null;
   }
 
   if (!userId) return null;
@@ -1077,10 +1195,23 @@ async function resolveAuthenticatedUser(req) {
     [userId]
   );
   if (!user || user.status !== 'active') return null;
+
+  let displayName = null;
+  if (user.role === 'admin') {
+    const adminRow = await dbGet(
+      `SELECT name FROM admin_accounts WHERE id = ?`,
+      [user.id]
+    );
+    if (adminRow && adminRow.name) {
+      displayName = adminRow.name;
+    }
+  }
+
   return {
     id: user.id,
     email: user.email,
     username: user.username,
+    ...(displayName ? { name: displayName } : {}),
     role: user.role,
   };
 }
@@ -1281,23 +1412,106 @@ app.post('/api/auth/register-organizer', async (req, res) => {
   }
 });
 
-// Login (Argon2id + 5-attempt 15-min lockout protection)
-app.post('/api/auth/login', async (req, res) => {
+async function verifyLoginCredentials(normalizedIdentifier, password, loginError) {
   const MAX_FAILURES = 5;
   const FAILURE_WINDOW_MS = 15 * 60 * 1000;
   const LOCKOUT_MS = 15 * 60 * 1000;
+
+  const user = await dbGet(
+    `SELECT id, email, username, password_hash, role, status,
+            failed_login_count, failed_login_window_start, locked_until
+     FROM auth_users
+     WHERE LOWER(email) = ? OR LOWER(username) = ?`,
+    [normalizedIdentifier, normalizedIdentifier]
+  );
+
+  const now = Date.now();
+  if (!user) {
+    logSecurityEvent('credential_check_failed');
+    return { status: 401, error: loginError };
+  }
+
+  const lockedUntil = Number(user.locked_until || 0);
+  if (lockedUntil > now) {
+    logSecurityEvent('login_blocked_locked_account', user.id);
+    return { status: 401, error: loginError };
+  }
+
+  if (user.status !== 'active') {
+    logSecurityEvent('credential_check_failed', user.id);
+    return { status: 401, error: loginError };
+  }
+
+  const passwordMatches = await argon2.verify(user.password_hash, password);
+  if (!passwordMatches) {
+    const previousWindowStart = Number(user.failed_login_window_start || 0);
+    const lockoutExpired = lockedUntil > 0 && lockedUntil <= now;
+    const windowExpired =
+      previousWindowStart === 0 ||
+      now - previousWindowStart >= FAILURE_WINDOW_MS;
+    const startNewWindow = lockoutExpired || windowExpired;
+
+    const failureCount = startNewWindow
+      ? 1
+      : Number(user.failed_login_count || 0) + 1;
+    const windowStart = startNewWindow ? now : previousWindowStart;
+    const newLockedUntil =
+      failureCount >= MAX_FAILURES ? now + LOCKOUT_MS : null;
+
+    await dbRun(
+      `UPDATE auth_users
+       SET failed_login_count = ?,
+           failed_login_window_start = ?,
+           locked_until = ?
+       WHERE id = ?`,
+      [failureCount, windowStart, newLockedUntil, user.id]
+    );
+
+    logSecurityEvent('credential_check_failed', user.id);
+    if (newLockedUntil !== null) {
+      logSecurityEvent('account_temporarily_locked', user.id);
+    }
+    return { status: 401, error: loginError };
+  }
+
+  await dbRun(
+    `UPDATE auth_users
+     SET failed_login_count = 0,
+         failed_login_window_start = NULL,
+         locked_until = NULL
+     WHERE id = ?`,
+    [user.id]
+  );
+
+  let displayName = null;
+  if (user.role === 'admin') {
+    const adminRow = await dbGet(
+      `SELECT name FROM admin_accounts WHERE id = ?`,
+      [user.id]
+    );
+    if (adminRow && adminRow.name) {
+      displayName = adminRow.name;
+    }
+  }
+
+  return { status: 200, user, displayName };
+}
+
+// Login (Argon2id + 5-attempt 15-min lockout protection; accepts email or username)
+app.post('/api/auth/login', async (req, res) => {
   const loginError = 'Incorrect email or password.';
+  const { identifier, email, password } = req.body || {};
+  const rawIdentifier =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
 
-  const { email, password } = req.body || {};
-
-  if (typeof email !== 'string' || typeof password !== 'string') {
+  if (typeof rawIdentifier !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedIdentifier = rawIdentifier.trim().toLowerCase();
   if (
-    !normalizedEmail ||
-    normalizedEmail.length > 254 ||
+    !normalizedIdentifier ||
+    normalizedIdentifier.length > 254 ||
     !password ||
     password.length > 128
   ) {
@@ -1306,72 +1520,16 @@ app.post('/api/auth/login', async (req, res) => {
 
   try {
     await ensureDbInitialized();
-    const user = await dbGet(
-      `SELECT id, email, username, password_hash, role, status,
-              failed_login_count, failed_login_window_start, locked_until
-       FROM auth_users
-       WHERE email = ?`,
-      [normalizedEmail]
+    const check = await verifyLoginCredentials(
+      normalizedIdentifier,
+      password,
+      loginError
     );
-
-    const now = Date.now();
-    if (!user) {
-      logSecurityEvent('credential_check_failed');
-      return res.status(401).json({ error: loginError });
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
     }
 
-    const lockedUntil = Number(user.locked_until || 0);
-    if (lockedUntil > now) {
-      logSecurityEvent('login_blocked_locked_account', user.id);
-      return res.status(401).json({ error: loginError });
-    }
-
-    if (user.status !== 'active') {
-      logSecurityEvent('credential_check_failed', user.id);
-      return res.status(401).json({ error: loginError });
-    }
-
-    const passwordMatches = await argon2.verify(user.password_hash, password);
-    if (!passwordMatches) {
-      const previousWindowStart = Number(user.failed_login_window_start || 0);
-      const lockoutExpired = lockedUntil > 0 && lockedUntil <= now;
-      const windowExpired =
-        previousWindowStart === 0 ||
-        now - previousWindowStart >= FAILURE_WINDOW_MS;
-      const startNewWindow = lockoutExpired || windowExpired;
-
-      const failureCount = startNewWindow
-        ? 1
-        : Number(user.failed_login_count || 0) + 1;
-      const windowStart = startNewWindow ? now : previousWindowStart;
-      const newLockedUntil =
-        failureCount >= MAX_FAILURES ? now + LOCKOUT_MS : null;
-
-      await dbRun(
-        `UPDATE auth_users
-         SET failed_login_count = ?,
-             failed_login_window_start = ?,
-             locked_until = ?
-         WHERE id = ?`,
-        [failureCount, windowStart, newLockedUntil, user.id]
-      );
-
-      logSecurityEvent('credential_check_failed', user.id);
-      if (newLockedUntil !== null) {
-        logSecurityEvent('account_temporarily_locked', user.id);
-      }
-      return res.status(401).json({ error: loginError });
-    }
-
-    await dbRun(
-      `UPDATE auth_users
-       SET failed_login_count = 0,
-           failed_login_window_start = NULL,
-           locked_until = NULL
-       WHERE id = ?`,
-      [user.id]
-    );
-
+    const { user, displayName } = check;
     logSecurityEvent('credential_check_succeeded', user.id);
     const token = await issueAuthSession(req, user.id);
 
@@ -1382,12 +1540,89 @@ app.post('/api/auth/login', async (req, res) => {
         id: user.id,
         email: user.email,
         username: user.username,
+        ...(displayName ? { name: displayName } : {}),
         role: user.role,
       },
     });
   } catch (error) {
     console.error('Login failed:', error.code || error.message || 'UNKNOWN');
     return res.status(500).json({ error: 'Login could not be completed.' });
+  }
+});
+
+// Admin Login (Argon2id + 5-attempt lockout + multi-device concurrent tokens)
+app.post('/api/auth/admin/login', async (req, res) => {
+  const loginError = 'Incorrect username/email or password.';
+  const { identifier, email, password } = req.body || {};
+  const rawIdentifier =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+
+  if (typeof rawIdentifier !== 'string' || typeof password !== 'string') {
+    return res
+      .status(400)
+      .json({ error: 'Username or email and password are required.' });
+  }
+
+  const normalizedIdentifier = rawIdentifier.trim().toLowerCase();
+  if (
+    !normalizedIdentifier ||
+    normalizedIdentifier.length > 254 ||
+    !password ||
+    password.length > 128
+  ) {
+    return res.status(400).json({ error: 'Invalid login input.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const check = await verifyLoginCredentials(
+      normalizedIdentifier,
+      password,
+      loginError
+    );
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    const { user, displayName } = check;
+    if (user.role !== 'admin') {
+      logSecurityEvent('admin_login_denied_non_admin', user.id);
+      return res.status(403).json({
+        error: 'Admin access required. Please log in with an administrator account.',
+      });
+    }
+
+    logSecurityEvent('admin_login_succeeded', user.id);
+    const token = await issueAuthSession(req, user.id);
+
+    return res.status(200).json({
+      message: 'Admin logged in.',
+      token,
+      user: {
+        id: user.id,
+        name: displayName || user.username,
+        email: user.email,
+        username: user.username,
+        role: 'admin',
+      },
+    });
+  } catch (error) {
+    console.error('Admin login failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Admin login could not be completed.' });
+  }
+});
+
+// List Admins (Protected by Admin RBAC, never exposes password hashes)
+app.get('/api/admins', requireRole('admin'), async (req, res) => {
+  try {
+    const rows = await dbAll(
+      `SELECT id, name, username, email, role, status, createdAt
+       FROM admin_accounts
+       ORDER BY name ASC`
+    );
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 
@@ -1429,24 +1664,27 @@ app.post('/api/auth/logout', async (req, res) => {
   });
 });
 
-// Forgot Password: Check both auth_users & legacy tables before issuing reset code
+// Forgot Password: Check auth_users, admin_accounts & legacy tables before issuing reset code
 app.post('/api/auth/forgot-password', async (req, res) => {
-  const { email } = req.body || {};
-  if (typeof email !== 'string') {
-    return res.status(400).json({ error: 'Enter a valid email address.' });
+  const { email, identifier } = req.body || {};
+  const rawInput =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+  if (typeof rawInput !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address or username.' });
   }
-  const normalizedEmail = email.trim().toLowerCase();
-  if (
-    !normalizedEmail ||
-    normalizedEmail.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-  ) {
-    return res.status(400).json({ error: 'Enter a valid email address.' });
+  const normalizedInput = rawInput.trim().toLowerCase();
+  const looksLikeUsername = /^[a-z0-9_]{3,30}$/.test(normalizedInput);
+  const looksLikeEmail =
+    normalizedInput.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedInput);
+
+  if (!normalizedInput || (!looksLikeEmail && !looksLikeUsername)) {
+    return res.status(400).json({ error: 'Enter a valid email address or username.' });
   }
 
   try {
     await ensureDbInitialized();
-    const found = await findRegisteredEmailAccount(normalizedEmail);
+    const found = await findRegisteredEmailAccount(normalizedInput);
     if (!found.exists) {
       logSecurityEvent('password_reset_unknown_email');
       return res.status(404).json({
@@ -1454,9 +1692,13 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       });
     }
 
-    logSecurityEvent('password_reset_requested', found.authUser?.id || null);
+    const targetEmail =
+      found.authUser?.email ||
+      found.adminRecord?.email ||
+      normalizedInput;
+    logSecurityEvent('password_reset_requested', found.authUser?.id || found.adminRecord?.id || null);
     return res.status(200).json({
-      message: `Verification code sent to ${normalizedEmail} (enter 0000).`,
+      message: `Verification code sent to ${targetEmail} (enter 0000).`,
     });
   } catch (error) {
     console.error('Forgot password check failed:', error.code || 'UNKNOWN');
@@ -1466,18 +1708,21 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 
 // Reset Password: Verify code (0000 until email service ready) & store new Argon2id hash
 app.post('/api/auth/reset-password', async (req, res) => {
-  const { email, code, newPassword } = req.body || {};
-  if (typeof email !== 'string' || typeof code !== 'string') {
-    return res.status(400).json({ error: 'Email, reset code, and new password are required.' });
+  const { email, identifier, code, newPassword } = req.body || {};
+  const rawInput =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+  if (typeof rawInput !== 'string' || typeof code !== 'string') {
+    return res.status(400).json({ error: 'Email or username, reset code, and new password are required.' });
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  if (
-    !normalizedEmail ||
-    normalizedEmail.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-  ) {
-    return res.status(400).json({ error: 'Enter a valid email address.' });
+  const normalizedInput = rawInput.trim().toLowerCase();
+  const looksLikeUsername = /^[a-z0-9_]{3,30}$/.test(normalizedInput);
+  const looksLikeEmail =
+    normalizedInput.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedInput);
+
+  if (!normalizedInput || (!looksLikeEmail && !looksLikeUsername)) {
+    return res.status(400).json({ error: 'Enter a valid email address or username.' });
   }
 
   if (code.trim() !== '0000') {
@@ -1491,7 +1736,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   try {
     await ensureDbInitialized();
-    const found = await findRegisteredEmailAccount(normalizedEmail);
+    const found = await findRegisteredEmailAccount(normalizedInput);
     if (!found.exists) {
       return res.status(404).json({
         error: 'The email is not registered with us.',
@@ -1512,15 +1757,37 @@ app.post('/api/auth/reset-password', async (req, res) => {
          WHERE id = ?`,
         [passwordHash, targetUserId]
       );
+      if (found.adminRecord || found.authUser.role === 'admin') {
+        await dbRun(
+          `UPDATE admin_accounts SET password_hash = ? WHERE id = ? OR LOWER(email) = ?`,
+          [passwordHash, targetUserId, found.authUser.email.toLowerCase()]
+        );
+      }
       await dbRun(`DELETE FROM auth_sessions WHERE user_id = ?`, [targetUserId]);
+    } else if (found.adminRecord) {
+      targetUserId = found.adminRecord.id;
+      await dbRun(
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+         VALUES (?, ?, ?, ?, 'admin', 'active')`,
+        [
+          targetUserId,
+          found.adminRecord.email.toLowerCase(),
+          found.adminRecord.username.toLowerCase(),
+          passwordHash,
+        ]
+      );
+      await dbRun(
+        `UPDATE admin_accounts SET password_hash = ? WHERE id = ?`,
+        [passwordHash, targetUserId]
+      );
     } else {
       targetUserId = randomUUID();
-      const safeUsername = buildSafeUsername(normalizedEmail);
+      const safeUsername = buildSafeUsername(normalizedInput);
       const role = found.legacyRole === 'organizer' ? 'organizer' : 'visitor';
       await dbRun(
         `INSERT INTO auth_users (id, email, username, password_hash, role, status)
          VALUES (?, ?, ?, ?, ?, 'active')`,
-        [targetUserId, normalizedEmail, safeUsername, passwordHash, role]
+        [targetUserId, normalizedInput, safeUsername, passwordHash, role]
       );
     }
 

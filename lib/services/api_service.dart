@@ -26,6 +26,20 @@ class ApiService {
     defaultValue: 'https://festivalbuddy.live',
   );
 
+  /// Active Bearer session token attached to protected API requests (e.g. Web Admin).
+  static String? activeAuthToken;
+
+  static Map<String, String> _headers({
+    bool json = false,
+    String? tokenOverride,
+  }) {
+    final tok = tokenOverride ?? activeAuthToken;
+    return {
+      if (json) 'Content-Type': 'application/json',
+      if (tok != null && tok.isNotEmpty) 'Authorization': 'Bearer $tok',
+    };
+  }
+
   // Configured dynamically:
   // - On Web in production (Vercel): uses the same Vercel domain automatically (Uri.base.origin)
   // - On Web locally (localhost): uses http://localhost:3000
@@ -79,7 +93,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/festivals');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode(festival.toJson()),
       ).timeout(const Duration(seconds: 5));
       return response.statusCode == 200 || response.statusCode == 201;
@@ -94,7 +108,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/festivals/$festivalId');
       final response = await http.put(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode(updateData),
       ).timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
@@ -107,7 +121,9 @@ class ApiService {
   static Future<bool> deleteFestival(String festivalId) async {
     try {
       final uri = Uri.parse('$baseUrl/api/festivals/$festivalId');
-      final response = await http.delete(uri).timeout(const Duration(seconds: 5));
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -118,7 +134,9 @@ class ApiService {
   static Future<bool> approveFestival(String festivalId) async {
     try {
       final uri = Uri.parse('$baseUrl/api/festivals/$festivalId/approve');
-      final response = await http.post(uri).timeout(const Duration(seconds: 5));
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -144,7 +162,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/organizers/$email/approve');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode({
           'approved': approved,
           'statusNote': statusNote,
@@ -218,7 +236,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/announcements');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode(announcement.toJson()),
       ).timeout(const Duration(seconds: 5));
       return response.statusCode == 200 || response.statusCode == 201;
@@ -231,7 +249,9 @@ class ApiService {
   static Future<bool> deleteAnnouncement(String id) async {
     try {
       final uri = Uri.parse('$baseUrl/api/announcements/$id');
-      final response = await http.delete(uri).timeout(const Duration(seconds: 5));
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -505,6 +525,33 @@ User question: $message
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'email': email.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authAdminLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/admin/login');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'email': identifier.trim(),
               'password': password,
             }),
           )

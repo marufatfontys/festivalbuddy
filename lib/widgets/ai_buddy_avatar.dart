@@ -413,3 +413,236 @@ class _MarioBuddyPainter extends CustomPainter {
         oldDelegate.blink != blink;
   }
 }
+
+/// Floating AI Buddy welcome greeting shown right after an admin logs in.
+/// Buddy waves in its front-facing pixel pose beside a crisp enterprise bubble,
+/// greets "Welcome `<userName>`!", and smoothly disappears after a short pause.
+class AiBuddyWelcomeGreeting extends StatefulWidget {
+  const AiBuddyWelcomeGreeting({
+    super.key,
+    required this.userName,
+    required this.isDark,
+    this.onDismissed,
+  });
+
+  final String userName;
+  final bool isDark;
+  final VoidCallback? onDismissed;
+
+  @override
+  State<AiBuddyWelcomeGreeting> createState() => _AiBuddyWelcomeGreetingState();
+}
+
+class _AiBuddyWelcomeGreetingState extends State<AiBuddyWelcomeGreeting>
+    with TickerProviderStateMixin {
+  late final AnimationController _entryController;
+  late final AnimationController _waveController;
+  late final AnimationController _notesController;
+  bool _dismissing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _entryController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+      reverseDuration: const Duration(milliseconds: 320),
+    )..forward();
+
+    _waveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
+
+    _notesController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat();
+
+    Future.delayed(const Duration(milliseconds: 4200), _dismiss);
+  }
+
+  Future<void> _dismiss() async {
+    if (!mounted || _dismissing) return;
+    _dismissing = true;
+    await _entryController.reverse();
+    if (mounted) {
+      widget.onDismissed?.call();
+    }
+  }
+
+  @override
+  void dispose() {
+    _entryController.dispose();
+    _waveController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curve = CurvedAnimation(
+      parent: _entryController,
+      curve: Curves.easeOutBack,
+      reverseCurve: Curves.easeInCubic,
+    );
+    final fade = CurvedAnimation(
+      parent: _entryController,
+      curve: Curves.easeOut,
+      reverseCurve: Curves.easeIn,
+    );
+
+    final bgColor = widget.isDark ? const Color(0xFF1E293B) : Colors.white;
+    final textColor = widget.isDark ? Colors.white : const Color(0xFF0F172A);
+    final subColor =
+        widget.isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    const primaryAccent = Color(0xFF7C3AED);
+    const secondaryAccent = Color(0xFFFF2E93);
+    const spriteSize = 54.0;
+    final spriteWidth = spriteSize * (20 / 17);
+
+    return FadeTransition(
+      opacity: fade,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.25),
+          end: Offset.zero,
+        ).animate(curve),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.90, end: 1.0).animate(curve),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: _dismiss,
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: primaryAccent.withValues(alpha: 0.45),
+                    width: 1.6,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: primaryAccent.withValues(
+                        alpha: widget.isDark ? 0.28 : 0.16,
+                      ),
+                      blurRadius: 22,
+                      offset: const Offset(0, 10),
+                    ),
+                    BoxShadow(
+                      color: secondaryAccent.withValues(alpha: 0.12),
+                      blurRadius: 12,
+                      offset: const Offset(-4, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedBuilder(
+                      animation:
+                          Listenable.merge([_waveController, _notesController]),
+                      builder: (context, _) {
+                        final t = _waveController.value;
+                        final notesT = _notesController.value;
+                        final blink = (t > 0.25 && t < 0.45)
+                            ? math.sin(((t - 0.25) / 0.20) * math.pi)
+                            : 0.0;
+                        return SizedBox(
+                          width: spriteWidth + 16,
+                          height: spriteSize + 14,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                left: 8,
+                                bottom: 0,
+                                child: SizedBox(
+                                  width: spriteWidth,
+                                  height: spriteSize,
+                                  child: CustomPaint(
+                                    painter: _MarioBuddyPainter(
+                                      pose: _BuddyPose.frontWave,
+                                      stepPhase: 0.0,
+                                      wave: t,
+                                      blink: blink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              ...List.generate(3, (i) {
+                                final p = (notesT + i / 3.0) % 1.0;
+                                final opacity =
+                                    (p < 0.2 ? p / 0.2 : (1.0 - p) / 0.8)
+                                        .clamp(0.0, 1.0);
+                                final x = 4.0 +
+                                    i * 18.0 +
+                                    math.sin(p * math.pi * 2) * 3.0;
+                                final bottom = spriteSize * 0.72 + p * 18.0;
+                                const colors = [
+                                  Color(0xFF00F0FF),
+                                  Color(0xFFFF2E93),
+                                  Color(0xFF7C3AED),
+                                ];
+                                const symbols = ['♪', '♫', '♪'];
+                                return Positioned(
+                                  left: x,
+                                  bottom: bottom,
+                                  child: Opacity(
+                                    opacity: opacity,
+                                    child: Text(
+                                      symbols[i],
+                                      style: TextStyle(
+                                        fontSize: 12 + (i % 2) * 2,
+                                        fontWeight: FontWeight.w800,
+                                        color: colors[i],
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Welcome ${widget.userName}!',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: textColor,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Festival Buddy AI • Admin session active',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: subColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 10),
+                    Icon(Icons.close_rounded, size: 16, color: subColor),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
