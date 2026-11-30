@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 import '../widgets/ai_buddy_avatar.dart';
@@ -396,6 +399,11 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                               selectedIcon: Icon(Icons.lock_clock_rounded),
                               label: Text('Audit Logs'),
                             ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.person_outline_rounded),
+                              selectedIcon: Icon(Icons.person_rounded),
+                              label: Text('My Profile'),
+                            ),
                           ],
                         ),
                         VerticalDivider(
@@ -411,7 +419,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                       Expanded(
                         child: Column(
                           children: [
-                            // Top Admin App Bar (Responsive with Hamburger Menu on Mobile)
+                            // Top Admin App Bar (Responsive with Hamburger Menu, Clickable Profile & Visible Logout)
                             Container(
                               padding: EdgeInsets.symmetric(
                                 horizontal: isMobile ? 12 : 24,
@@ -456,146 +464,143 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                                       ),
                                     ),
                                   ),
-                                  if (screenWidth >= 1080) ...[
-                                    const Chip(
-                                      avatar: CircleAvatar(
-                                        backgroundColor: Color(0xFF10B981),
-                                        radius: 5,
-                                      ),
-                                      label: Text('API Online',
-                                          style: TextStyle(fontSize: 11.5)),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    const SizedBox(width: 12),
-                                  ],
-                                  // Top-Right Corner Logged-In User Badge
-                                  Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: isMobile ? 8 : 12,
-                                      vertical: isMobile ? 4 : 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: currentTheme.colorScheme.primary
-                                          .withValues(
-                                              alpha: isDark ? 0.18 : 0.08),
-                                      borderRadius: BorderRadius.circular(24),
-                                      border: Border.all(
-                                        color: currentTheme.colorScheme.primary
-                                            .withValues(alpha: 0.35),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            CircleAvatar(
-                                              radius: isMobile ? 12 : 14,
-                                              backgroundColor:
-                                                  const Color(0xFF7C3AED),
-                                              child: Text(
-                                                avatarInitial,
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.w800,
-                                                  fontSize: isMobile ? 11 : 12,
-                                                ),
-                                              ),
+                                  // Top-Right Clickable Logged-In User Profile Badge
+                                  Tooltip(
+                                    message: 'View & edit your admin profile',
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () => setState(
+                                            () => _selectedNavIndex = 6),
+                                        borderRadius: BorderRadius.circular(24),
+                                        child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: isMobile ? 8 : 12,
+                                            vertical: isMobile ? 4 : 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: currentTheme
+                                                .colorScheme.primary
+                                                .withValues(
+                                                    alpha: _selectedNavIndex == 6
+                                                        ? (isDark ? 0.30 : 0.16)
+                                                        : (isDark
+                                                            ? 0.18
+                                                            : 0.08)),
+                                            borderRadius:
+                                                BorderRadius.circular(24),
+                                            border: Border.all(
+                                              color: currentTheme
+                                                  .colorScheme.primary
+                                                  .withValues(
+                                                      alpha:
+                                                          _selectedNavIndex == 6
+                                                              ? 0.85
+                                                              : 0.35),
+                                              width: _selectedNavIndex == 6
+                                                  ? 1.6
+                                                  : 1.0,
                                             ),
-                                            Positioned(
-                                              right: -1,
-                                              bottom: -1,
-                                              child: Container(
-                                                width: 8,
-                                                height: 8,
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFF10B981),
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: isDark
-                                                        ? const Color(
-                                                            0xFF1E293B)
-                                                        : Colors.white,
-                                                    width: 1.5,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _buildSmallAdminAvatar(
+                                                initial: avatarInitial,
+                                                avatarBase64: widget
+                                                    .appState.adminAvatarBase64,
+                                                radius: isMobile ? 12 : 14,
+                                                isDark: isDark,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    adminDisplayName,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize:
+                                                          isMobile ? 11.5 : 12.5,
+                                                      color: isDark
+                                                          ? Colors.white
+                                                          : const Color(
+                                                              0xFF0F172A),
+                                                    ),
                                                   ),
-                                                ),
+                                                  if (!isMobile)
+                                                    Text(
+                                                      isWide
+                                                          ? '@$adminUsername • $adminEmail'
+                                                          : '@$adminUsername',
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        color: isDark
+                                                            ? const Color(
+                                                                0xFF94A3B8)
+                                                            : const Color(
+                                                                0xFF64748B),
+                                                      ),
+                                                    ),
+                                                ],
                                               ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              adminDisplayName,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: isMobile ? 11.5 : 12.5,
-                                                color: isDark
-                                                    ? Colors.white
-                                                    : const Color(0xFF0F172A),
-                                              ),
-                                            ),
-                                            if (!isMobile)
-                                              Text(
-                                                isWide
-                                                    ? '@$adminUsername • $adminEmail'
-                                                    : '@$adminUsername',
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
+                                              if (!isMobile) ...[
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  Icons
+                                                      .keyboard_arrow_right_rounded,
+                                                  size: 16,
                                                   color: isDark
                                                       ? const Color(0xFF94A3B8)
                                                       : const Color(0xFF64748B),
                                                 ),
-                                              ),
-                                          ],
+                                              ],
+                                            ],
+                                          ),
                                         ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                  if (!isMobile) ...[
-                                    const SizedBox(width: 10),
-                                    if (isWide)
-                                      OutlinedButton.icon(
-                                        onPressed: _handleAdminLogout,
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: isDark
-                                              ? Colors.white
-                                              : const Color(0xFF0F172A),
-                                          side: BorderSide(
-                                            color: isDark
-                                                ? const Color(0xFF334155)
-                                                : const Color(0xFFCBD5E1),
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 14, vertical: 12),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                          ),
+                                  SizedBox(width: isMobile ? 4 : 10),
+                                  if (isWide)
+                                    OutlinedButton.icon(
+                                      onPressed: _handleAdminLogout,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF0F172A),
+                                        side: BorderSide(
+                                          color: isDark
+                                              ? const Color(0xFF334155)
+                                              : const Color(0xFFCBD5E1),
                                         ),
-                                        icon: const Icon(Icons.logout_rounded,
-                                            size: 16),
-                                        label: const Text(
-                                          'Log Out',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 12.5,
-                                          ),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 12),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
                                         ),
-                                      )
-                                    else
-                                      IconButton(
-                                        tooltip: 'Log Out',
-                                        icon: const Icon(Icons.logout_rounded),
-                                        onPressed: _handleAdminLogout,
                                       ),
-                                  ],
+                                      icon: const Icon(Icons.logout_rounded,
+                                          size: 16),
+                                      label: const Text(
+                                        'Log Out',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    IconButton(
+                                      tooltip: 'Log Out',
+                                      color: Colors.redAccent,
+                                      icon: const Icon(Icons.logout_rounded),
+                                      onPressed: _handleAdminLogout,
+                                    ),
                                 ],
                               ),
                             ),
@@ -610,7 +615,8 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                                   2 => _buildOrganizersSection(ctx, isMobile),
                                   3 => _buildAnnouncementsSection(ctx, isMobile),
                                   4 => _buildReportsSection(ctx, isMobile),
-                                  _ => _buildAuditLogsSection(ctx, isMobile),
+                                  5 => _buildAuditLogsSection(ctx, isMobile),
+                                  _ => _buildAdminProfileSection(ctx, isMobile),
                                 },
                               ),
                             ),
@@ -706,6 +712,12 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
         icon: Icons.lock_clock_outlined,
         selectedIcon: Icons.lock_clock_rounded,
         label: 'Audit Logs',
+        badge: 0,
+      ),
+      (
+        icon: Icons.person_outline_rounded,
+        selectedIcon: Icons.person_rounded,
+        label: 'My Profile',
         badge: 0,
       ),
     ];
@@ -852,54 +864,64 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
 
             Divider(height: 1, color: dividerColor),
 
-            // Drawer Footer: Logged-in Admin Profile, Theme Switch, & Logout
+            // Drawer Footer: Clickable Logged-in Admin Profile, Theme Switch, & Logout
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 18,
-                        backgroundColor: const Color(0xFF7C3AED),
-                        child: Text(
-                          avatarInitial,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        setState(() => _selectedNavIndex = 6);
+                        Navigator.of(context).pop();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 6),
+                        child: Row(
                           children: [
-                            Text(
-                              adminDisplayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13.5,
-                                color: primaryText,
+                            _buildSmallAdminAvatar(
+                              initial: avatarInitial,
+                              avatarBase64: widget.appState.adminAvatarBase64,
+                              radius: 18,
+                              isDark: isDark,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    adminDisplayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: primaryText,
+                                    ),
+                                  ),
+                                  Text(
+                                    '@$adminUsername • Tap to view profile',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: secondaryText,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            Text(
-                              '@$adminUsername • $adminEmail',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: secondaryText,
-                              ),
-                            ),
+                            Icon(Icons.chevron_right_rounded,
+                                size: 18, color: secondaryText),
                           ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -1005,15 +1027,6 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    const Chip(
-                      avatar: CircleAvatar(
-                        backgroundColor: Color(0xFF10B981),
-                        radius: 5,
-                      ),
-                      label: Text('API Online', style: TextStyle(fontSize: 11.5)),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    const SizedBox(width: 8),
                     Container(
                       decoration: BoxDecoration(
                         color: cardBg,
@@ -1648,7 +1661,8 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
       2 => 'Organizer Verification & Sign-up Queue',
       3 => 'Global System Announcements & In-App Popups',
       4 => 'SDG Anti-Greenwashing & Safety Reports',
-      _ => 'Security & Compliance Audit Logs',
+      5 => 'Security & Compliance Audit Logs',
+      _ => 'Administrator Profile',
     };
   }
 
@@ -1659,8 +1673,54 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
       2 => 'Organizer Queue',
       3 => 'Announcements',
       4 => 'Visitor Reports',
-      _ => 'Audit Logs',
+      5 => 'Audit Logs',
+      _ => 'My Profile',
     };
+  }
+
+  Widget _buildSmallAdminAvatar({
+    required String initial,
+    required String? avatarBase64,
+    required double radius,
+    required bool isDark,
+  }) {
+    final Uint8List? avatarBytes = decodeBase64Cached(avatarBase64);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        CircleAvatar(
+          radius: radius,
+          backgroundColor: const Color(0xFF7C3AED),
+          backgroundImage: avatarBytes != null ? MemoryImage(avatarBytes) : null,
+          child: avatarBytes == null
+              ? Text(
+                  initial,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: radius * 0.85,
+                  ),
+                )
+              : null,
+        ),
+        Positioned(
+          right: -1,
+          bottom: -1,
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   // ===========================================================================
@@ -3089,6 +3149,513 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                 );
               },
             ),
+    );
+  }
+
+  // ===========================================================================
+  // SECTION 6: ADMIN PROFILE PAGE (MATCHING APP PROFILE LAYOUT)
+  // ===========================================================================
+  Future<void> _pickAdminProfileAvatar() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 420,
+        maxHeight: 420,
+        imageQuality: 82,
+      );
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        await widget.appState.setAdminAvatar(base64Encode(bytes));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')),
+        );
+      }
+    }
+  }
+
+  void _openEditAdminProfileDialog(BuildContext context) {
+    final state = widget.appState;
+    final nameCtrl = TextEditingController(
+      text: state.adminName ?? state.adminUsername ?? '',
+    );
+    final phoneCtrl = TextEditingController(text: state.adminPhone);
+    final addressCtrl = TextEditingController(text: state.adminAddress);
+    bool saving = false;
+    String? dialogError;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final isNarrow = MediaQuery.of(ctx).size.width < 600;
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isNarrow ? 16 : 40,
+              vertical: 24,
+            ),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.edit_note_rounded, color: Color(0xFF7C3AED)),
+                SizedBox(width: 8),
+                Expanded(child: Text('Edit Personal Details')),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.redAccent),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name *',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone Number',
+                        prefixIcon: Icon(Icons.phone_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: addressCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Address / Campus Location',
+                        prefixIcon: Icon(Icons.location_on_outlined),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (nameCtrl.text.trim().isEmpty) {
+                          setDialogState(
+                              () => dialogError = 'Full Name cannot be empty.');
+                          return;
+                        }
+                        setDialogState(() {
+                          saving = true;
+                          dialogError = null;
+                        });
+                        final err = await state.updateAdminProfile(
+                          name: nameCtrl.text,
+                          phone: phoneCtrl.text,
+                          address: addressCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        if (err != null) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogError = err;
+                          });
+                          return;
+                        }
+                        Navigator.of(ctx).pop();
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Personal details updated!'),
+                              backgroundColor: Color(0xFF10B981),
+                            ),
+                          );
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Save Changes'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAdminProfileSection(BuildContext context, bool isMobile) {
+    final state = widget.appState;
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final dividerColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    const primaryAccent = Color(0xFF7C3AED);
+
+    final displayName = state.adminName ?? state.adminUsername ?? 'Admin';
+    final username = state.adminUsername ?? 'admin';
+    final email = state.adminEmail ?? 'admin@festivalbuddy.live';
+    final initial =
+        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'A';
+    final Uint8List? avatarBytes = decodeBase64Cached(state.adminAvatarBase64);
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          children: [
+            // 1. Profile Banner Card (matches mobile app's _buildProfileBanner)
+            Card(
+              child: Padding(
+                padding: EdgeInsets.all(isMobile ? 16 : 22),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: 'Tap to change profile picture',
+                      child: GestureDetector(
+                        onTap: _pickAdminProfileAvatar,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: isMobile ? 60 : 68,
+                              height: isMobile ? 60 : 68,
+                              decoration: BoxDecoration(
+                                color: primaryAccent.withValues(alpha: 0.16),
+                                shape: BoxShape.circle,
+                                border:
+                                    Border.all(color: primaryAccent, width: 2.2),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        primaryAccent.withValues(alpha: 0.25),
+                                    blurRadius: 10,
+                                  ),
+                                ],
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: avatarBytes != null
+                                  ? Image.memory(
+                                      avatarBytes,
+                                      fit: BoxFit.cover,
+                                      gaplessPlayback: true,
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        initial,
+                                        style: TextStyle(
+                                          fontSize: isMobile ? 22 : 26,
+                                          fontWeight: FontWeight.w900,
+                                          color: primaryAccent,
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF2E93),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFF1E293B)
+                                        : Colors.white,
+                                    width: 1.8,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  color: Colors.white,
+                                  size: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Text(
+                              'ADMINISTRATOR • VERIFIED',
+                              style: TextStyle(
+                                color: Color(0xFF10B981),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            displayName,
+                            style: TextStyle(
+                              fontSize: isMobile ? 18 : 21,
+                              fontWeight: FontWeight.w900,
+                              color: primaryText,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '$email • Signed in via Email & Password (Argon2id)',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: secondaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // 2. Personal Details Header + Edit Button (matches app)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'PERSONAL DETAILS',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                    color: primaryAccent,
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openEditAdminProfileDialog(context),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: primaryAccent,
+                    side: BorderSide(
+                        color: primaryAccent.withValues(alpha: 0.55)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text(
+                    'EDIT',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // 3. Personal Details Card (matches app's _buildDetailTile rows)
+            Card(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 14 : 18,
+                  vertical: 8,
+                ),
+                child: Column(
+                  children: [
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.alternate_email_rounded,
+                      label: 'Admin Username',
+                      value: '@$username',
+                      iconColor: const Color(0xFF0284C7),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.badge_outlined,
+                      label: 'Full Name',
+                      value: displayName,
+                      iconColor: const Color(0xFFFF2E93),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.email_outlined,
+                      label: 'Email Address',
+                      value: email,
+                      iconColor: const Color(0xFFF59E0B),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.phone_outlined,
+                      label: 'Phone Number',
+                      value: state.adminPhone,
+                      iconColor: const Color(0xFF10B981),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.location_on_outlined,
+                      label: 'Address / Campus',
+                      value: state.adminAddress,
+                      iconColor: primaryAccent,
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.shield_outlined,
+                      label: 'Role & Session Security',
+                      value:
+                          'System Administrator • Argon2id + Multi-Device Token',
+                      iconColor: const Color(0xFF10B981),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            // 4. Prominent Log Out Action Button (matches mobile app's red Sign Out button)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _handleAdminLogout,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  backgroundColor: Colors.redAccent.withValues(alpha: 0.08),
+                  side: BorderSide(
+                    color: Colors.redAccent.withValues(alpha: 0.6),
+                    width: 1.4,
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.logout_rounded, size: 19),
+                label: const Text(
+                  'LOG OUT OF ADMIN CONSOLE',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminProfileDetailTile({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color iconColor,
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: iconColor.withValues(alpha: 0.35)),
+            ),
+            child: Icon(icon, color: iconColor, size: 19),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                    color: secondaryText,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: primaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

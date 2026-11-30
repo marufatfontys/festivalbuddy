@@ -395,9 +395,22 @@ async function ensureDbInitialized() {
           password_hash TEXT NOT NULL,
           role TEXT NOT NULL DEFAULT 'admin',
           status TEXT NOT NULL DEFAULT 'active',
+          phone TEXT DEFAULT '+31 40 000 0000',
+          address TEXT DEFAULT 'Fontys ICT, Eindhoven, Netherlands',
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+
+      try {
+        await dbRun(
+          `ALTER TABLE admin_accounts ADD COLUMN phone TEXT DEFAULT '+31 40 000 0000'`
+        );
+      } catch (_) {}
+      try {
+        await dbRun(
+          `ALTER TABLE admin_accounts ADD COLUMN address TEXT DEFAULT 'Fontys ICT, Eindhoven, Netherlands'`
+        );
+      } catch (_) {}
 
       const defaultAdmins = [
         [
@@ -1242,14 +1255,18 @@ async function resolveAuthenticatedUser(req) {
   );
   if (!user || user.status !== 'active') return null;
 
-  let displayName = null;
+  let adminProfile = null;
   if (user.role === 'admin') {
     const adminRow = await dbGet(
-      `SELECT name FROM admin_accounts WHERE id = ?`,
+      `SELECT name, phone, address FROM admin_accounts WHERE id = ?`,
       [user.id]
     );
-    if (adminRow && adminRow.name) {
-      displayName = adminRow.name;
+    if (adminRow) {
+      adminProfile = {
+        name: adminRow.name || user.username,
+        phone: adminRow.phone || '+31 40 000 0000',
+        address: adminRow.address || 'Fontys ICT, Eindhoven, Netherlands',
+      };
     }
   }
 
@@ -1257,7 +1274,7 @@ async function resolveAuthenticatedUser(req) {
     id: user.id,
     email: user.email,
     username: user.username,
-    ...(displayName ? { name: displayName } : {}),
+    ...(adminProfile || {}),
     role: user.role,
   };
 }
@@ -1529,18 +1546,22 @@ async function verifyLoginCredentials(normalizedIdentifier, password, loginError
     [user.id]
   );
 
-  let displayName = null;
+  let adminProfile = null;
   if (user.role === 'admin') {
     const adminRow = await dbGet(
-      `SELECT name FROM admin_accounts WHERE id = ?`,
+      `SELECT name, phone, address FROM admin_accounts WHERE id = ?`,
       [user.id]
     );
-    if (adminRow && adminRow.name) {
-      displayName = adminRow.name;
+    if (adminRow) {
+      adminProfile = {
+        name: adminRow.name || user.username,
+        phone: adminRow.phone || '+31 40 000 0000',
+        address: adminRow.address || 'Fontys ICT, Eindhoven, Netherlands',
+      };
     }
   }
 
-  return { status: 200, user, displayName };
+  return { status: 200, user, adminProfile };
 }
 
 // Login (Argon2id + 5-attempt 15-min lockout protection; accepts email or username)
@@ -1575,7 +1596,7 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(check.status).json({ error: check.error });
     }
 
-    const { user, displayName } = check;
+    const { user, adminProfile } = check;
     logSecurityEvent('credential_check_succeeded', user.id);
     const token = await issueAuthSession(req, user.id);
 
@@ -1586,7 +1607,7 @@ app.post('/api/auth/login', async (req, res) => {
         id: user.id,
         email: user.email,
         username: user.username,
-        ...(displayName ? { name: displayName } : {}),
+        ...(adminProfile || {}),
         role: user.role,
       },
     });
@@ -1630,7 +1651,7 @@ app.post('/api/auth/admin/login', async (req, res) => {
       return res.status(check.status).json({ error: check.error });
     }
 
-    const { user, displayName } = check;
+    const { user, adminProfile } = check;
     if (user.role !== 'admin') {
       logSecurityEvent('admin_login_denied_non_admin', user.id);
       return res.status(403).json({
@@ -1646,15 +1667,59 @@ app.post('/api/auth/admin/login', async (req, res) => {
       token,
       user: {
         id: user.id,
-        name: displayName || user.username,
+        name: adminProfile?.name || user.username,
         email: user.email,
         username: user.username,
+        phone: adminProfile?.phone || '+31 40 000 0000',
+        address: adminProfile?.address || 'Fontys ICT, Eindhoven, Netherlands',
         role: 'admin',
       },
     });
   } catch (error) {
     console.error('Admin login failed:', error.code || error.message || 'UNKNOWN');
     return res.status(500).json({ error: 'Admin login could not be completed.' });
+  }
+});
+
+// Update Logged-in Admin Profile Details
+app.put('/api/auth/admin/profile', requireRole('admin'), async (req, res) => {
+  const { name, phone, address } = req.body || {};
+  const cleanName =
+    typeof name === 'string' && name.trim()
+      ? name.trim().slice(0, 80)
+      : req.authUser.name || req.authUser.username;
+  const cleanPhone =
+    typeof phone === 'string'
+      ? phone.trim().slice(0, 40)
+      : req.authUser.phone || '+31 40 000 0000';
+  const cleanAddress =
+    typeof address === 'string'
+      ? address.trim().slice(0, 120)
+      : req.authUser.address || 'Fontys ICT, Eindhoven, Netherlands';
+
+  try {
+    await dbRun(
+      `UPDATE admin_accounts
+       SET name = ?, phone = ?, address = ?
+       WHERE id = ?`,
+      [cleanName, cleanPhone, cleanAddress, req.authUser.id]
+    );
+    logSecurityEvent('admin_profile_updated', req.authUser.id);
+    return res.status(200).json({
+      message: 'Admin profile updated.',
+      user: {
+        id: req.authUser.id,
+        name: cleanName,
+        username: req.authUser.username,
+        email: req.authUser.email,
+        phone: cleanPhone,
+        address: cleanAddress,
+        role: 'admin',
+      },
+    });
+  } catch (error) {
+    console.error('Admin profile update failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not update admin profile.' });
   }
 });
 

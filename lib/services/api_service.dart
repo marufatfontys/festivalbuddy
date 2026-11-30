@@ -566,6 +566,34 @@ User question: $message
     }
   }
 
+  static Future<AuthApiResult> authUpdateAdminProfile({
+    required String name,
+    required String phone,
+    required String address,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/admin/profile');
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'name': name.trim(),
+              'phone': phone.trim(),
+              'address': address.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
   static Future<AuthApiResult> authMe(String token) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/me');

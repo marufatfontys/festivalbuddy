@@ -1968,6 +1968,9 @@ class AppState extends ChangeNotifier {
   String? adminName;
   String? adminUsername;
   String? adminEmail;
+  String adminPhone = '+31 40 000 0000';
+  String adminAddress = 'Fontys ICT, Eindhoven, Netherlands';
+  String? adminAvatarBase64;
 
   void _syncApiAuthToken() {
     if (kIsWeb && isAdminAuthenticated && adminSessionToken != null) {
@@ -2240,6 +2243,15 @@ class AppState extends ChangeNotifier {
             adminUsername ??
             prefs.getString('saved_admin_name') ??
             'Admin';
+        adminPhone = (res.user!['phone'] as String?) ??
+            prefs.getString('saved_admin_phone') ??
+            '+31 40 000 0000';
+        adminAddress = (res.user!['address'] as String?) ??
+            prefs.getString('saved_admin_address') ??
+            'Fontys ICT, Eindhoven, Netherlands';
+        final avatarKey =
+            'saved_admin_avatar_${(adminUsername ?? 'admin').toLowerCase()}';
+        adminAvatarBase64 = prefs.getString(avatarKey);
         _currentUserEmail = adminEmail;
         _syncApiAuthToken();
         notifyListeners();
@@ -2250,6 +2262,8 @@ class AppState extends ChangeNotifier {
       await prefs.remove('saved_admin_name');
       await prefs.remove('saved_admin_username');
       await prefs.remove('saved_admin_email');
+      await prefs.remove('saved_admin_phone');
+      await prefs.remove('saved_admin_address');
     } catch (_) {}
 
     isAdminAuthenticated = false;
@@ -2257,6 +2271,7 @@ class AppState extends ChangeNotifier {
     adminName = null;
     adminUsername = null;
     adminEmail = null;
+    adminAvatarBase64 = null;
     _syncApiAuthToken();
     notifyListeners();
     return false;
@@ -2279,6 +2294,9 @@ class AppState extends ChangeNotifier {
     adminUsername = res.user!['username'] as String?;
     adminEmail = res.user!['email'] as String?;
     adminName = (res.user!['name'] as String?) ?? adminUsername ?? 'Admin';
+    adminPhone = (res.user!['phone'] as String?) ?? '+31 40 000 0000';
+    adminAddress = (res.user!['address'] as String?) ??
+        'Fontys ICT, Eindhoven, Netherlands';
     _currentUserEmail = adminEmail;
     _syncApiAuthToken();
 
@@ -2294,6 +2312,11 @@ class AppState extends ChangeNotifier {
       if (adminEmail != null) {
         await prefs.setString('saved_admin_email', adminEmail!);
       }
+      await prefs.setString('saved_admin_phone', adminPhone);
+      await prefs.setString('saved_admin_address', adminAddress);
+      final avatarKey =
+          'saved_admin_avatar_${(adminUsername ?? 'admin').toLowerCase()}';
+      adminAvatarBase64 = prefs.getString(avatarKey);
     } catch (_) {}
 
     _addAuditLog(
@@ -2307,6 +2330,59 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  Future<void> setAdminAvatar(String? base64) async {
+    adminAvatarBase64 = base64;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final avatarKey =
+          'saved_admin_avatar_${(adminUsername ?? 'admin').toLowerCase()}';
+      if (base64 == null) {
+        await prefs.remove(avatarKey);
+      } else {
+        await prefs.setString(avatarKey, base64);
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<String?> updateAdminProfile({
+    required String name,
+    required String phone,
+    required String address,
+  }) async {
+    final cleanName = sanitizeAndValidateInput(name, maxLength: 80);
+    final cleanPhone = sanitizeAndValidateInput(phone, maxLength: 40);
+    final cleanAddress = sanitizeAndValidateInput(address, maxLength: 120);
+    final res = await ApiService.authUpdateAdminProfile(
+      name: cleanName.isNotEmpty ? cleanName : (adminName ?? 'Admin'),
+      phone: cleanPhone,
+      address: cleanAddress,
+    );
+    if (!res.ok) {
+      return res.error ?? 'Could not update admin profile.';
+    }
+    adminName = (res.user?['name'] as String?) ??
+        (cleanName.isNotEmpty ? cleanName : adminName);
+    adminPhone = (res.user?['phone'] as String?) ?? cleanPhone;
+    adminAddress = (res.user?['address'] as String?) ?? cleanAddress;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (adminName != null) {
+        await prefs.setString('saved_admin_name', adminName!);
+      }
+      await prefs.setString('saved_admin_phone', adminPhone);
+      await prefs.setString('saved_admin_address', adminAddress);
+    } catch (_) {}
+    _addAuditLog(
+      category: 'ADMIN_PROFILE_UPDATED',
+      actor: adminEmail ?? 'admin@festivalbuddy.live',
+      action: 'Updated administrator personal details.',
+      severity: 'INFO',
+    );
+    notifyListeners();
+    return null;
+  }
+
   Future<void> logoutAdmin() async {
     final tokenToRevoke = adminSessionToken;
     final actor = adminEmail;
@@ -2315,6 +2391,7 @@ class AppState extends ChangeNotifier {
     adminName = null;
     adminUsername = null;
     adminEmail = null;
+    adminAvatarBase64 = null;
     _currentUserEmail = null;
     _syncApiAuthToken();
 
@@ -2328,6 +2405,8 @@ class AppState extends ChangeNotifier {
       await prefs.remove('saved_admin_name');
       await prefs.remove('saved_admin_username');
       await prefs.remove('saved_admin_email');
+      await prefs.remove('saved_admin_phone');
+      await prefs.remove('saved_admin_address');
     } catch (_) {}
 
     if (actor != null) {
