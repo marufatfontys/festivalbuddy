@@ -422,6 +422,10 @@ class AppState extends ChangeNotifier {
     _friendGroups.clear();
     _liveLocationTimer?.cancel();
     _liveLocationTimer = null;
+    for (final t in _chatLiveLocationTimers.values) {
+      t.cancel();
+    }
+    _chatLiveLocationTimers.clear();
     isSharingLocationWithFriends = false;
     locationShareExpiresAt = null;
   }
@@ -2169,6 +2173,10 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _cloudSyncPollTimer?.cancel();
     _liveLocationTimer?.cancel();
+    for (final t in _chatLiveLocationTimers.values) {
+      t.cancel();
+    }
+    _chatLiveLocationTimers.clear();
     super.dispose();
   }
 
@@ -3246,6 +3254,80 @@ class AppState extends ChangeNotifier {
       _friendGroups.removeWhere((g) => g.id == groupId);
       notifyListeners();
     }
+    return ok;
+  }
+
+  final Map<String, Timer> _chatLiveLocationTimers = {};
+
+  Future<ChatMessage?> startChatLiveLocation({
+    required String groupId,
+    required double latitude,
+    required double longitude,
+    required int? durationMinutes,
+    required String durationLabel,
+    String caption = '',
+  }) async {
+    final saved = await ApiService.sendSocialMessage(
+      groupId,
+      text: sanitizeAndValidateInput(caption, maxLength: 300),
+      sharedLocationLabel: 'Live location • $durationLabel',
+      latitude: latitude,
+      longitude: longitude,
+      isLiveLocation: true,
+      durationMinutes: durationMinutes,
+      liveDurationLabel: durationLabel,
+    );
+    if (saved == null) return null;
+
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group != null) {
+      group.messages.add(saved);
+    }
+    notifyListeners();
+
+    final msgId = saved.id;
+    final expiresAt = saved.liveExpiresAt;
+    _chatLiveLocationTimers[msgId]?.cancel();
+    _chatLiveLocationTimers[msgId] = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) async {
+        if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+          _chatLiveLocationTimers.remove(msgId)?.cancel();
+          return;
+        }
+        if (expiresAt != null && DateTime.now().isAfter(expiresAt)) {
+          await stopChatLiveLocation(groupId: groupId, messageId: msgId);
+          return;
+        }
+        try {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 6),
+            ),
+          );
+          await ApiService.updateMessageLiveLocation(
+            groupId: groupId,
+            messageId: msgId,
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+          );
+        } catch (_) {}
+      },
+    );
+    return saved;
+  }
+
+  Future<bool> stopChatLiveLocation({
+    required String groupId,
+    required String messageId,
+  }) async {
+    _chatLiveLocationTimers.remove(messageId)?.cancel();
+    final ok = await ApiService.stopMessageLiveLocation(
+      groupId: groupId,
+      messageId: messageId,
+    );
+    await refreshGroupMessages(groupId);
     return ok;
   }
 

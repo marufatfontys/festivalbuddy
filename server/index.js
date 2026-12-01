@@ -7,7 +7,8 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = require('node:crypto');
+const crypto = require('node:crypto');
+const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = crypto;
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -611,9 +612,21 @@ async function ensureDbInitialized() {
           sharedLocationLabel TEXT,
           latitude REAL,
           longitude REAL,
+          isLiveLocation INTEGER NOT NULL DEFAULT 0,
+          liveExpiresAt INTEGER,
+          liveStoppedAt TEXT,
+          liveDurationLabel TEXT,
           createdAt TEXT NOT NULL
         )
       `);
+      for (const colSql of [
+        'ALTER TABLE chat_messages ADD COLUMN isLiveLocation INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE chat_messages ADD COLUMN liveExpiresAt INTEGER',
+        'ALTER TABLE chat_messages ADD COLUMN liveStoppedAt TEXT',
+        'ALTER TABLE chat_messages ADD COLUMN liveDurationLabel TEXT',
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
       try {
         await dbRun('CREATE INDEX IF NOT EXISTS idx_chat_messages_group ON chat_messages(groupId, createdAt)');
       } catch (_) {}
@@ -1917,30 +1930,46 @@ app.get('/api/social/groups/:groupId/messages', async (req, res) => {
       return res.status(403).json({ error: 'You are not a member of this chat.' });
     }
     const rows = await dbAll(
-      `SELECT id, groupId, senderEmail, senderName, text, sharedLocationLabel, latitude, longitude, createdAt
+      `SELECT id, groupId, senderEmail, senderName, text, sharedLocationLabel,
+              latitude, longitude, isLiveLocation, liveExpiresAt, liveStoppedAt,
+              liveDurationLabel, createdAt
        FROM chat_messages
        WHERE groupId = ?
        ORDER BY createdAt ASC`,
       [groupId]
     );
-    res.json(rows.map(r => ({
-      id: r.id,
-      groupId: r.groupId,
-      senderEmail: r.senderEmail,
-      senderName: r.senderName,
-      isMe: String(r.senderEmail).toLowerCase() === myEmail,
-      text: r.text,
-      sharedLocationLabel: r.sharedLocationLabel || null,
-      latitude: r.latitude != null ? Number(r.latitude) : null,
-      longitude: r.longitude != null ? Number(r.longitude) : null,
-      timestamp: r.createdAt,
-    })));
+    const nowMs = Date.now();
+    res.json(rows.map(r => {
+      const isLive = Number(r.isLiveLocation) === 1;
+      const isLiveActive = Boolean(
+        isLive &&
+        !r.liveStoppedAt &&
+        (r.liveExpiresAt == null || Number(r.liveExpiresAt) > nowMs)
+      );
+      return {
+        id: r.id,
+        groupId: r.groupId,
+        senderEmail: r.senderEmail,
+        senderName: r.senderName,
+        isMe: String(r.senderEmail).toLowerCase() === myEmail,
+        text: r.text,
+        sharedLocationLabel: r.sharedLocationLabel || null,
+        latitude: r.latitude != null ? Number(r.latitude) : null,
+        longitude: r.longitude != null ? Number(r.longitude) : null,
+        isLiveLocation: isLive,
+        isLiveActive,
+        liveExpiresAt: r.liveExpiresAt != null ? new Date(Number(r.liveExpiresAt)).toISOString() : null,
+        liveStoppedAt: r.liveStoppedAt || null,
+        liveDurationLabel: r.liveDurationLabel || null,
+        timestamp: r.createdAt,
+      };
+    }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Send a text or location-pin message
+// Send a text or location-pin / live-location message
 app.post('/api/social/groups/:groupId/messages', async (req, res) => {
   try {
     const user = await resolveAuthenticatedUser(req);
@@ -1981,7 +2010,17 @@ app.post('/api/social/groups/:groupId/messages', async (req, res) => {
       : null;
     const latitude = body.latitude != null ? Number(body.latitude) : null;
     const longitude = body.longitude != null ? Number(body.longitude) : null;
-    if (!text && !sharedLocationLabel) {
+    const isLiveLocation = Boolean(body.isLiveLocation);
+    const durationMinutes = body.durationMinutes != null ? Number(body.durationMinutes) : null;
+    const liveDurationLabel = typeof body.liveDurationLabel === 'string' && body.liveDurationLabel.trim()
+      ? body.liveDurationLabel.trim().slice(0, 40)
+      : (isLiveLocation ? (durationMinutes ? `${durationMinutes} min` : 'Until stopped') : null);
+    const nowMs = Date.now();
+    const liveExpiresAt = (isLiveLocation && durationMinutes != null && durationMinutes > 0)
+      ? nowMs + durationMinutes * 60 * 1000
+      : null;
+
+    if (!text && !sharedLocationLabel && !isLiveLocation) {
       return res.status(400).json({ error: 'Message text or location is required.' });
     }
 
@@ -1993,13 +2032,28 @@ app.post('/api/social/groups/:groupId/messages', async (req, res) => {
       ? visitorRow.name
       : (user.name || user.username || myEmail.split('@')[0]);
 
-    const msgId = `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    const nowIso = new Date().toISOString();
+    const msgId = `msg_${nowMs}_${crypto.randomBytes(4).toString('hex')}`;
+    const nowIso = new Date(nowMs).toISOString();
 
     await dbRun(
-      `INSERT INTO chat_messages (id, groupId, senderEmail, senderName, text, sharedLocationLabel, latitude, longitude, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [msgId, groupId, myEmail, senderName, text, sharedLocationLabel, latitude, longitude, nowIso]
+      `INSERT INTO chat_messages (
+         id, groupId, senderEmail, senderName, text, sharedLocationLabel,
+         latitude, longitude, isLiveLocation, liveExpiresAt, liveStoppedAt, liveDurationLabel, createdAt
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [
+        msgId,
+        groupId,
+        myEmail,
+        senderName,
+        text,
+        sharedLocationLabel,
+        latitude,
+        longitude,
+        isLiveLocation ? 1 : 0,
+        liveExpiresAt,
+        liveDurationLabel,
+        nowIso
+      ]
     );
 
     res.status(201).json({
@@ -2012,8 +2066,62 @@ app.post('/api/social/groups/:groupId/messages', async (req, res) => {
       sharedLocationLabel,
       latitude,
       longitude,
+      isLiveLocation,
+      isLiveActive: isLiveLocation,
+      liveExpiresAt: liveExpiresAt != null ? new Date(liveExpiresAt).toISOString() : null,
+      liveStoppedAt: null,
+      liveDurationLabel,
       timestamp: nowIso,
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update coordinates for an active per-chat live location message
+app.put('/api/social/groups/:groupId/messages/:messageId/location', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId, messageId } = req.params;
+    const body = req.body || {};
+    const latitude = body.latitude != null ? Number(body.latitude) : null;
+    const longitude = body.longitude != null ? Number(body.longitude) : null;
+    if (latitude == null || longitude == null) {
+      return res.status(400).json({ error: 'latitude and longitude are required.' });
+    }
+    await dbRun(
+      `UPDATE chat_messages
+       SET latitude = ?, longitude = ?
+       WHERE id = ? AND groupId = ? AND LOWER(senderEmail) = ? AND isLiveLocation = 1 AND liveStoppedAt IS NULL`,
+      [latitude, longitude, messageId, groupId, myEmail]
+    );
+    res.json({ ok: true, messageId, latitude, longitude });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Stop sharing a per-chat live location message
+app.post('/api/social/groups/:groupId/messages/:messageId/stop-live', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId, messageId } = req.params;
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      `UPDATE chat_messages
+       SET liveStoppedAt = COALESCE(liveStoppedAt, ?)
+       WHERE id = ? AND groupId = ? AND LOWER(senderEmail) = ? AND isLiveLocation = 1`,
+      [nowIso, messageId, groupId, myEmail]
+    );
+    res.json({ ok: true, messageId, liveStoppedAt: nowIso });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

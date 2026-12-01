@@ -1159,6 +1159,9 @@ User question: $message
     String? sharedLocationLabel,
     double? latitude,
     double? longitude,
+    bool isLiveLocation = false,
+    int? durationMinutes,
+    String? liveDurationLabel,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages');
@@ -1171,6 +1174,9 @@ User question: $message
               'sharedLocationLabel': ?sharedLocationLabel,
               'latitude': ?latitude,
               'longitude': ?longitude,
+              if (isLiveLocation) 'isLiveLocation': true,
+              'durationMinutes': ?durationMinutes,
+              'liveDurationLabel': ?liveDurationLabel,
             }),
           )
           .timeout(const Duration(seconds: 10));
@@ -1180,6 +1186,46 @@ User question: $message
       }
     } catch (_) {}
     return null;
+  }
+
+  static Future<bool> updateMessageLiveLocation({
+    required String groupId,
+    required String messageId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages/${Uri.encodeComponent(messageId)}/location',
+      );
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'latitude': latitude, 'longitude': longitude}),
+          )
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> stopMessageLiveLocation({
+    required String groupId,
+    required String messageId,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages/${Uri.encodeComponent(messageId)}/stop-live',
+      );
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<({bool ok, DateTime? expiresAt})> updateLiveLocation({

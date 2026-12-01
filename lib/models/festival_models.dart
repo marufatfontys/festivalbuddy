@@ -777,6 +777,11 @@ class ChatMessage {
     this.sharedLocationLabel,
     this.latitude,
     this.longitude,
+    this.isLiveLocation = false,
+    this.isLiveActive = false,
+    this.liveExpiresAt,
+    this.liveStoppedAt,
+    this.liveDurationLabel,
   });
 
   final String id;
@@ -788,8 +793,29 @@ class ChatMessage {
   final String? sharedLocationLabel;
   final double? latitude;
   final double? longitude;
+  final bool isLiveLocation;
+  final bool isLiveActive;
+  final DateTime? liveExpiresAt;
+  final DateTime? liveStoppedAt;
+  final String? liveDurationLabel;
+
+  bool get isCurrentlyLive {
+    if (!isLiveLocation || liveStoppedAt != null) return false;
+    if (liveExpiresAt == null) return isLiveActive;
+    return liveExpiresAt!.isAfter(DateTime.now());
+  }
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final isLive = json['isLiveLocation'] == true || json['isLiveLocation'] == 1;
+    final expiresAt = json['liveExpiresAt'] != null
+        ? DateTime.tryParse(json['liveExpiresAt'] as String)
+        : null;
+    final stoppedAt = json['liveStoppedAt'] != null
+        ? DateTime.tryParse(json['liveStoppedAt'] as String)
+        : null;
+    final active = json['isLiveActive'] == true ||
+        (isLive && stoppedAt == null && (expiresAt == null || expiresAt.isAfter(DateTime.now())));
+
     return ChatMessage(
       id: json['id'] as String? ?? '',
       senderEmail: json['senderEmail'] as String? ?? '',
@@ -802,6 +828,11 @@ class ChatMessage {
       sharedLocationLabel: json['sharedLocationLabel'] as String?,
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
+      isLiveLocation: isLive,
+      isLiveActive: active,
+      liveExpiresAt: expiresAt,
+      liveStoppedAt: stoppedAt,
+      liveDurationLabel: json['liveDurationLabel'] as String?,
     );
   }
 }

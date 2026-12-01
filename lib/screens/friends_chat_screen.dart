@@ -371,98 +371,6 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
     nameCtrl.dispose();
   }
 
-  Widget _buildLocationSharingCard(bool isDark) {
-    final appState = widget.appState;
-    final sharing = appState.isSharingLocationWithFriends;
-    final selectedDur = appState.locationShareDurationMinutes;
-    final expiresAt = appState.locationShareExpiresAt;
-
-    String statusLine;
-    if (!sharing) {
-      statusLine = 'Hidden from friends';
-    } else if (expiresAt == null) {
-      statusLine = 'Live GPS active • Until stopped';
-    } else {
-      final mins = expiresAt.difference(DateTime.now()).inMinutes.clamp(0, 999);
-      statusLine = 'Live GPS active • ~$mins min left';
-    }
-
-    return PixelCard(
-      strokeColor: sharing ? ArcadeStyle.green : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan),
-      strokeWidth: 1.8,
-      fillColor: Colors.transparent,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                sharing ? Icons.location_on_rounded : Icons.location_off_rounded,
-                color: sharing ? ArcadeStyle.green : Colors.grey,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Share My Location',
-                      style: ArcadeStyle.pixel(
-                        fontSize: 11,
-                        color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      statusLine,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: sharing
-                            ? ArcadeStyle.green
-                            : (isDark ? Colors.white60 : ArcadeStyle.daylightTextSecondary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Switch(
-                value: sharing,
-                activeThumbColor: ArcadeStyle.green,
-                onChanged: (val) => appState.setLocationSharingWithFriends(val),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final opt in const [
-                (label: '15 min', mins: 15),
-                (label: '30 min', mins: 30),
-                (label: '1 hour', mins: 60),
-                (label: 'Until stopped', mins: null),
-              ])
-                ChoiceChip(
-                  label: Text(opt.label, style: const TextStyle(fontSize: 11)),
-                  selected: selectedDur == opt.mins,
-                  onSelected: (_) {
-                    appState.setLocationSharingWithFriends(
-                      true,
-                      durationMinutes: opt.mins,
-                      updateDuration: true,
-                    );
-                  },
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildAvatar(BuddyFriend friend) {
     if (friend.avatarBase64 != null && friend.avatarBase64!.isNotEmpty) {
       try {
@@ -532,10 +440,6 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-
-              // Opt-in Timed Live Location Sharing
-              _buildLocationSharingCard(isDark),
               const SizedBox(height: 14),
 
               // Friends / Groups Segmented Toggle
@@ -888,47 +792,364 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
     }
   }
 
-  Future<void> _shareLocationPin() async {
-    if (_sharingPin) return;
-    setState(() => _sharingPin = true);
-    try {
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
-      }
-      if (perm != LocationPermission.whileInUse &&
-          perm != LocationPermission.always) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Location permission is required to drop a pin.')),
-          );
-        }
-        return;
-      }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 8),
-        ),
-      );
-      await widget.appState.sendGroupMessage(
-        groupId: widget.groupId,
-        text: 'Shared my live location pin',
-        sharedLocationLabel:
-            '📍 Live Pin (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})',
-        latitude: pos.latitude,
-        longitude: pos.longitude,
-      );
-      _scrollToBottom();
-    } catch (_) {
+  Future<Position?> _getCurrentPosition() async {
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm != LocationPermission.whileInUse &&
+        perm != LocationPermission.always) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not get GPS location right now.')),
+          const SnackBar(content: Text('Location permission is required.')),
         );
       }
-    } finally {
+      return null;
+    }
+    return Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 8),
+      ),
+    );
+  }
+
+  Future<void> _openAttachmentSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.pop(ctx, 'location'),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF2C2C2E)
+                              : const Color(0xFFE8F5E9),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.location_on_rounded,
+                          color: Color(0xFF22C55E),
+                          size: 30,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Location',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == 'location' && mounted) {
+      await _openSendLocationSheet();
+    }
+  }
+
+  Future<void> _openSendLocationSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    setState(() => _sharingPin = true);
+    Position? pos;
+    try {
+      pos = await _getCurrentPosition();
+    } catch (_) {} finally {
       if (mounted) setState(() => _sharingPin = false);
     }
+    if (!mounted) return;
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not get GPS location right now.')),
+      );
+      return;
+    }
+    final currentPos = pos;
+
+    final mode = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF141416) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                  const Text(
+                    'Send location',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: SizedBox(
+                  height: 190,
+                  width: double.infinity,
+                  child: _StaticMapPreviewCard(
+                    latitude: currentPos.latitude,
+                    longitude: currentPos.longitude,
+                    avatarBase64: widget.appState.visitorAvatarBase64,
+                    initial: widget.appState.visitorName.isNotEmpty
+                        ? widget.appState.visitorName[0].toUpperCase()
+                        : 'M',
+                    isLive: true,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E1E22) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.sensors_rounded, color: Color(0xFF22C55E)),
+                      title: const Text(
+                        'Share live location',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: const Text(
+                        'Choose duration (15 min, 30 min, 1 hour, until stopped)',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      onTap: () => Navigator.pop(ctx, 'live'),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.my_location_rounded, color: Color(0xFF38BDF8)),
+                      title: const Text(
+                        'Send your current location',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${currentPos.latitude.toStringAsFixed(5)}, ${currentPos.longitude.toStringAsFixed(5)}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onTap: () => Navigator.pop(ctx, 'pin'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted || mode == null) return;
+    if (mode == 'pin') {
+      await widget.appState.sendGroupMessage(
+        groupId: widget.groupId,
+        text: '',
+        sharedLocationLabel:
+            'Current location (${currentPos.latitude.toStringAsFixed(4)}, ${currentPos.longitude.toStringAsFixed(4)})',
+        latitude: currentPos.latitude,
+        longitude: currentPos.longitude,
+      );
+      _scrollToBottom();
+    } else if (mode == 'live') {
+      await _openLiveDurationPicker(currentPos);
+    }
+  }
+
+  Future<void> _openLiveDurationPicker(Position pos) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const options = [
+      (label: '15 minutes', shortLabel: '15 min', mins: 15),
+      (label: '30 minutes', shortLabel: '30 min', mins: 30),
+      (label: '1 hour', shortLabel: '1 hour', mins: 60),
+      (label: 'Until stopped', shortLabel: 'until stopped', mins: null),
+    ];
+    int selectedIdx = 2; // Default 1 hour like WhatsApp
+    final captionCtrl = TextEditingController();
+    final wheelCtrl = FixedExtentScrollController(initialItem: selectedIdx);
+
+    final result = await showModalBottomSheet<({int? mins, String label, String caption})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF141416) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            14,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const SizedBox(width: 40),
+                  const Text(
+                    'Share live location',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 150,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.09)
+                            : Colors.black.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                    ),
+                    ListWheelScrollView.useDelegate(
+                      controller: wheelCtrl,
+                      itemExtent: 44,
+                      physics: const FixedExtentScrollPhysics(),
+                      perspective: 0.002,
+                      onSelectedItemChanged: (idx) =>
+                          setSheetState(() => selectedIdx = idx),
+                      childDelegate: ListWheelChildBuilderDelegate(
+                        childCount: options.length,
+                        builder: (ctx, idx) {
+                          final active = idx == selectedIdx;
+                          return Center(
+                            child: Text(
+                              options[idx].label,
+                              style: TextStyle(
+                                fontSize: active ? 20 : 16,
+                                fontWeight:
+                                    active ? FontWeight.w700 : FontWeight.w400,
+                                color: active
+                                    ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                                    : (isDark ? Colors.white38 : Colors.black38),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: captionCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Add a caption',
+                        filled: true,
+                        fillColor: isDark
+                            ? const Color(0xFF26262A)
+                            : const Color(0xFFF1F5F9),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  InkWell(
+                    onTap: () {
+                      final chosen = options[selectedIdx];
+                      Navigator.pop(ctx, (
+                        mins: chosen.mins,
+                        label: chosen.shortLabel,
+                        caption: captionCtrl.text.trim(),
+                      ));
+                    },
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.send_rounded,
+                        color: Colors.black,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    captionCtrl.dispose();
+    wheelCtrl.dispose();
+
+    if (result == null || !mounted) return;
+    await widget.appState.startChatLiveLocation(
+      groupId: widget.groupId,
+      latitude: pos.latitude,
+      longitude: pos.longitude,
+      durationMinutes: result.mins,
+      durationLabel: result.label,
+      caption: result.caption,
+    );
+    _scrollToBottom();
   }
 
   Future<void> _openPinInMaps(ChatMessage msg) async {
@@ -1022,6 +1243,163 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                         itemCount: messages.length,
                         itemBuilder: (ctx, i) {
                           final m = messages[i];
+                          final timeStr =
+                              '${m.timestamp.hour.toString().padLeft(2, '0')}:${m.timestamp.minute.toString().padLeft(2, '0')}';
+
+                          if (m.isLiveLocation || m.latitude != null) {
+                            final liveActive = m.isCurrentlyLive;
+                            final statusText = m.isLiveLocation
+                                ? (liveActive
+                                    ? (m.liveExpiresAt == null
+                                        ? 'Live until stopped'
+                                        : 'Live for ${m.liveDurationLabel ?? "active"}')
+                                    : 'Live location ended')
+                                : (m.sharedLocationLabel ?? 'Shared location');
+                            final senderAvatar = m.isMe
+                                ? widget.appState.visitorAvatarBase64
+                                : widget.appState.myFriends
+                                    .where((f) =>
+                                        f.email.toLowerCase() ==
+                                        m.senderEmail.toLowerCase())
+                                    .firstOrNull
+                                    ?.avatarBase64;
+
+                            return Align(
+                              alignment: m.isMe
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                width: MediaQuery.of(context).size.width * 0.74,
+                                decoration: BoxDecoration(
+                                  color: m.isMe
+                                      ? const Color(0xFF144D37)
+                                      : (isDark
+                                          ? const Color(0xFF1F2C34)
+                                          : const Color(0xFFE2E8F0)),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: m.isMe
+                                        ? const Color(0xFF1F6F50)
+                                        : Colors.white12,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (!m.isMe)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                                        child: Text(
+                                          m.senderName,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: isDark
+                                                ? ArcadeStyle.cyanLight
+                                                : const Color(0xFF7C3AED),
+                                          ),
+                                        ),
+                                      ),
+                                    InkWell(
+                                      onTap: () => _openPinInMaps(m),
+                                      child: SizedBox(
+                                        height: 128,
+                                        child: _StaticMapPreviewCard(
+                                          latitude: m.latitude ?? 51.4416,
+                                          longitude: m.longitude ?? 5.4697,
+                                          avatarBase64: senderAvatar,
+                                          initial: m.senderName.isNotEmpty
+                                              ? m.senderName[0].toUpperCase()
+                                              : '?',
+                                          isLive: !m.isLiveLocation || liveActive,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      color: Colors.black.withValues(alpha: 0.25),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            m.isLiveLocation
+                                                ? (liveActive
+                                                    ? Icons.sensors_rounded
+                                                    : Icons.location_off_rounded)
+                                                : Icons.location_on_rounded,
+                                            size: 18,
+                                            color: (!m.isLiveLocation || liveActive)
+                                                ? const Color(0xFF22C55E)
+                                                : Colors.white54,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              statusText,
+                                              style: TextStyle(
+                                                color: (!m.isLiveLocation || liveActive)
+                                                    ? Colors.white
+                                                    : Colors.white60,
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          Text(
+                                            timeStr,
+                                            style: const TextStyle(
+                                              color: Colors.white60,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (m.text.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                                        child: Text(
+                                          m.text,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                      ),
+                                    if (m.isLiveLocation && m.isMe && liveActive) ...[
+                                      const Divider(height: 1, color: Colors.white12),
+                                      InkWell(
+                                        onTap: () => widget.appState
+                                            .stopChatLiveLocation(
+                                          groupId: widget.groupId,
+                                          messageId: m.id,
+                                        ),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(vertical: 11),
+                                          child: Center(
+                                            child: Text(
+                                              'Stop sharing',
+                                              style: TextStyle(
+                                                color: Color(0xFFFF6B6B),
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          }
+
                           return Align(
                             alignment: m.isMe ? Alignment.centerRight : Alignment.centerLeft,
                             child: Container(
@@ -1065,51 +1443,6 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                                         fontSize: 14,
                                       ),
                                     ),
-                                  if (m.sharedLocationLabel != null) ...[
-                                    const SizedBox(height: 6),
-                                    InkWell(
-                                      onTap: () => _openPinInMaps(m),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black26,
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.location_on_rounded,
-                                              size: 16,
-                                              color: ArcadeStyle.yellow,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: Text(
-                                                m.sharedLocationLabel!,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                            if (m.latitude != null) ...[
-                                              const SizedBox(width: 4),
-                                              const Icon(
-                                                Icons.open_in_new_rounded,
-                                                size: 13,
-                                                color: Colors.white70,
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
                                 ],
                               ),
                             ),
@@ -1119,7 +1452,7 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                  12,
+                  10,
                   8,
                   12,
                   MediaQuery.of(context).viewInsets.bottom + 14,
@@ -1127,18 +1460,15 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                 child: Row(
                   children: [
                     IconButton(
-                      tooltip: 'Share Location Pin',
-                      onPressed: _sharingPin ? null : _shareLocationPin,
+                      tooltip: 'Share location',
+                      onPressed: _sharingPin ? null : _openAttachmentSheet,
                       icon: _sharingPin
                           ? const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(
-                              Icons.add_location_alt_rounded,
-                              color: Color(0xFFFF2E93),
-                            ),
+                          : const Icon(Icons.add_rounded, size: 28),
                     ),
                     Expanded(
                       child: TextField(
@@ -1148,20 +1478,37 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                         decoration: InputDecoration(
                           hintText: 'Message...',
                           isDense: true,
+                          filled: true,
+                          fillColor: isDark
+                              ? const Color(0xFF1F2C34)
+                              : const Color(0xFFF1F5F9),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide.none,
                           ),
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                            horizontal: 16,
                             vertical: 10,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      onPressed: _sending ? null : _sendText,
-                      icon: const Icon(Icons.send_rounded, color: Color(0xFF7C3AED)),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: _sending ? null : _sendText,
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF7C3AED),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.send_rounded,
+                          color: Colors.white,
+                          size: 19,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1172,4 +1519,122 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
       },
     );
   }
+}
+
+class _StaticMapPreviewCard extends StatelessWidget {
+  const _StaticMapPreviewCard({
+    required this.latitude,
+    required this.longitude,
+    required this.avatarBase64,
+    required this.initial,
+    required this.isLive,
+  });
+
+  final double latitude;
+  final double longitude;
+  final String? avatarBase64;
+  final String initial;
+  final bool isLive;
+
+  @override
+  Widget build(BuildContext context) {
+    ImageProvider? avatarImg;
+    if (avatarBase64 != null && avatarBase64!.isNotEmpty) {
+      try {
+        avatarImg = MemoryImage(base64Decode(avatarBase64!));
+      } catch (_) {}
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CustomPaint(
+          painter: _DarkMapTilePainter(seed: (latitude * 1000 + longitude * 1000).round()),
+        ),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isLive
+                  ? const Color(0xFF22C55E).withValues(alpha: 0.25)
+                  : Colors.white12,
+            ),
+            child: CircleAvatar(
+              radius: 22,
+              backgroundColor: const Color(0xFF7C3AED),
+              backgroundImage: avatarImg,
+              child: avatarImg == null
+                  ? Text(
+                      initial,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                      ),
+                    )
+                  : null,
+            ),
+          ),
+        ),
+        Positioned(
+          right: 8,
+          bottom: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 10),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DarkMapTilePainter extends CustomPainter {
+  const _DarkMapTilePainter({required this.seed});
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bg = Paint()..color = const Color(0xFF26384C);
+    canvas.drawRect(Offset.zero & size, bg);
+
+    final park = Paint()..color = const Color(0xFF1B5E4B);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(size.width * 0.06, size.height * 0.14, size.width * 0.26, size.height * 0.42),
+        const Radius.circular(14),
+      ),
+      park,
+    );
+
+    final water = Paint()
+      ..color = const Color(0xFF1D3E78)
+      ..strokeWidth = 10
+      ..style = PaintingStyle.stroke;
+    final river = Path()
+      ..moveTo(0, size.height * 0.78)
+      ..quadraticBezierTo(size.width * 0.48, size.height * 0.56, size.width, size.height * 0.18);
+    canvas.drawPath(river, water);
+
+    final road = Paint()
+      ..color = const Color(0xFF475C73)
+      ..strokeWidth = 3.2
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(Offset(0, size.height * 0.34), Offset(size.width, size.height * 0.24), road);
+    canvas.drawLine(Offset(size.width * 0.28, 0), Offset(size.width * 0.42, size.height), road);
+    canvas.drawLine(Offset(size.width * 0.72, 0), Offset(size.width * 0.84, size.height), road);
+    canvas.drawLine(Offset(0, size.height * 0.68), Offset(size.width, size.height * 0.62), road);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DarkMapTilePainter oldDelegate) =>
+      oldDelegate.seed != seed;
 }
