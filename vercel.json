@@ -1,5 +1,7 @@
 {
   "version": 2,
+  "installCommand": "echo 'Skipping npm install'",
+  "buildCommand": "echo 'Serving prebuilt public/'",
   "outputDirectory": "public",
   "rewrites": [
     {
