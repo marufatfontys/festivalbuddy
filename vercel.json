@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "framework": null,
   "installCommand": "echo 'Skipping npm install'",
   "buildCommand": "echo 'Serving prebuilt public/'",
   "outputDirectory": "public",
