@@ -179,6 +179,10 @@ if (fs.existsSync(publicWebDir)) {
       .replace(
         '"mainJsPath":"main.dart.js"',
         `"mainJsPath":"main.dart.js?v=${webBuildHash}"`
+      )
+      .replace(
+        '_flutter.loader.load({',
+        `_flutter.loader.load({\n  config: { assetBase: "/v/${webBuildHash}/" },`
       );
     return res.send(js);
   });
@@ -193,20 +197,42 @@ if (fs.existsSync(publicWebDir)) {
     });
   });
 
-  app.use(express.static(publicWebDir, {
+  app.get(
+    ['/assets/FontManifest.json', '/v/:buildHash/assets/FontManifest.json'],
+    (req, res, next) => {
+      const manifestPath = path.join(publicWebDir, 'assets', 'FontManifest.json');
+      if (!fs.existsSync(manifestPath)) return next();
+      setNoStoreHeaders(res);
+      res.type('application/json; charset=utf-8');
+      const manifest = fs
+        .readFileSync(manifestPath, 'utf8')
+        .replace(
+          '"fonts/MaterialIcons-Regular.otf"',
+          `"fonts/MaterialIcons-Regular.otf?v=${webBuildHash}"`
+        );
+      return res.send(manifest);
+    }
+  );
+
+  const publicStaticMiddleware = express.static(publicWebDir, {
     maxAge: '7d',
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('index.html') ||
           filePath.endsWith('flutter_bootstrap.js') ||
           filePath.endsWith('flutter_service_worker.js') ||
           filePath.endsWith('main.dart.js') ||
+          filePath.endsWith('FontManifest.json') ||
+          filePath.endsWith('MaterialIcons-Regular.otf') ||
           filePath.endsWith('version.json')) {
         setNoStoreHeaders(res);
       } else {
         res.setHeader('Cache-Control', 'public, max-age=604800');
       }
     },
-  }));
+  });
+
+  app.use('/v/:buildHash', publicStaticMiddleware);
+  app.use(publicStaticMiddleware);
 }
 
 // ============================================================================

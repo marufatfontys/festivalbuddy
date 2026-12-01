@@ -9,7 +9,9 @@ import '../services/app_state.dart';
 import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../utils/festival_date_utils.dart';
 import '../widgets/festival_banner_image.dart';
+import '../widgets/festival_date_dropdown_selector.dart';
 
 enum _AuthViewMode { login, createAccount, forgotPassword }
 
@@ -271,7 +273,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     final nameCtrl = TextEditingController();
     final taglineCtrl = TextEditingController();
     final cityCtrl = TextEditingController();
-    final datesCtrl = TextEditingController();
+    DateTime startDate = DateTime.now().add(const Duration(days: 30));
+    DateTime endDate = DateTime.now().add(const Duration(days: 31));
+    bool isMultiDay = true;
     final venueCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     final transportCtrl = TextEditingController();
@@ -540,32 +544,25 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: cityCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'City *',
-                          hintText: 'Eindhoven',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: datesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Event Dates *',
-                          hintText: '06–07 Sep',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
+                TextField(
+                  controller: cityCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'City *',
+                    hintText: 'Eindhoven',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FestivalDateDropdownSelector(
+                  startDate: startDate,
+                  endDate: endDate,
+                  isMultiDay: isMultiDay,
+                  onChanged: (selection) => setModalState(() {
+                    startDate = selection.start;
+                    endDate = selection.end;
+                    isMultiDay = selection.isMultiDay;
+                  }),
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -664,7 +661,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       if (nameCtrl.text.trim().isEmpty ||
                           taglineCtrl.text.trim().isEmpty ||
                           cityCtrl.text.trim().isEmpty ||
-                          datesCtrl.text.trim().isEmpty ||
                           venueCtrl.text.trim().isEmpty ||
                           priceCtrl.text.trim().isEmpty ||
                           transportCtrl.text.trim().isEmpty) {
@@ -688,7 +684,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       widget.appState.createFestivalListing(
                         name: nameCtrl.text,
                         tagline: taglineCtrl.text,
-                        dates: datesCtrl.text,
+                        dates: FestivalDateUtils.formatDateRange(
+                          startDate,
+                          isMultiDay ? endDate : null,
+                        ),
                         city: cityCtrl.text,
                         venueAddress: venueCtrl.text,
                         distanceKm: 8,

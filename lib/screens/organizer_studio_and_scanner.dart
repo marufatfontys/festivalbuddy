@@ -8,8 +8,10 @@ import '../services/api_service.dart';
 import '../services/app_state.dart';
 import '../services/sample_data.dart';
 import '../widgets/festival_banner_image.dart';
+import '../widgets/festival_date_dropdown_selector.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../utils/festival_date_utils.dart';
 
 // ============================================================================
 // 1. DEDICATED ORGANIZER "CREATE EVENT STUDIO" SCREEN (BOTTOM NAV TAB 2)
@@ -34,7 +36,9 @@ class _OrganizerCreateStudioScreenState
   final _nameCtrl = TextEditingController();
   final _taglineCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
-  final _datesCtrl = TextEditingController();
+  DateTime _startDate = DateTime.now().add(const Duration(days: 30));
+  DateTime _endDate = DateTime.now().add(const Duration(days: 31));
+  bool _isMultiDay = true;
   final _venueCtrl = TextEditingController();
   final _priceCtrl = TextEditingController(text: '69');
   final _capacityCtrl = TextEditingController(text: '3500');
@@ -92,7 +96,6 @@ class _OrganizerCreateStudioScreenState
     _nameCtrl.dispose();
     _taglineCtrl.dispose();
     _cityCtrl.dispose();
-    _datesCtrl.dispose();
     _venueCtrl.dispose();
     _priceCtrl.dispose();
     _capacityCtrl.dispose();
@@ -123,11 +126,10 @@ class _OrganizerCreateStudioScreenState
   Future<void> _submitEventForAdminApproval() async {
     if (_nameCtrl.text.trim().isEmpty ||
         _cityCtrl.text.trim().isEmpty ||
-        _datesCtrl.text.trim().isEmpty ||
         _venueCtrl.text.trim().isEmpty) {
       setState(() {
         _studioError =
-            'Please fill in the Event Name, City, Dates, and Venue Address (*).';
+            'Please fill in the Event Name, City, and Venue Address (*).';
       });
       return;
     }
@@ -166,12 +168,17 @@ class _OrganizerCreateStudioScreenState
         ? _coverOptions[_selectedCoverIndex]
         : _coverOptions.first;
 
+    final formattedDates = FestivalDateUtils.formatDateRange(
+      _startDate,
+      _isMultiDay ? _endDate : null,
+    );
+
     widget.appState.createFestivalListing(
       name: _nameCtrl.text.trim(),
       tagline: _taglineCtrl.text.trim().isEmpty
           ? 'Verified Sustainable Music & Arts Festival'
           : _taglineCtrl.text.trim(),
-      dates: _datesCtrl.text.trim(),
+      dates: formattedDates,
       city: _cityCtrl.text.trim(),
       venueAddress: _venueCtrl.text.trim(),
       distanceKm: int.tryParse(_distanceCtrl.text.trim()) ?? 15,
@@ -210,7 +217,9 @@ class _OrganizerCreateStudioScreenState
       _nameCtrl.clear();
       _taglineCtrl.clear();
       _cityCtrl.clear();
-      _datesCtrl.clear();
+      _startDate = DateTime.now().add(const Duration(days: 30));
+      _endDate = DateTime.now().add(const Duration(days: 31));
+      _isMultiDay = true;
       _venueCtrl.clear();
       _transportCtrl.clear();
       _customUploadedCoverPath = null;
@@ -593,32 +602,25 @@ class _OrganizerCreateStudioScreenState
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _cityCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'City * (e.g. Eindhoven)',
-                          prefixIcon: Icon(Icons.location_city_rounded),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _datesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Dates * (e.g. 22–24 Aug)',
-                          prefixIcon: Icon(Icons.calendar_month_rounded),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
+                TextField(
+                  controller: _cityCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'City * (e.g. Eindhoven)',
+                    prefixIcon: Icon(Icons.location_city_rounded),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FestivalDateDropdownSelector(
+                  startDate: _startDate,
+                  endDate: _endDate,
+                  isMultiDay: _isMultiDay,
+                  onChanged: (selection) => setState(() {
+                    _startDate = selection.start;
+                    _endDate = selection.end;
+                    _isMultiDay = selection.isMultiDay;
+                  }),
                 ),
                 const SizedBox(height: 10),
                 TextField(
