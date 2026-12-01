@@ -200,43 +200,37 @@ class AppState extends ChangeNotifier {
         final recentlyMutated = _lastFestivalMutationAt != null &&
             DateTime.now().difference(_lastFestivalMutationAt!) < const Duration(seconds: 3);
         if (!recentlyMutated) {
-          // Keep the 3 official Figma festivals (RockFest, ArtFest, FoodFest) pinned at the top,
-          // while merging live backend edits (dates, pricing, metadata, etc.) onto their templates.
-          final onlineById = {for (final f in onlineFestivals) f.id: f};
-          final figmaIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
-          final figmaFestivals = SampleData.initialFestivals
-              .where((f) => figmaIds.contains(f.id))
-              .map((template) {
-                final remote = onlineById[template.id];
-                if (remote == null) return template;
-                return template.copyWith(
-                  name: remote.name,
-                  tagline: remote.tagline,
-                  categoryLabel: remote.categoryLabel,
-                  dates: remote.dates,
-                  city: remote.city,
-                  venueAddress: remote.venueAddress,
-                  distanceKm: remote.distanceKm,
-                  priceEur: remote.priceEur,
-                  ticketsSoldInApp: remote.ticketsSoldInApp,
-                  capacity: remote.capacity,
-                  genres: remote.genres.isNotEmpty ? remote.genres : null,
-                  howToGetThere: remote.howToGetThere.isNotEmpty ? remote.howToGetThere : null,
-                  publicTransportInfo: remote.publicTransportInfo.isNotEmpty ? remote.publicTransportInfo : null,
-                  festivalTransportOffer: remote.festivalTransportOffer.isNotEmpty ? remote.festivalTransportOffer : null,
-                  organizerName: remote.organizerName.isNotEmpty ? remote.organizerName : null,
-                  ecoCommitments: remote.ecoCommitments,
-                  isApprovedByAdmin: remote.isApprovedByAdmin,
-                  latitude: remote.latitude,
-                  longitude: remote.longitude,
-                  bannerImagePath: (remote.bannerImagePath != null && remote.bannerImagePath!.isNotEmpty)
-                      ? remote.bannerImagePath
-                      : null,
-                );
-              })
-              .toList();
-          final others = onlineFestivals.where((f) => !figmaIds.contains(f.id)).toList();
-          _festivals = [...figmaFestivals, ...others];
+          // Treat all festivals uniformly in backend order (no pinning or resurrection of deleted items).
+          // For seeded default IDs, keep built-in artwork/lineup/mapPins only when DB fields aren't stored.
+          final sampleById = {for (final f in SampleData.initialFestivals) f.id: f};
+          _festivals = onlineFestivals.map((remote) {
+            final template = sampleById[remote.id];
+            if (template == null) return remote;
+            return template.copyWith(
+              name: remote.name,
+              tagline: remote.tagline,
+              categoryLabel: remote.categoryLabel,
+              dates: remote.dates,
+              city: remote.city,
+              venueAddress: remote.venueAddress,
+              distanceKm: remote.distanceKm,
+              priceEur: remote.priceEur,
+              ticketsSoldInApp: remote.ticketsSoldInApp,
+              capacity: remote.capacity,
+              genres: remote.genres,
+              howToGetThere: remote.howToGetThere,
+              publicTransportInfo: remote.publicTransportInfo,
+              festivalTransportOffer: remote.festivalTransportOffer,
+              organizerName: remote.organizerName,
+              ecoCommitments: remote.ecoCommitments,
+              isApprovedByAdmin: remote.isApprovedByAdmin,
+              latitude: remote.latitude,
+              longitude: remote.longitude,
+              bannerImagePath: (remote.bannerImagePath != null && remote.bannerImagePath!.isNotEmpty)
+                  ? remote.bannerImagePath
+                  : template.bannerImagePath,
+            );
+          }).toList();
           invalidateRecommendationCache();
         }
 
@@ -1262,6 +1256,7 @@ class AppState extends ChangeNotifier {
     final idx = _festivals.indexWhere((f) => f.id == festivalId);
     if (idx != -1) {
       final removed = _festivals.removeAt(idx);
+      _lastFestivalMutationAt = DateTime.now();
       _favoriteFestivalIds.remove(festivalId);
       _allTickets.removeWhere((t) => t.festivalId == festivalId);
       _personalPinsByFestival.remove(festivalId);
