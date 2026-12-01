@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
@@ -151,6 +152,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       return;
     }
 
+    TextInput.finishAutofillContext(shouldSave: true);
     _loginPasswordCtrl.clear();
     setState(() {
       _authLoading = false;
@@ -1520,105 +1522,120 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
           ),
           const SizedBox(height: 18),
           _buildAdminAuthFeedbackBanner(isDark),
-          TextField(
-            controller: _loginIdentifierCtrl,
-            textInputAction: TextInputAction.next,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'Username or Email',
-              hintText: 'e.g. maruf or maruf@festivalbuddy.live',
-              prefixIcon: Icon(Icons.person_outline_rounded),
-            ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _loginPasswordCtrl,
-            obscureText: _obscurePassword,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) {
-              if (!_authLoading) _handleAdminLogin();
-            },
-            decoration: InputDecoration(
-              labelText: 'Password',
-              hintText: 'Enter admin password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_rounded,
-                  size: 20,
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _loginIdentifierCtrl,
+                  textInputAction: TextInputAction.next,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                  ],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Username or Email',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
                 ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () {
-                setState(() {
-                  _forgotIdentifierCtrl.text =
-                      _loginIdentifierCtrl.text.trim();
-                  _forgotCodeSent = false;
-                  _authError = null;
-                  _authSuccessMessage = null;
-                  _isForgotPasswordMode = true;
-                });
-              },
-              child: const Text(
-                'Forgot password?',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF7C3AED),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _loginPasswordCtrl,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.password],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onSubmitted: (_) {
+                    if (!_authLoading) _handleAdminLogin();
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        size: 20,
+                      ),
+                      onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF7C3AED),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: _authLoading ? null : _handleAdminLogin,
-              child: _authLoading
-                  ? const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        ),
-                        SizedBox(width: 10),
-                        Text(
-                          'Signing in...',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14.5,
-                          ),
-                        ),
-                      ],
-                    )
-                  : const Text(
-                      'Log In',
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _forgotIdentifierCtrl.text =
+                            _loginIdentifierCtrl.text.trim();
+                        _forgotCodeSent = false;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                        _isForgotPasswordMode = true;
+                      });
+                    },
+                    child: const Text(
+                      'Forgot password?',
                       style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF7C3AED),
                       ),
                     ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF7C3AED),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _authLoading ? null : _handleAdminLogin,
+                    child: _authLoading
+                        ? const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Signing in...',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Text(
+                            'Log In',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 18),
@@ -1718,192 +1735,226 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
           ),
           const SizedBox(height: 18),
           _buildAdminAuthFeedbackBanner(isDark),
-          TextField(
-            controller: _forgotIdentifierCtrl,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'Admin Username or Email',
-              hintText: 'e.g. maruf@festivalbuddy.live',
-              prefixIcon: Icon(Icons.email_outlined),
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _forgotIdentifierCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                  ],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Admin Username or Email',
+                    prefixIcon: Icon(Icons.email_outlined),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (!_forgotCodeSent)
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF7C3AED),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _authLoading
+                          ? null
+                          : () async {
+                              final identifier =
+                                  _forgotIdentifierCtrl.text.trim();
+                              if (identifier.isEmpty) {
+                                setState(() {
+                                  _authError =
+                                      'Please enter your admin username or email.';
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              setState(() {
+                                _authLoading = true;
+                                _authError = null;
+                                _authSuccessMessage = null;
+                              });
+                              final err = await widget.appState
+                                  .requestPasswordReset(identifier);
+                              if (!mounted) return;
+                              setState(() {
+                                _authLoading = false;
+                                if (err != null) {
+                                  _forgotCodeSent = false;
+                                  _authError = err;
+                                } else {
+                                  _forgotCodeSent = true;
+                                  _authSuccessMessage =
+                                      'Verification code sent for $identifier (enter 0000 below).';
+                                }
+                              });
+                            },
+                      child: Text(
+                        _authLoading
+                            ? 'Checking account...'
+                            : 'Send Reset Code',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                    ),
+                  )
+                else ...[
+                  TextField(
+                    controller: _forgotCodeCtrl,
+                    keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    decoration: const InputDecoration(
+                      labelText: 'Reset Code (0000)',
+                      hintText: '0000',
+                      prefixIcon: Icon(Icons.pin_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _forgotNewPasswordCtrl,
+                    obscureText: _obscureNewPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'New Password (9+ chars, A-z & symbol)',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureNewPassword
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                          size: 19,
+                        ),
+                        onPressed: () => setState(
+                            () => _obscureNewPassword = !_obscureNewPassword),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _forgotConfirmPasswordCtrl,
+                    obscureText: _obscureConfirmPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'Repeat New Password',
+                      prefixIcon: const Icon(Icons.lock_reset_rounded),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureConfirmPassword
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                          size: 19,
+                        ),
+                        onPressed: () => setState(() =>
+                            _obscureConfirmPassword =
+                                !_obscureConfirmPassword),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF7C3AED),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _authLoading
+                          ? null
+                          : () async {
+                              final identifier =
+                                  _forgotIdentifierCtrl.text.trim();
+                              final code = _forgotCodeCtrl.text.trim();
+                              final newPass = _forgotNewPasswordCtrl.text;
+                              final confirmPass =
+                                  _forgotConfirmPasswordCtrl.text;
+                              if (code != '0000') {
+                                setState(() {
+                                  _authError =
+                                      'Invalid reset code. Enter 0000.';
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              if (newPass.isEmpty || newPass != confirmPass) {
+                                setState(() {
+                                  _authError = 'Passwords must match.';
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              final pwErr = _validateStrongPassword(newPass);
+                              if (pwErr != null) {
+                                setState(() {
+                                  _authError = pwErr;
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              setState(() {
+                                _authLoading = true;
+                                _authError = null;
+                                _authSuccessMessage = null;
+                              });
+                              final err =
+                                  await widget.appState.confirmPasswordReset(
+                                email: identifier,
+                                code: code,
+                                newPassword: newPass,
+                              );
+                              if (!mounted) return;
+                              if (err == null) {
+                                TextInput.finishAutofillContext(
+                                    shouldSave: true);
+                              }
+                              setState(() {
+                                _authLoading = false;
+                                if (err != null) {
+                                  _authError = err;
+                                } else {
+                                  _loginIdentifierCtrl.text = identifier;
+                                  _loginPasswordCtrl.clear();
+                                  _forgotCodeCtrl.clear();
+                                  _forgotNewPasswordCtrl.clear();
+                                  _forgotConfirmPasswordCtrl.clear();
+                                  _forgotCodeSent = false;
+                                  _isForgotPasswordMode = false;
+                                  _authSuccessMessage =
+                                      'Password updated! Log in below with your new password.';
+                                }
+                              });
+                            },
+                      child: Text(
+                        _authLoading
+                            ? 'Resetting password...'
+                            : 'Reset Password',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 14),
-          if (!_forgotCodeSent)
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF7C3AED),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: _authLoading
-                    ? null
-                    : () async {
-                        final identifier = _forgotIdentifierCtrl.text.trim();
-                        if (identifier.isEmpty) {
-                          setState(() {
-                            _authError =
-                                'Please enter your admin username or email.';
-                            _authSuccessMessage = null;
-                          });
-                          return;
-                        }
-                        setState(() {
-                          _authLoading = true;
-                          _authError = null;
-                          _authSuccessMessage = null;
-                        });
-                        final err = await widget.appState
-                            .requestPasswordReset(identifier);
-                        if (!mounted) return;
-                        setState(() {
-                          _authLoading = false;
-                          if (err != null) {
-                            _forgotCodeSent = false;
-                            _authError = err;
-                          } else {
-                            _forgotCodeSent = true;
-                            _authSuccessMessage =
-                                'Verification code sent for $identifier (enter 0000 below).';
-                          }
-                        });
-                      },
-                child: Text(
-                  _authLoading ? 'Checking account...' : 'Send Reset Code',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w800, fontSize: 14),
-                ),
-              ),
-            )
-          else ...[
-            TextField(
-              controller: _forgotCodeCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Reset Code (0000)',
-                hintText: '0000',
-                prefixIcon: Icon(Icons.pin_rounded),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _forgotNewPasswordCtrl,
-              obscureText: _obscureNewPassword,
-              decoration: InputDecoration(
-                labelText: 'New Password (9+ chars, A-z & symbol)',
-                prefixIcon: const Icon(Icons.lock_outline_rounded),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscureNewPassword
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    size: 19,
-                  ),
-                  onPressed: () => setState(
-                      () => _obscureNewPassword = !_obscureNewPassword),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _forgotConfirmPasswordCtrl,
-              obscureText: _obscureConfirmPassword,
-              decoration: InputDecoration(
-                labelText: 'Repeat New Password',
-                prefixIcon: const Icon(Icons.lock_reset_rounded),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscureConfirmPassword
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    size: 19,
-                  ),
-                  onPressed: () => setState(() =>
-                      _obscureConfirmPassword = !_obscureConfirmPassword),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF7C3AED),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: _authLoading
-                    ? null
-                    : () async {
-                        final identifier = _forgotIdentifierCtrl.text.trim();
-                        final code = _forgotCodeCtrl.text.trim();
-                        final newPass = _forgotNewPasswordCtrl.text;
-                        final confirmPass = _forgotConfirmPasswordCtrl.text;
-                        if (code != '0000') {
-                          setState(() {
-                            _authError = 'Invalid reset code. Enter 0000.';
-                            _authSuccessMessage = null;
-                          });
-                          return;
-                        }
-                        if (newPass.isEmpty || newPass != confirmPass) {
-                          setState(() {
-                            _authError = 'Passwords must match.';
-                            _authSuccessMessage = null;
-                          });
-                          return;
-                        }
-                        final pwErr = _validateStrongPassword(newPass);
-                        if (pwErr != null) {
-                          setState(() {
-                            _authError = pwErr;
-                            _authSuccessMessage = null;
-                          });
-                          return;
-                        }
-                        setState(() {
-                          _authLoading = true;
-                          _authError = null;
-                          _authSuccessMessage = null;
-                        });
-                        final err = await widget.appState.confirmPasswordReset(
-                          email: identifier,
-                          code: code,
-                          newPassword: newPass,
-                        );
-                        if (!mounted) return;
-                        setState(() {
-                          _authLoading = false;
-                          if (err != null) {
-                            _authError = err;
-                          } else {
-                            _loginIdentifierCtrl.text = identifier;
-                            _loginPasswordCtrl.clear();
-                            _forgotCodeCtrl.clear();
-                            _forgotNewPasswordCtrl.clear();
-                            _forgotConfirmPasswordCtrl.clear();
-                            _forgotCodeSent = false;
-                            _isForgotPasswordMode = false;
-                            _authSuccessMessage =
-                                'Password updated! Log in below with your new password.';
-                          }
-                        });
-                      },
-                child: Text(
-                  _authLoading ? 'Resetting password...' : 'Reset Password',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w800, fontSize: 14),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );

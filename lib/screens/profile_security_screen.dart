@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
@@ -84,7 +85,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   // Organizer Sign-in & KVK + Govt ID Verification fields
   String? _selectedOrganizerAuthMethod; // 'Google', 'Apple', 'Email & Password'
   bool _organizerEmailCodeVerified = false;
-  final _orgAuthEmailCtrl = TextEditingController(text: 'contact@pulselive.nl');
+  final _orgAuthEmailCtrl = TextEditingController();
   final _orgOtpCtrl = TextEditingController();
   String? _orgSentOtpCode;
 
@@ -960,15 +961,21 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
 
   Widget _buildAuthTextField({
     required TextEditingController controller,
-    required String hint,
+    String? label,
+    String? hint,
     required IconData icon,
     required Color accent,
     bool obscureText = false,
     Widget? suffixIcon,
     TextInputType? keyboardType,
+    Iterable<String>? autofillHints,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onSubmitted,
+    bool autocorrect = true,
+    bool enableSuggestions = true,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
+    final field = Container(
       decoration: BoxDecoration(
         color: isDark
             ? Colors.white.withValues(alpha: 0.04)
@@ -981,6 +988,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         controller: controller,
         obscureText: obscureText,
         keyboardType: keyboardType,
+        autofillHints: autofillHints,
+        textInputAction: textInputAction,
+        onSubmitted: onSubmitted,
+        autocorrect: autocorrect,
+        enableSuggestions: enableSuggestions,
         style: ArcadeStyle.body(
           color: ArcadeStyle.adaptiveText(context),
           fontSize: 13,
@@ -989,14 +1001,32 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           prefixIcon: Icon(icon, color: accent, size: 19),
           suffixIcon: suffixIcon,
           hintText: hint,
-          hintStyle: ArcadeStyle.body(
-            color: ArcadeStyle.adaptiveTextSecondary(context),
-            fontSize: 12,
-          ),
+          hintStyle: hint == null
+              ? null
+              : ArcadeStyle.body(
+                  color: ArcadeStyle.adaptiveTextSecondary(context),
+                  fontSize: 12,
+                ),
           border: InputBorder.none,
           isDense: true,
         ),
       ),
+    );
+    if (label == null) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: ArcadeStyle.pixel(
+            fontSize: 8,
+            color: ArcadeStyle.adaptiveTextSecondary(context),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 5),
+        field,
+      ],
     );
   }
 
@@ -1152,122 +1182,147 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 14),
           _buildAuthFeedbackBanner(),
-          _buildAuthTextField(
-            controller: _loginEmailCtrl,
-            hint: 'Email address',
-            icon: Icons.email_outlined,
-            accent: accent,
-            keyboardType: TextInputType.emailAddress,
-          ),
-          const SizedBox(height: 10),
-          _buildAuthTextField(
-            controller: _loginPasswordCtrl,
-            hint: 'Password',
-            icon: Icons.lock_outline_rounded,
-            accent: accent,
-            obscureText: _obscureLoginPassword,
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureLoginPassword
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
-                size: 18,
-                color: secondaryText,
-              ),
-              onPressed: () => setState(
-                () => _obscureLoginPassword = !_obscureLoginPassword,
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () {
-                setState(() {
-                  _forgotEmailCtrl.text = _loginEmailCtrl.text.trim();
-                  _forgotCodeSent = false;
-                  _authError = null;
-                  _authSuccessMessage = null;
-                  _authMode = _AuthViewMode.forgotPassword;
-                });
-              },
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                'Forgot password?',
-                style: ArcadeStyle.body(
-                  fontSize: 11.5,
-                  color: accent,
-                  fontWeight: FontWeight.w600,
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAuthTextField(
+                  controller: _loginEmailCtrl,
+                  label: 'EMAIL ADDRESS',
+                  icon: Icons.email_outlined,
+                  accent: accent,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.email,
+                    AutofillHints.username,
+                  ],
+                  textInputAction: TextInputAction.next,
+                  autocorrect: false,
+                  enableSuggestions: false,
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          InkWell(
-            onTap: _authLoading
-                ? null
-                : () async {
-                    final email = _loginEmailCtrl.text.trim();
-                    final password = _loginPasswordCtrl.text;
-                    if (email.isEmpty || !email.contains('@')) {
-                      setState(() {
-                        _authError = 'Please enter a valid email address.';
-                        _authSuccessMessage = null;
-                      });
-                      return;
-                    }
-                    if (password.isEmpty) {
-                      setState(() {
-                        _authError = 'Please enter your password.';
-                        _authSuccessMessage = null;
-                      });
-                      return;
-                    }
-                    setState(() {
-                      _authLoading = true;
-                      _authError = null;
-                      _authSuccessMessage = null;
-                    });
-                    final err = await appState.loginWithBackend(
-                      email: email,
-                      password: password,
-                      expectOrganizer: isOrg,
-                    );
-                    if (!mounted) return;
-                    setState(() {
-                      _authLoading = false;
-                      if (err != null) {
-                        _authError = err;
-                      }
-                    });
-                  },
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              decoration: BoxDecoration(
-                color: accent,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: accent.withValues(alpha: 0.35),
-                    blurRadius: 10,
+                const SizedBox(height: 10),
+                _buildAuthTextField(
+                  controller: _loginPasswordCtrl,
+                  label: 'PASSWORD',
+                  icon: Icons.lock_outline_rounded,
+                  accent: accent,
+                  obscureText: _obscureLoginPassword,
+                  autofillHints: const [AutofillHints.password],
+                  textInputAction: TextInputAction.done,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureLoginPassword
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 18,
+                      color: secondaryText,
+                    ),
+                    onPressed: () => setState(
+                      () => _obscureLoginPassword = !_obscureLoginPassword,
+                    ),
                   ),
-                ],
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                _authLoading ? 'LOGGING IN...' : 'LOG IN',
-                style: ArcadeStyle.pixel(
-                  fontSize: 10,
-                  color: (isOrg || !isDark) ? Colors.white : Colors.black,
-                  fontWeight: FontWeight.bold,
                 ),
-              ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _forgotEmailCtrl.text = _loginEmailCtrl.text.trim();
+                        _forgotCodeSent = false;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                        _authMode = _AuthViewMode.forgotPassword;
+                      });
+                    },
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      'Forgot password?',
+                      style: ArcadeStyle.body(
+                        fontSize: 11.5,
+                        color: accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  onTap: _authLoading
+                      ? null
+                      : () async {
+                          final email = _loginEmailCtrl.text.trim();
+                          final password = _loginPasswordCtrl.text;
+                          if (email.isEmpty || !email.contains('@')) {
+                            setState(() {
+                              _authError = 'Please enter a valid email address.';
+                              _authSuccessMessage = null;
+                            });
+                            return;
+                          }
+                          if (password.isEmpty) {
+                            setState(() {
+                              _authError = 'Please enter your password.';
+                              _authSuccessMessage = null;
+                            });
+                            return;
+                          }
+                          setState(() {
+                            _authLoading = true;
+                            _authError = null;
+                            _authSuccessMessage = null;
+                          });
+                          final err = await appState.loginWithBackend(
+                            email: email,
+                            password: password,
+                            expectOrganizer: isOrg,
+                          );
+                          if (!mounted) return;
+                          if (err == null) {
+                            TextInput.finishAutofillContext(shouldSave: true);
+                          }
+                          setState(() {
+                            _authLoading = false;
+                            if (err != null) {
+                              _authError = err;
+                            }
+                          });
+                        },
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.35),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _authLoading ? 'LOGGING IN...' : 'LOG IN',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 10,
+                        color: (isOrg || !isDark) ? Colors.white : Colors.black,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -1404,169 +1459,195 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 14),
           _buildAuthFeedbackBanner(),
-          _buildAuthTextField(
-            controller: _forgotEmailCtrl,
-            hint: 'Email address',
-            icon: Icons.email_outlined,
-            accent: accent,
-            keyboardType: TextInputType.emailAddress,
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAuthTextField(
+                  controller: _forgotEmailCtrl,
+                  label: 'EMAIL ADDRESS',
+                  icon: Icons.email_outlined,
+                  accent: accent,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.email,
+                    AutofillHints.username,
+                  ],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                ),
+                const SizedBox(height: 12),
+                if (!_forgotCodeSent)
+                  InkWell(
+                    onTap: _authLoading
+                        ? null
+                        : () async {
+                            final email = _forgotEmailCtrl.text.trim();
+                            if (email.isEmpty || !email.contains('@')) {
+                              setState(() {
+                                _authError =
+                                    'Please enter a valid email address.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            setState(() {
+                              _authLoading = true;
+                              _authError = null;
+                              _authSuccessMessage = null;
+                            });
+                            final err = await widget.appState
+                                .requestPasswordReset(email);
+                            if (!mounted) return;
+                            setState(() {
+                              _authLoading = false;
+                              if (err != null) {
+                                _forgotCodeSent = false;
+                                _authError = err;
+                              } else {
+                                _forgotCodeSent = true;
+                                _authSuccessMessage =
+                                    'Verification code sent to $email (enter 0000 below).';
+                              }
+                            });
+                          },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _authLoading ? 'CHECKING EMAIL...' : 'SEND RESET LINK',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 9.5,
+                          color: (isOrg || !isDark) ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  )
+                else ...[
+                  _buildAuthTextField(
+                    controller: _forgotResetCodeCtrl,
+                    label: 'RESET CODE (0000)',
+                    icon: Icons.pin_rounded,
+                    accent: accent,
+                    keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAuthTextField(
+                    controller: _forgotNewPasswordCtrl,
+                    label: 'NEW PASSWORD (9+ CHARS, A-Z & SYMBOL)',
+                    icon: Icons.lock_outline_rounded,
+                    accent: accent,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.newPassword],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAuthTextField(
+                    controller: _forgotConfirmPasswordCtrl,
+                    label: 'REPEAT NEW PASSWORD',
+                    icon: Icons.lock_reset_rounded,
+                    accent: accent,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.newPassword],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    onTap: _authLoading
+                        ? null
+                        : () async {
+                            final email = _forgotEmailCtrl.text.trim();
+                            final code = _forgotResetCodeCtrl.text.trim();
+                            final newPass = _forgotNewPasswordCtrl.text;
+                            final confirmPass = _forgotConfirmPasswordCtrl.text;
+                            if (code != '0000') {
+                              setState(() {
+                                _authError = 'Invalid reset code. Enter 0000.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            if (newPass.isEmpty || newPass != confirmPass) {
+                              setState(() {
+                                _authError = 'Passwords must match.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            final pwErr = _validateStrongPassword(newPass);
+                            if (pwErr != null) {
+                              setState(() {
+                                _authError = pwErr;
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            setState(() {
+                              _authLoading = true;
+                              _authError = null;
+                              _authSuccessMessage = null;
+                            });
+                            final err =
+                                await widget.appState.confirmPasswordReset(
+                              email: email,
+                              code: code,
+                              newPassword: newPass,
+                            );
+                            if (!mounted) return;
+                            if (err == null) {
+                              TextInput.finishAutofillContext(shouldSave: true);
+                            }
+                            setState(() {
+                              _authLoading = false;
+                              if (err != null) {
+                                _authError = err;
+                              } else {
+                                _loginEmailCtrl.text = email;
+                                _loginPasswordCtrl.clear();
+                                _forgotResetCodeCtrl.clear();
+                                _forgotNewPasswordCtrl.clear();
+                                _forgotConfirmPasswordCtrl.clear();
+                                _forgotCodeSent = false;
+                                _authSuccessMessage =
+                                    'Password updated! Log in below with your new password.';
+                                _authMode = _AuthViewMode.login;
+                              }
+                            });
+                          },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _authLoading ? 'RESETTING...' : 'RESET PASSWORD',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 9.5,
+                          color: (isOrg || !isDark) ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          if (!_forgotCodeSent)
-            InkWell(
-              onTap: _authLoading
-                  ? null
-                  : () async {
-                      final email = _forgotEmailCtrl.text.trim();
-                      if (email.isEmpty || !email.contains('@')) {
-                        setState(() {
-                          _authError = 'Please enter a valid email address.';
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      setState(() {
-                        _authLoading = true;
-                        _authError = null;
-                        _authSuccessMessage = null;
-                      });
-                      final err =
-                          await widget.appState.requestPasswordReset(email);
-                      if (!mounted) return;
-                      setState(() {
-                        _authLoading = false;
-                        if (err != null) {
-                          _forgotCodeSent = false;
-                          _authError = err;
-                        } else {
-                          _forgotCodeSent = true;
-                          _authSuccessMessage =
-                              'Verification code sent to $email (enter 0000 below).';
-                        }
-                      });
-                    },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _authLoading ? 'CHECKING EMAIL...' : 'SEND RESET LINK',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 9.5,
-                    color: (isOrg || !isDark) ? Colors.white : Colors.black,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            )
-          else ...[
-            _buildAuthTextField(
-              controller: _forgotResetCodeCtrl,
-              hint: 'Reset code (0000)',
-              icon: Icons.pin_rounded,
-              accent: accent,
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 10),
-            _buildAuthTextField(
-              controller: _forgotNewPasswordCtrl,
-              hint: 'New password (9+ chars, A-z & symbol)',
-              icon: Icons.lock_outline_rounded,
-              accent: accent,
-              obscureText: true,
-            ),
-            const SizedBox(height: 10),
-            _buildAuthTextField(
-              controller: _forgotConfirmPasswordCtrl,
-              hint: 'Repeat new password',
-              icon: Icons.lock_reset_rounded,
-              accent: accent,
-              obscureText: true,
-            ),
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: _authLoading
-                  ? null
-                  : () async {
-                      final email = _forgotEmailCtrl.text.trim();
-                      final code = _forgotResetCodeCtrl.text.trim();
-                      final newPass = _forgotNewPasswordCtrl.text;
-                      final confirmPass = _forgotConfirmPasswordCtrl.text;
-                      if (code != '0000') {
-                        setState(() {
-                          _authError = 'Invalid reset code. Enter 0000.';
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      if (newPass.isEmpty || newPass != confirmPass) {
-                        setState(() {
-                          _authError = 'Passwords must match.';
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      final pwErr = _validateStrongPassword(newPass);
-                      if (pwErr != null) {
-                        setState(() {
-                          _authError = pwErr;
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      setState(() {
-                        _authLoading = true;
-                        _authError = null;
-                        _authSuccessMessage = null;
-                      });
-                      final err = await widget.appState.confirmPasswordReset(
-                        email: email,
-                        code: code,
-                        newPassword: newPass,
-                      );
-                      if (!mounted) return;
-                      setState(() {
-                        _authLoading = false;
-                        if (err != null) {
-                          _authError = err;
-                        } else {
-                          _loginEmailCtrl.text = email;
-                          _loginPasswordCtrl.clear();
-                          _forgotResetCodeCtrl.clear();
-                          _forgotNewPasswordCtrl.clear();
-                          _forgotConfirmPasswordCtrl.clear();
-                          _forgotCodeSent = false;
-                          _authSuccessMessage =
-                              'Password updated! Log in below with your new password.';
-                          _authMode = _AuthViewMode.login;
-                        }
-                      });
-                    },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _authLoading ? 'RESETTING...' : 'RESET PASSWORD',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 9.5,
-                    color: (isOrg || !isDark) ? Colors.white : Colors.black,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -1624,195 +1705,224 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 14),
           _buildAuthFeedbackBanner(),
-          _buildAuthTextField(
-            controller: _signupEmailCtrl,
-            hint: 'Email address',
-            icon: Icons.email_outlined,
-            accent: accent,
-            keyboardType: TextInputType.emailAddress,
-          ),
-          const SizedBox(height: 10),
-          _buildAuthTextField(
-            controller: _signupPasswordCtrl,
-            hint: 'Choose password (9+ chars, A-z & symbol)',
-            icon: Icons.lock_outline_rounded,
-            accent: accent,
-            obscureText: _obscureSignupPassword,
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureSignupPassword
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
-                size: 18,
-                color: secondaryText,
-              ),
-              onPressed: () => setState(
-                () => _obscureSignupPassword = !_obscureSignupPassword,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _buildAuthTextField(
-            controller: _signupRepeatPasswordCtrl,
-            hint: 'Repeat password',
-            icon: Icons.lock_outline_rounded,
-            accent: accent,
-            obscureText: _obscureSignupRepeatPassword,
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureSignupRepeatPassword
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
-                size: 18,
-                color: secondaryText,
-              ),
-              onPressed: () => setState(
-                () => _obscureSignupRepeatPassword =
-                    !_obscureSignupRepeatPassword,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (!_awaitingSignupEmailCode)
-            InkWell(
-              onTap: _authLoading
-                  ? null
-                  : () async {
-                      final email = _signupEmailCtrl.text.trim();
-                      final pass = _signupPasswordCtrl.text;
-                      final repeat = _signupRepeatPasswordCtrl.text;
-                      if (email.isEmpty || !email.contains('@')) {
-                        setState(() {
-                          _authError = 'Please enter a valid email address.';
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      if (pass.isEmpty || pass != repeat) {
-                        setState(() {
-                          _authError =
-                              'Passwords must not be empty and must match.';
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      final pwErr = _validateStrongPassword(pass);
-                      if (pwErr != null) {
-                        setState(() {
-                          _authError = pwErr;
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      setState(() {
-                        _authLoading = true;
-                        _authError = null;
-                        _authSuccessMessage = null;
-                      });
-                      final alreadyRegistered =
-                          await appState.checkEmailRegistered(email);
-                      if (!mounted) return;
-                      if (alreadyRegistered) {
-                        setState(() {
-                          _authLoading = false;
-                          _awaitingSignupEmailCode = false;
-                          _authError =
-                              'This account is already registered. Please log in instead.';
-                        });
-                        return;
-                      }
-                      appState.sendEmailVerificationCode(email);
-                      setState(() {
-                        _authLoading = false;
-                        _awaitingSignupEmailCode = true;
-                        _authError = null;
-                        _authSuccessMessage =
-                            'Verification code sent to $email (enter 0000).';
-                      });
-                    },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                decoration: BoxDecoration(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(10),
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAuthTextField(
+                  controller: _signupEmailCtrl,
+                  label: 'EMAIL ADDRESS',
+                  icon: Icons.email_outlined,
+                  accent: accent,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.email,
+                    AutofillHints.username,
+                  ],
+                  textInputAction: TextInputAction.next,
+                  autocorrect: false,
+                  enableSuggestions: false,
                 ),
-                alignment: Alignment.center,
-                child: Text(
-                  _authLoading ? 'CHECKING EMAIL...' : 'CREATE ACCOUNT',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 9.5,
-                    color: isDark ? Colors.black : Colors.white,
-                    fontWeight: FontWeight.bold,
+                const SizedBox(height: 10),
+                _buildAuthTextField(
+                  controller: _signupPasswordCtrl,
+                  label: 'PASSWORD (9+ CHARS, A-Z & SYMBOL)',
+                  icon: Icons.lock_outline_rounded,
+                  accent: accent,
+                  obscureText: _obscureSignupPassword,
+                  autofillHints: const [AutofillHints.newPassword],
+                  textInputAction: TextInputAction.next,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureSignupPassword
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 18,
+                      color: secondaryText,
+                    ),
+                    onPressed: () => setState(
+                      () => _obscureSignupPassword = !_obscureSignupPassword,
+                    ),
                   ),
                 ),
-              ),
-            )
-          else ...[
-            _buildAuthTextField(
-              controller: _signupVerifyCodeCtrl,
-              hint: 'Enter verification code (0000)',
-              icon: Icons.pin_rounded,
-              accent: ArcadeStyle.magenta,
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 10),
-            InkWell(
-              onTap: _authLoading
-                  ? null
-                  : () async {
-                      if (!appState.verifyEmailOtpCode(
-                          _signupVerifyCodeCtrl.text)) {
-                        setState(() {
-                          _authError =
-                              'Invalid code. Enter 0000 to verify your email.';
-                          _authSuccessMessage = null;
-                        });
-                        return;
-                      }
-                      setState(() {
-                        _authLoading = true;
-                        _authError = null;
-                        _authSuccessMessage = null;
-                      });
-                      final err = await appState.registerVisitorWithBackend(
-                        email: _signupEmailCtrl.text.trim(),
-                        password: _signupPasswordCtrl.text,
-                      );
-                      if (!mounted) return;
-                      setState(() {
-                        _authLoading = false;
-                        if (err != null) {
-                          _authError = err;
-                        } else {
-                          _awaitingSignupEmailCode = false;
-                          _authMode = _AuthViewMode.login;
-                        }
-                      });
-                    },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                decoration: BoxDecoration(
-                  color: ArcadeStyle.magenta,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _authLoading
-                      ? 'CREATING ACCOUNT...'
-                      : 'VERIFY CODE & CREATE ACCOUNT',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 9,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
+                const SizedBox(height: 10),
+                _buildAuthTextField(
+                  controller: _signupRepeatPasswordCtrl,
+                  label: 'REPEAT PASSWORD',
+                  icon: Icons.lock_outline_rounded,
+                  accent: accent,
+                  obscureText: _obscureSignupRepeatPassword,
+                  autofillHints: const [AutofillHints.newPassword],
+                  textInputAction: TextInputAction.done,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureSignupRepeatPassword
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 18,
+                      color: secondaryText,
+                    ),
+                    onPressed: () => setState(
+                      () => _obscureSignupRepeatPassword =
+                          !_obscureSignupRepeatPassword,
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                if (!_awaitingSignupEmailCode)
+                  InkWell(
+                    onTap: _authLoading
+                        ? null
+                        : () async {
+                            final email = _signupEmailCtrl.text.trim();
+                            final pass = _signupPasswordCtrl.text;
+                            final repeat = _signupRepeatPasswordCtrl.text;
+                            if (email.isEmpty || !email.contains('@')) {
+                              setState(() {
+                                _authError =
+                                    'Please enter a valid email address.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            if (pass.isEmpty || pass != repeat) {
+                              setState(() {
+                                _authError =
+                                    'Passwords must not be empty and must match.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            final pwErr = _validateStrongPassword(pass);
+                            if (pwErr != null) {
+                              setState(() {
+                                _authError = pwErr;
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            setState(() {
+                              _authLoading = true;
+                              _authError = null;
+                              _authSuccessMessage = null;
+                            });
+                            final alreadyRegistered =
+                                await appState.checkEmailRegistered(email);
+                            if (!mounted) return;
+                            if (alreadyRegistered) {
+                              setState(() {
+                                _authLoading = false;
+                                _awaitingSignupEmailCode = false;
+                                _authError =
+                                    'This account is already registered. Please log in instead.';
+                              });
+                              return;
+                            }
+                            appState.sendEmailVerificationCode(email);
+                            setState(() {
+                              _authLoading = false;
+                              _awaitingSignupEmailCode = true;
+                              _authError = null;
+                              _authSuccessMessage =
+                                  'Verification code sent to $email (enter 0000).';
+                            });
+                          },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _authLoading ? 'CHECKING EMAIL...' : 'CREATE ACCOUNT',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 9.5,
+                          color: isDark ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  )
+                else ...[
+                  _buildAuthTextField(
+                    controller: _signupVerifyCodeCtrl,
+                    label: 'VERIFICATION CODE (0000)',
+                    icon: Icons.pin_rounded,
+                    accent: ArcadeStyle.magenta,
+                    keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                  ),
+                  const SizedBox(height: 10),
+                  InkWell(
+                    onTap: _authLoading
+                        ? null
+                        : () async {
+                            if (!appState.verifyEmailOtpCode(
+                                _signupVerifyCodeCtrl.text)) {
+                              setState(() {
+                                _authError =
+                                    'Invalid code. Enter 0000 to verify your email.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            setState(() {
+                              _authLoading = true;
+                              _authError = null;
+                              _authSuccessMessage = null;
+                            });
+                            final err =
+                                await appState.registerVisitorWithBackend(
+                              email: _signupEmailCtrl.text.trim(),
+                              password: _signupPasswordCtrl.text,
+                            );
+                            if (!mounted) return;
+                            if (err == null) {
+                              TextInput.finishAutofillContext(shouldSave: true);
+                            }
+                            setState(() {
+                              _authLoading = false;
+                              if (err != null) {
+                                _authError = err;
+                              } else {
+                                _awaitingSignupEmailCode = false;
+                                _authMode = _AuthViewMode.login;
+                              }
+                            });
+                          },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      decoration: BoxDecoration(
+                        color: ArcadeStyle.magenta,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _authLoading
+                            ? 'CREATING ACCOUNT...'
+                            : 'VERIFY CODE & CREATE ACCOUNT',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 9,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
           const SizedBox(height: 16),
           _buildSocialAuthRow(
             dividerLabel: 'OR CREATE ACCOUNT WITH',
@@ -2145,52 +2255,75 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            _buildAuthTextField(
-              controller: _orgAuthEmailCtrl,
-              hint: 'Business Email Address',
-              icon: Icons.email_outlined,
-              accent: step1Accent,
-              keyboardType: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 8),
-            _buildAuthTextField(
-              controller: _signupPasswordCtrl,
-              hint: 'Choose Password (9+ chars, A-z & symbol)',
-              icon: Icons.lock_outline_rounded,
-              accent: step1Accent,
-              obscureText: _obscureSignupPassword,
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscureSignupPassword
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_rounded,
-                  size: 18,
-                  color: secondaryText,
-                ),
-                onPressed: () => setState(
-                  () => _obscureSignupPassword = !_obscureSignupPassword,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildAuthTextField(
-              controller: _signupRepeatPasswordCtrl,
-              hint: 'Repeat Password',
-              icon: Icons.lock_outline_rounded,
-              accent: step1Accent,
-              obscureText: _obscureSignupRepeatPassword,
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscureSignupRepeatPassword
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_rounded,
-                  size: 18,
-                  color: secondaryText,
-                ),
-                onPressed: () => setState(
-                  () => _obscureSignupRepeatPassword =
-                      !_obscureSignupRepeatPassword,
-                ),
+            AutofillGroup(
+              onDisposeAction: AutofillContextAction.cancel,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildAuthTextField(
+                    controller: _orgAuthEmailCtrl,
+                    label: 'BUSINESS EMAIL ADDRESS',
+                    icon: Icons.email_outlined,
+                    accent: step1Accent,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [
+                      AutofillHints.email,
+                      AutofillHints.username,
+                    ],
+                    textInputAction: TextInputAction.next,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                  ),
+                  const SizedBox(height: 8),
+                  _buildAuthTextField(
+                    controller: _signupPasswordCtrl,
+                    label: 'PASSWORD (9+ CHARS, A-Z & SYMBOL)',
+                    icon: Icons.lock_outline_rounded,
+                    accent: step1Accent,
+                    obscureText: _obscureSignupPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    textInputAction: TextInputAction.next,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureSignupPassword
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        size: 18,
+                        color: secondaryText,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscureSignupPassword = !_obscureSignupPassword,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildAuthTextField(
+                    controller: _signupRepeatPasswordCtrl,
+                    label: 'REPEAT PASSWORD',
+                    icon: Icons.lock_outline_rounded,
+                    accent: step1Accent,
+                    obscureText: _obscureSignupRepeatPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    textInputAction: TextInputAction.done,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureSignupRepeatPassword
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        size: 18,
+                        color: secondaryText,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscureSignupRepeatPassword =
+                            !_obscureSignupRepeatPassword,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 8),
@@ -2203,6 +2336,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     icon: Icons.pin_rounded,
                     accent: orgAccent,
                     keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -2636,6 +2770,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                         govIdFileName: _uploadedGovIdFileName!,
                       );
                       if (!mounted) return;
+                      if (err == null) {
+                        TextInput.finishAutofillContext(shouldSave: true);
+                      }
                       setState(() {
                         _authLoading = false;
                         if (err != null) {

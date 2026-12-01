@@ -124,6 +124,16 @@ if (fs.existsSync(publicWebDir)) {
     return res.send(js);
   });
 
+  app.get('/.well-known/apple-app-site-association', (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.json({
+      webcredentials: {
+        apps: ['8CAZG9N2PF.com.maruf.festivalbuddy'],
+      },
+    });
+  });
+
   app.use(express.static(publicWebDir, {
     maxAge: '7d',
     setHeaders: (res, filePath) => {
