@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://festivalbuddy.live/api/$1"
+    },
+    {
+      "source": "/uploads/(.*)",
+      "destination": "https://festivalbuddy.live/uploads/$1"
+    }
+  ]
+}
