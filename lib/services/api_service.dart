@@ -978,4 +978,240 @@ User question: $message
       return false;
     }
   }
+
+  // ---------------------- SOCIAL, QR FRIENDS, CHAT & LIVE LOCATION ----------------------
+
+  static Future<({bool ok, String? qrPayload, DateTime? expiresAt, String? error})>
+      generateFriendQrToken() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/qr-token');
+      final response = await http
+          .post(uri, headers: _headers(json: true))
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          data is Map<String, dynamic>) {
+        return (
+          ok: true,
+          qrPayload: data['qrPayload'] as String?,
+          expiresAt: data['expiresAt'] != null
+              ? DateTime.tryParse(data['expiresAt'] as String)
+              : null,
+          error: null,
+        );
+      }
+      final err = data is Map<String, dynamic> ? data['error'] as String? : null;
+      return (ok: false, qrPayload: null, expiresAt: null, error: err ?? 'Could not generate QR code.');
+    } catch (_) {
+      return (ok: false, qrPayload: null, expiresAt: null, error: 'Could not reach server.');
+    }
+  }
+
+  static Future<({bool ok, BuddyFriend? friend, String? error})>
+      connectFriendByQr(String qrPayload) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/friends/connect-qr');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'qrPayload': qrPayload.trim()}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          data is Map<String, dynamic> &&
+          data['friend'] is Map<String, dynamic>) {
+        return (
+          ok: true,
+          friend: BuddyFriend.fromJson(data['friend'] as Map<String, dynamic>),
+          error: null,
+        );
+      }
+      final err = data is Map<String, dynamic> ? data['error'] as String? : null;
+      return (ok: false, friend: null, error: err ?? 'Could not connect with this QR code.');
+    } catch (_) {
+      return (ok: false, friend: null, error: 'Could not reach server.');
+    }
+  }
+
+  static Future<List<BuddyFriend>?> fetchFriends() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/friends');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .map((e) => BuddyFriend.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> removeFriend(String friendEmail) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/friends/${Uri.encodeComponent(friendEmail)}');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<FriendGroup>?> fetchChatGroups({
+    Map<String, List<ChatMessage>> existingMessagesByGroup = const {},
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list.map((e) {
+          final map = e as Map<String, dynamic>;
+          final id = map['id'] as String;
+          return FriendGroup.fromJson(
+            map,
+            existingMessages: existingMessagesByGroup[id] ?? const [],
+          );
+        }).toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<FriendGroup?> openDirectChat(String friendEmail) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'isDirect': true, 'friendEmail': friendEmail}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return FriendGroup.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<FriendGroup?> createChatGroup({
+    required String name,
+    required List<String> memberEmails,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'name': name, 'memberEmails': memberEmails}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return FriendGroup.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> leaveChatGroup(String groupId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/leave');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<ChatMessage>?> fetchGroupMessages(String groupId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<ChatMessage?> sendSocialMessage(
+    String groupId, {
+    required String text,
+    String? sharedLocationLabel,
+    double? latitude,
+    double? longitude,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'text': text,
+              'sharedLocationLabel': ?sharedLocationLabel,
+              'latitude': ?latitude,
+              'longitude': ?longitude,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return ChatMessage.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<({bool ok, DateTime? expiresAt})> updateLiveLocation({
+    required bool isSharing,
+    double? latitude,
+    double? longitude,
+    int? durationMinutes,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/location');
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'isSharing': isSharing,
+              'latitude': ?latitude,
+              'longitude': ?longitude,
+              'durationMinutes': durationMinutes,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (
+          ok: true,
+          expiresAt: data['expiresAt'] != null
+              ? DateTime.tryParse(data['expiresAt'] as String)
+              : null,
+        );
+      }
+    } catch (_) {}
+    return (ok: false, expiresAt: null);
+  }
 }

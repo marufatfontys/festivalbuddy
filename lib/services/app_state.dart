@@ -52,7 +52,6 @@ class AppState extends ChangeNotifier {
   AppState() {
     _festivals = List<Festival>.from(SampleData.initialFestivals);
     _seedDefaultAccountsAndData();
-    _seedSocialFriendsAndGroups();
     _loadPersistedState();
     _startCloudSyncPolling();
   }
@@ -148,7 +147,7 @@ class AppState extends ChangeNotifier {
         _appFontFamily = savedFont;
         ArcadeStyle.activeFontFamily = savedFont;
       }
-      isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? true;
+      isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? false;
 
       // Notify immediately so UI reflects saved state instantly (0ms lag)
       notifyListeners();
@@ -394,6 +393,7 @@ class AppState extends ChangeNotifier {
             await _saveAccountScopedLocalState();
           }
         }
+        await refreshSocialState();
       }
 
       notifyListeners();
@@ -417,6 +417,13 @@ class AppState extends ChangeNotifier {
     _dismissedAnnouncementIds.clear();
     _dismissedNotificationIds.clear();
     _deletedPastTicketIds.clear();
+    _buddyUsers.clear();
+    _directMessages.clear();
+    _friendGroups.clear();
+    _liveLocationTimer?.cancel();
+    _liveLocationTimer = null;
+    isSharingLocationWithFriends = false;
+    locationShareExpiresAt = null;
   }
 
   Future<void> _loadAccountScopedLocalState(String scopeKey) async {
@@ -2161,6 +2168,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _cloudSyncPollTimer?.cancel();
+    _liveLocationTimer?.cancel();
     super.dispose();
   }
 
@@ -2206,8 +2214,11 @@ class AppState extends ChangeNotifier {
   // Device Location Service Toggle (Required for Pinning & Map)
   bool isDeviceLocationEnabled = true;
 
-  // Share My Location Toggle (Snapchat-style visibility to connected friends)
-  bool isSharingLocationWithFriends = true;
+  // Share My Location Toggle (Opt-in timed live GPS sharing with connected friends)
+  bool isSharingLocationWithFriends = false;
+  int? locationShareDurationMinutes = 30; // 15, 30, 60, or null (until stopped)
+  DateTime? locationShareExpiresAt;
+  Timer? _liveLocationTimer;
 
   void setVisitorAvatar(String? base64) {
     _lastProfileMutationAt = DateTime.now();
@@ -2222,10 +2233,90 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setLocationSharingWithFriends(bool enabled) {
+  Future<void> setLocationSharingWithFriends(
+    bool enabled, {
+    int? durationMinutes,
+    bool updateDuration = false,
+  }) async {
     isSharingLocationWithFriends = enabled;
+    if (updateDuration) {
+      locationShareDurationMinutes = durationMinutes;
+    }
+    _liveLocationTimer?.cancel();
+    _liveLocationTimer = null;
+
+    if (!enabled) {
+      locationShareExpiresAt = null;
+      _savePersistedState();
+      notifyListeners();
+      if (isLoggedIn && authSessionToken != null && authSessionToken!.isNotEmpty) {
+        await ApiService.updateLiveLocation(isSharing: false);
+      }
+      return;
+    }
+
+    final dur = locationShareDurationMinutes;
+    locationShareExpiresAt =
+        dur != null ? DateTime.now().add(Duration(minutes: dur)) : null;
     _savePersistedState();
     notifyListeners();
+
+    await _pushLiveLocationTick(setDuration: true);
+    _liveLocationTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!isSharingLocationWithFriends || !isLoggedIn) {
+        _liveLocationTimer?.cancel();
+        _liveLocationTimer = null;
+        return;
+      }
+      if (locationShareExpiresAt != null &&
+          DateTime.now().isAfter(locationShareExpiresAt!)) {
+        await setLocationSharingWithFriends(false);
+        return;
+      }
+      await _pushLiveLocationTick(setDuration: false);
+    });
+  }
+
+  Future<void> _pushLiveLocationTick({required bool setDuration}) async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return;
+    }
+    double? lat;
+    double? lng;
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.whileInUse ||
+          perm == LocationPermission.always) {
+        final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+        lat = pos.latitude;
+        lng = pos.longitude;
+      }
+    } catch (_) {}
+
+    final remainingMinutes = setDuration
+        ? locationShareDurationMinutes
+        : (locationShareExpiresAt != null
+            ? max(1, locationShareExpiresAt!.difference(DateTime.now()).inMinutes + 1)
+            : null);
+
+    final res = await ApiService.updateLiveLocation(
+      isSharing: true,
+      latitude: lat,
+      longitude: lng,
+      durationMinutes: remainingMinutes,
+    );
+    if (res.ok && res.expiresAt != null && setDuration) {
+      locationShareExpiresAt = res.expiresAt;
+      notifyListeners();
+    }
   }
 
   void setDeviceLocationEnabled(bool enabled) {
@@ -3017,253 +3108,173 @@ class AppState extends ChangeNotifier {
   }
 
   // ============================================================================
-  // 4. FRIENDS, 1-ON-1 CHAT, GROUPS & LIVE LOCATION SHARING
+  // 4. FRIENDS, 1-ON-1 CHAT, GROUPS & LIVE LOCATION SHARING (DB-BACKED)
   // ============================================================================
   final List<BuddyFriend> _buddyUsers = [];
   final Map<String, List<ChatMessage>> _directMessages = {};
   final List<FriendGroup> _friendGroups = [];
-  String? mySharedLiveLocation = 'Kinetic Mainstage • Eindhoven';
+  String? mySharedLiveLocation;
 
   List<BuddyFriend> get allBuddyUsers => List.unmodifiable(_buddyUsers);
   List<BuddyFriend> get myFriends =>
       _buddyUsers.where((u) => u.isAddedFriend).toList();
-  List<BuddyFriend> get suggestedUsersToAdd =>
-      _buddyUsers.where((u) => !u.isAddedFriend).toList();
-  List<FriendGroup> get friendGroups => List.unmodifiable(_friendGroups);
+  List<BuddyFriend> get liveLocationFriends =>
+      _buddyUsers.where((u) => u.isAddedFriend && u.isLocationLive).toList();
+  List<BuddyFriend> get suggestedUsersToAdd => const [];
+  List<FriendGroup> get friendGroups =>
+      _friendGroups.where((g) => !g.isDirect).toList();
+  List<FriendGroup> get allChatThreads => List.unmodifiable(_friendGroups);
 
-  void _seedSocialFriendsAndGroups() {
-    final now = DateTime.now();
-    _buddyUsers.addAll([
-      BuddyFriend(
-        id: 'usr_burdzhu',
-        name: 'Burdzhu',
-        username: '@burdzhu_fest',
-        avatarColor: const Color(0xFFFF2E93),
-        statusText: 'At GreenPulse Open Air 🎶',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.4518,
-        longitude: 5.4572,
-        venueX: 0.30,
-        venueY: 0.28,
-      ),
-      BuddyFriend(
-        id: 'usr_yusuf',
-        name: 'Yusuf',
-        username: '@yusuf_beats',
-        avatarColor: const Color(0xFF00E5FF),
-        statusText: 'Heading to Neon Forest Stage',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.4480,
-        longitude: 5.4610,
-        venueX: 0.58,
-        venueY: 0.80,
-      ),
-      BuddyFriend(
-        id: 'usr_priya',
-        name: 'Priya',
-        username: '@priya_vibes',
-        avatarColor: const Color(0xFFA855F7),
-        statusText: 'Chilling at Sunset Sessions ✨',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.5612,
-        longitude: 5.0770,
-        venueX: 0.68,
-        venueY: 0.36,
-      ),
-      BuddyFriend(
-        id: 'usr_filip',
-        name: 'Filip',
-        username: '@filip_live',
-        avatarColor: const Color(0xFF10B981),
-        statusText: 'Ready for Horizon Beats!',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.8870,
-        longitude: 4.4895,
-        venueX: 0.78,
-        venueY: 0.56,
-      ),
+  Future<void> refreshSocialState() async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return;
+    }
+    final activeToken = authSessionToken;
+    final existingMsgs = {
+      for (final g in _friendGroups) g.id: List<ChatMessage>.from(g.messages),
+    };
+    final results = await Future.wait([
+      ApiService.fetchFriends(),
+      ApiService.fetchChatGroups(existingMessagesByGroup: existingMsgs),
     ]);
+    if (authSessionToken != activeToken) return;
 
-    _directMessages['usr_burdzhu'] = [
-      ChatMessage(
-        id: 'm1',
-        senderName: 'Burdzhu',
-        isMe: false,
-        text: 'Hey! Are you near the Mainstage yet?',
-        timestamp: now.subtract(const Duration(minutes: 12)),
-      ),
-      ChatMessage(
-        id: 'm2',
-        senderName: 'Burdzhu',
-        isMe: false,
-        text: 'Sharing my live spot so you can find us:',
-        timestamp: now.subtract(const Duration(minutes: 10)),
-        sharedLocationLabel: '📍 Near Solar Mainstage • 80m away',
-      ),
-    ];
+    final fetchedFriends = results[0] as List<BuddyFriend>?;
+    final fetchedGroups = results[1] as List<FriendGroup>?;
 
-    _directMessages['usr_yusuf'] = [
-      ChatMessage(
-        id: 'm3',
-        senderName: 'Yusuf',
-        isMe: false,
-        text: 'Just parked my bike at North Gate! Meet at Water Bar #1?',
-        timestamp: now.subtract(const Duration(minutes: 18)),
-      ),
-    ];
-
-    _friendGroups.add(
-      FriendGroup(
-        id: 'grp_fontys_squad',
-        name: 'Fontys Festival Squad 🔥',
-        memberIds: ['usr_burdzhu', 'usr_yusuf', 'usr_priya', 'usr_filip'],
-        messages: [
-          ChatMessage(
-            id: 'gm1',
-            senderName: 'Priya',
-            isMe: false,
-            text: 'Everyone ready for Aurora Pulse at 18:00?',
-            timestamp: now.subtract(const Duration(minutes: 25)),
-          ),
-          ChatMessage(
-            id: 'gm2',
-            senderName: 'Filip',
-            isMe: false,
-            text: 'Dropped our group meetup pin by the Freshwater Bar!',
-            timestamp: now.subtract(const Duration(minutes: 20)),
-            sharedLocationLabel: '📍 Group Pin: Mainstage Water Bar #1',
-          ),
-        ],
-      ),
-    );
-  }
-
-  void addFriendById(String userId) {
-    final idx = _buddyUsers.indexWhere((u) => u.id == userId);
-    if (idx == -1) return;
-    _buddyUsers[idx].isAddedFriend = true;
-    _buddyUsers[idx].sharedLocation = 'GreenPulse Grounds • 150m away';
-    _directMessages.putIfAbsent(
-      userId,
-      () => [
-        ChatMessage(
-          id: 'init_${DateTime.now().millisecondsSinceEpoch}',
-          senderName: _buddyUsers[idx].name,
-          isMe: false,
-          text: 'Hey! Awesome to connect on Festival Buddy 🎉',
-          timestamp: DateTime.now(),
-        ),
-      ],
-    );
-    notifyListeners();
-  }
-
-  BuddyFriend addCustomFriendByUsername(String rawHandleOrName) {
-    final clean = sanitizeAndValidateInput(rawHandleOrName, maxLength: 40);
-    final newFriend = BuddyFriend(
-      id: 'usr_${DateTime.now().millisecondsSinceEpoch}',
-      name: clean.startsWith('@') ? clean.substring(1) : clean,
-      username: clean.startsWith('@')
-          ? clean.toLowerCase()
-          : '@${clean.toLowerCase().replaceAll(" ", "_")}',
-      avatarColor: const Color(0xFFFF2E93),
-      statusText: 'Connected on Festival Buddy ✨',
-      isAddedFriend: true,
-      sharedLocation: 'Main Entrance Gate • 95m away',
-    );
-    _buddyUsers.insert(0, newFriend);
-    _directMessages[newFriend.id] = [
-      ChatMessage(
-        id: 'welcome_${newFriend.id}',
-        senderName: newFriend.name,
-        isMe: false,
-        text: 'Hey! Added you back on Festival Buddy 🙌',
-        timestamp: DateTime.now(),
-      ),
-    ];
-    notifyListeners();
-    return newFriend;
-  }
-
-  List<ChatMessage> getDirectMessages(String friendId) {
-    return List.unmodifiable(_directMessages[friendId] ?? const []);
-  }
-
-  void sendDirectMessage({
-    required String friendId,
-    required String text,
-    String? sharedLocationLabel,
-  }) {
-    final cleanText = sanitizeAndValidateInput(text, maxLength: 240);
-    if (cleanText.isEmpty && sharedLocationLabel == null) return;
-    final list = _directMessages.putIfAbsent(friendId, () => []);
-    list.add(
-      ChatMessage(
-        id: 'dm_${DateTime.now().millisecondsSinceEpoch}',
-        senderName: visitorName,
-        isMe: true,
-        text: cleanText,
-        timestamp: DateTime.now(),
-        sharedLocationLabel: sharedLocationLabel,
-      ),
-    );
-    if (sharedLocationLabel != null) {
-      mySharedLiveLocation = sharedLocationLabel;
+    if (fetchedFriends != null) {
+      _buddyUsers
+        ..clear()
+        ..addAll(fetchedFriends);
+    }
+    if (fetchedGroups != null) {
+      _friendGroups
+        ..clear()
+        ..addAll(fetchedGroups);
     }
     notifyListeners();
   }
 
-  FriendGroup createFriendGroup({
+  Future<void> refreshGroupMessages(String groupId) async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return;
+    }
+    final msgs = await ApiService.fetchGroupMessages(groupId);
+    if (msgs == null) return;
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group == null) return;
+    group.messages
+      ..clear()
+      ..addAll(msgs);
+    notifyListeners();
+  }
+
+  Future<({bool ok, String? qrPayload, DateTime? expiresAt, String? error})>
+      generateFriendQrToken() async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return (
+        ok: false,
+        qrPayload: null,
+        expiresAt: null,
+        error: 'Please sign in with a verified account first.',
+      );
+    }
+    return ApiService.generateFriendQrToken();
+  }
+
+  Future<({bool ok, BuddyFriend? friend, String? error})> connectFriendByQr(
+    String qrPayload,
+  ) async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return (
+        ok: false,
+        friend: null,
+        error: 'Please sign in with a verified account first.',
+      );
+    }
+    final res = await ApiService.connectFriendByQr(qrPayload);
+    if (res.ok && res.friend != null) {
+      await refreshSocialState();
+    }
+    return res;
+  }
+
+  Future<bool> removeFriend(String friendEmail) async {
+    final ok = await ApiService.removeFriend(friendEmail);
+    if (ok) {
+      final lower = friendEmail.trim().toLowerCase();
+      _buddyUsers.removeWhere((f) => f.email.toLowerCase() == lower);
+      _friendGroups.removeWhere(
+        (g) => g.isDirect && (g.otherUserEmail?.toLowerCase() == lower),
+      );
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<FriendGroup?> openOrCreateDirectChat(String friendEmail) async {
+    final dm = await ApiService.openDirectChat(friendEmail);
+    if (dm == null) return null;
+    final idx = _friendGroups.indexWhere((g) => g.id == dm.id);
+    if (idx == -1) {
+      _friendGroups.insert(0, dm);
+    }
+    await refreshGroupMessages(dm.id);
+    notifyListeners();
+    return _friendGroups.where((g) => g.id == dm.id).firstOrNull ?? dm;
+  }
+
+  Future<FriendGroup?> createFriendGroup({
     required String groupName,
     required List<String> memberIds,
-  }) {
+  }) async {
     final cleanName = sanitizeAndValidateInput(groupName, maxLength: 50);
-    final group = FriendGroup(
-      id: 'grp_${DateTime.now().millisecondsSinceEpoch}',
-      name: cleanName.isEmpty ? 'Festival Crew 🔥' : cleanName,
-      memberIds: memberIds,
-      messages: [
-        ChatMessage(
-          id: 'g_init_${DateTime.now().millisecondsSinceEpoch}',
-          senderName: visitorName,
-          isMe: true,
-          text: 'Created group "$cleanName" — share your live pins here!',
-          timestamp: DateTime.now(),
-        ),
-      ],
+    if (cleanName.isEmpty) return null;
+    final group = await ApiService.createChatGroup(
+      name: cleanName,
+      memberEmails: memberIds,
     );
+    if (group == null) return null;
     _friendGroups.insert(0, group);
     notifyListeners();
     return group;
   }
 
-  void sendGroupMessage({
+  Future<bool> leaveFriendGroup(String groupId) async {
+    final ok = await ApiService.leaveChatGroup(groupId);
+    if (ok) {
+      _friendGroups.removeWhere((g) => g.id == groupId);
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<bool> sendGroupMessage({
     required String groupId,
     required String text,
     String? sharedLocationLabel,
-  }) {
-    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
-    if (group == null) return;
-    final cleanText = sanitizeAndValidateInput(text, maxLength: 240);
-    if (cleanText.isEmpty && sharedLocationLabel == null) return;
-    group.messages.add(
-      ChatMessage(
-        id: 'gm_${DateTime.now().millisecondsSinceEpoch}',
-        senderName: visitorName,
-        isMe: true,
-        text: cleanText,
-        timestamp: DateTime.now(),
-        sharedLocationLabel: sharedLocationLabel,
-      ),
+    double? latitude,
+    double? longitude,
+  }) async {
+    final cleanText = sanitizeAndValidateInput(text, maxLength: 500);
+    if (cleanText.isEmpty && sharedLocationLabel == null) return false;
+    final saved = await ApiService.sendSocialMessage(
+      groupId,
+      text: cleanText,
+      sharedLocationLabel: sharedLocationLabel,
+      latitude: latitude,
+      longitude: longitude,
     );
+    if (saved == null) return false;
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group != null) {
+      group.messages.add(saved);
+    }
     if (sharedLocationLabel != null) {
       mySharedLiveLocation = sharedLocationLabel;
     }
     notifyListeners();
+    return true;
   }
 
   // Admin: Legacy Approve or Remove Festival / Resolve Report

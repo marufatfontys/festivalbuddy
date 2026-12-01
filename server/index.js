@@ -567,6 +567,67 @@ async function ensureDbInitialized() {
         await dbRun('CREATE INDEX IF NOT EXISTS idx_tickets_owner_email ON tickets(LOWER(ownerEmail))');
       } catch (_) {}
 
+      // 13. Social: QR Friend Tokens, Friendships, Direct & Group Chats, Live Locations
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS friend_qr_tokens (
+          token TEXT PRIMARY KEY,
+          userEmail TEXT NOT NULL,
+          expiresAt INTEGER NOT NULL,
+          createdAt INTEGER NOT NULL
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS friendships (
+          userEmail TEXT NOT NULL,
+          friendEmail TEXT NOT NULL,
+          createdAt TEXT NOT NULL,
+          PRIMARY KEY (userEmail, friendEmail)
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS chat_groups (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          isDirect INTEGER NOT NULL DEFAULT 0,
+          createdBy TEXT NOT NULL,
+          createdAt TEXT NOT NULL
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS chat_group_members (
+          groupId TEXT NOT NULL,
+          userEmail TEXT NOT NULL,
+          joinedAt TEXT NOT NULL,
+          PRIMARY KEY (groupId, userEmail)
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id TEXT PRIMARY KEY,
+          groupId TEXT NOT NULL,
+          senderEmail TEXT NOT NULL,
+          senderName TEXT NOT NULL,
+          text TEXT NOT NULL,
+          sharedLocationLabel TEXT,
+          latitude REAL,
+          longitude REAL,
+          createdAt TEXT NOT NULL
+        )
+      `);
+      try {
+        await dbRun('CREATE INDEX IF NOT EXISTS idx_chat_messages_group ON chat_messages(groupId, createdAt)');
+      } catch (_) {}
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS user_locations (
+          userEmail TEXT PRIMARY KEY,
+          isSharing INTEGER NOT NULL DEFAULT 0,
+          latitude REAL,
+          longitude REAL,
+          expiresAt INTEGER,
+          updatedAt TEXT
+        )
+      `);
+
       const defaultAdmins = [
         [
           'admin_maruf',
@@ -1472,6 +1533,529 @@ app.post('/api/tickets/:ticketId/checkin', async (req, res) => {
       return res.status(404).json({ error: 'Ticket not found.' });
     }
     res.json(formatTicketRow(updatedRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------------- SOCIAL, QR FRIENDS, CHAT & LIVE LOCATION ROUTES ----------------------
+
+async function buildFriendProfilePayload(friendEmail) {
+  const email = String(friendEmail || '').trim().toLowerCase();
+  const authRow = await dbGet(
+    'SELECT id, email, username, role, status FROM auth_users WHERE LOWER(email) = LOWER(?)',
+    [email]
+  );
+  const visitorRow = await dbGet(
+    'SELECT name, username, avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+    [email]
+  );
+  const locRow = await dbGet(
+    'SELECT isSharing, latitude, longitude, expiresAt, updatedAt FROM user_locations WHERE LOWER(userEmail) = LOWER(?)',
+    [email]
+  );
+
+  const now = Date.now();
+  const isLocationLive = Boolean(
+    locRow &&
+    Number(locRow.isSharing) === 1 &&
+    locRow.latitude != null &&
+    locRow.longitude != null &&
+    (locRow.expiresAt == null || Number(locRow.expiresAt) > now)
+  );
+
+  const displayName = (visitorRow?.name && visitorRow.name !== 'Festival Visitor')
+    ? visitorRow.name
+    : (authRow?.username || email.split('@')[0]);
+  const rawUsername = visitorRow?.username || (authRow?.username ? `@${authRow.username}` : `@${email.split('@')[0]}`);
+  const username = rawUsername.startsWith('@') ? rawUsername : `@${rawUsername}`;
+
+  return {
+    id: email,
+    email,
+    name: displayName,
+    username,
+    avatarBase64: visitorRow?.avatarBase64 || null,
+    isLocationLive,
+    latitude: isLocationLive ? Number(locRow.latitude) : null,
+    longitude: isLocationLive ? Number(locRow.longitude) : null,
+    locationUpdatedAt: isLocationLive ? locRow.updatedAt : null,
+    locationExpiresAt: isLocationLive && locRow.expiresAt != null
+      ? new Date(Number(locRow.expiresAt)).toISOString()
+      : null,
+  };
+}
+
+// Generate short-lived (10-min) QR token for verified users
+app.post('/api/social/qr-token', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const email = String(user.email).trim().toLowerCase();
+    const now = Date.now();
+    const expiresAt = now + 10 * 60 * 1000;
+    const token = crypto.randomBytes(18).toString('hex');
+
+    await dbRun('DELETE FROM friend_qr_tokens WHERE expiresAt <= ? OR LOWER(userEmail) = LOWER(?)', [now, email]);
+    await dbRun(
+      'INSERT INTO friend_qr_tokens (token, userEmail, expiresAt, createdAt) VALUES (?, ?, ?, ?)',
+      [token, email, expiresAt, now]
+    );
+
+    res.status(201).json({
+      token,
+      qrPayload: `FB-FRIEND:${token}`,
+      expiresAt: new Date(expiresAt).toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Connect two verified accounts immediately by scanning QR payload
+app.post('/api/social/friends/connect-qr', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const body = req.body || {};
+    const raw = String(body.qrPayload || body.token || '').trim();
+    const token = raw.startsWith('FB-FRIEND:') ? raw.slice('FB-FRIEND:'.length).trim() : raw;
+    if (!token) {
+      return res.status(400).json({ error: 'Invalid friend QR code.' });
+    }
+
+    const row = await dbGet(
+      'SELECT token, userEmail, expiresAt FROM friend_qr_tokens WHERE token = ?',
+      [token]
+    );
+    if (!row) {
+      return res.status(404).json({ error: 'QR code not found or already replaced.' });
+    }
+    if (Number(row.expiresAt) <= Date.now()) {
+      await dbRun('DELETE FROM friend_qr_tokens WHERE token = ?', [token]);
+      return res.status(410).json({ error: 'This friend QR code has expired. Ask your friend to refresh it.' });
+    }
+
+    const myEmail = String(user.email).trim().toLowerCase();
+    const friendEmail = String(row.userEmail).trim().toLowerCase();
+    if (myEmail === friendEmail) {
+      return res.status(400).json({ error: 'You cannot scan your own QR code.' });
+    }
+
+    const friendAuth = await dbGet(
+      'SELECT id, status FROM auth_users WHERE LOWER(email) = LOWER(?)',
+      [friendEmail]
+    );
+    if (!friendAuth || friendAuth.status !== 'active') {
+      return res.status(403).json({ error: 'This account is not verified/active.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      'INSERT OR IGNORE INTO friendships (userEmail, friendEmail, createdAt) VALUES (?, ?, ?)',
+      [myEmail, friendEmail, nowIso]
+    );
+    await dbRun(
+      'INSERT OR IGNORE INTO friendships (userEmail, friendEmail, createdAt) VALUES (?, ?, ?)',
+      [friendEmail, myEmail, nowIso]
+    );
+
+    const friendProfile = await buildFriendProfilePayload(friendEmail);
+    res.status(201).json({ ok: true, friend: friendProfile });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// List connected friends + live location (when actively sharing & not expired)
+app.get('/api/social/friends', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const rows = await dbAll(
+      'SELECT friendEmail FROM friendships WHERE LOWER(userEmail) = LOWER(?) ORDER BY createdAt DESC',
+      [myEmail]
+    );
+    const friends = [];
+    for (const r of rows) {
+      friends.push(await buildFriendProfilePayload(r.friendEmail));
+    }
+    res.json(friends);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Unfriend mutually (immediately revokes DM & live location visibility)
+app.delete('/api/social/friends/:friendEmail', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const friendEmail = decodeURIComponent(req.params.friendEmail || '').trim().toLowerCase();
+    await dbRun(
+      'DELETE FROM friendships WHERE (LOWER(userEmail) = ? AND LOWER(friendEmail) = ?) OR (LOWER(userEmail) = ? AND LOWER(friendEmail) = ?)',
+      [myEmail, friendEmail, friendEmail, myEmail]
+    );
+    res.json({ ok: true, friendEmail });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// List user's chat groups & 1-on-1 direct chats
+app.get('/api/social/groups', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groups = await dbAll(
+      `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt
+       FROM chat_groups g
+       INNER JOIN chat_group_members m ON m.groupId = g.id
+       WHERE LOWER(m.userEmail) = ?
+       ORDER BY g.createdAt DESC`,
+      [myEmail]
+    );
+
+    const out = [];
+    for (const g of groups) {
+      const members = await dbAll(
+        'SELECT userEmail FROM chat_group_members WHERE groupId = ?',
+        [g.id]
+      );
+      const memberEmails = members.map(m => String(m.userEmail).toLowerCase());
+      const isDirect = Number(g.isDirect) === 1;
+      let otherUserEmail = null;
+      let displayName = g.name;
+
+      if (isDirect) {
+        otherUserEmail = memberEmails.find(e => e !== myEmail) || null;
+        if (otherUserEmail) {
+          const stillFriends = await dbGet(
+            'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+            [myEmail, otherUserEmail]
+          );
+          if (!stillFriends) continue;
+          const profile = await buildFriendProfilePayload(otherUserEmail);
+          displayName = profile.name;
+        }
+      }
+
+      const lastMsg = await dbGet(
+        'SELECT text, sharedLocationLabel, createdAt FROM chat_messages WHERE groupId = ? ORDER BY createdAt DESC LIMIT 1',
+        [g.id]
+      );
+
+      out.push({
+        id: g.id,
+        name: displayName,
+        isDirect,
+        otherUserEmail,
+        memberIds: memberEmails,
+        lastMessageText: lastMsg ? (lastMsg.text || lastMsg.sharedLocationLabel || '') : null,
+        lastMessageAt: lastMsg ? lastMsg.createdAt : g.createdAt,
+      });
+    }
+
+    out.sort((a, b) => String(b.lastMessageAt || '').localeCompare(String(a.lastMessageAt || '')));
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Create multi-friend group or open/create 1-on-1 direct chat
+app.post('/api/social/groups', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const body = req.body || {};
+    const nowIso = new Date().toISOString();
+
+    if (body.isDirect) {
+      const friendEmail = String(body.friendEmail || '').trim().toLowerCase();
+      if (!friendEmail || friendEmail === myEmail) {
+        return res.status(400).json({ error: 'Valid friendEmail is required.' });
+      }
+      const isFriend = await dbGet(
+        'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+        [myEmail, friendEmail]
+      );
+      if (!isFriend) {
+        return res.status(403).json({ error: 'You can only message connected friends.' });
+      }
+      const pair = [myEmail, friendEmail].sort();
+      const dmHash = crypto.createHash('sha256').update(pair.join('|')).digest('hex').slice(0, 16);
+      const dmId = `dm_${dmHash}`;
+
+      const existing = await dbGet('SELECT id FROM chat_groups WHERE id = ?', [dmId]);
+      if (!existing) {
+        await dbRun(
+          'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt) VALUES (?, ?, 1, ?, ?)',
+          [dmId, 'Direct Chat', myEmail, nowIso]
+        );
+      }
+      await dbRun(
+        'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+        [dmId, myEmail, nowIso]
+      );
+      await dbRun(
+        'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+        [dmId, friendEmail, nowIso]
+      );
+
+      const profile = await buildFriendProfilePayload(friendEmail);
+      return res.status(200).json({
+        id: dmId,
+        name: profile.name,
+        isDirect: true,
+        otherUserEmail: friendEmail,
+        memberIds: pair,
+        lastMessageText: null,
+        lastMessageAt: nowIso,
+      });
+    }
+
+    const groupName = String(body.name || '').trim().slice(0, 50);
+    if (!groupName) {
+      return res.status(400).json({ error: 'Group name is required.' });
+    }
+    const rawMembers = Array.isArray(body.memberEmails) ? body.memberEmails : [];
+    const validMembers = new Set([myEmail]);
+    for (const m of rawMembers) {
+      const candidate = String(m || '').trim().toLowerCase();
+      if (!candidate || candidate === myEmail) continue;
+      const isFriend = await dbGet(
+        'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+        [myEmail, candidate]
+      );
+      if (isFriend) validMembers.add(candidate);
+    }
+
+    const groupId = `grp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    await dbRun(
+      'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt) VALUES (?, ?, 0, ?, ?)',
+      [groupId, groupName, myEmail, nowIso]
+    );
+    for (const email of validMembers) {
+      await dbRun(
+        'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+        [groupId, email, nowIso]
+      );
+    }
+
+    res.status(201).json({
+      id: groupId,
+      name: groupName,
+      isDirect: false,
+      otherUserEmail: null,
+      memberIds: Array.from(validMembers),
+      lastMessageText: null,
+      lastMessageAt: nowIso,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Leave a group chat (deletes group & messages if empty)
+app.delete('/api/social/groups/:groupId/leave', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    await dbRun(
+      'DELETE FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    const remaining = await dbGet(
+      'SELECT COUNT(*) AS count FROM chat_group_members WHERE groupId = ?',
+      [groupId]
+    );
+    if (!remaining || Number(remaining.count) === 0) {
+      await dbRun('DELETE FROM chat_messages WHERE groupId = ?', [groupId]);
+      await dbRun('DELETE FROM chat_groups WHERE id = ?', [groupId]);
+    }
+    res.json({ ok: true, groupId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get messages for a group or DM
+app.get('/api/social/groups/:groupId/messages', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    const isMember = await dbGet(
+      'SELECT 1 FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    if (!isMember) {
+      return res.status(403).json({ error: 'You are not a member of this chat.' });
+    }
+    const rows = await dbAll(
+      `SELECT id, groupId, senderEmail, senderName, text, sharedLocationLabel, latitude, longitude, createdAt
+       FROM chat_messages
+       WHERE groupId = ?
+       ORDER BY createdAt ASC`,
+      [groupId]
+    );
+    res.json(rows.map(r => ({
+      id: r.id,
+      groupId: r.groupId,
+      senderEmail: r.senderEmail,
+      senderName: r.senderName,
+      isMe: String(r.senderEmail).toLowerCase() === myEmail,
+      text: r.text,
+      sharedLocationLabel: r.sharedLocationLabel || null,
+      latitude: r.latitude != null ? Number(r.latitude) : null,
+      longitude: r.longitude != null ? Number(r.longitude) : null,
+      timestamp: r.createdAt,
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Send a text or location-pin message
+app.post('/api/social/groups/:groupId/messages', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    const isMember = await dbGet(
+      'SELECT 1 FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    if (!isMember) {
+      return res.status(403).json({ error: 'You are not a member of this chat.' });
+    }
+
+    const groupRow = await dbGet('SELECT isDirect FROM chat_groups WHERE id = ?', [groupId]);
+    if (groupRow && Number(groupRow.isDirect) === 1) {
+      const other = await dbGet(
+        'SELECT userEmail FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) != ?',
+        [groupId, myEmail]
+      );
+      if (other) {
+        const stillFriends = await dbGet(
+          'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+          [myEmail, String(other.userEmail).toLowerCase()]
+        );
+        if (!stillFriends) {
+          return res.status(403).json({ error: 'You are no longer connected with this user.' });
+        }
+      }
+    }
+
+    const body = req.body || {};
+    const text = String(body.text || '').trim().slice(0, 600);
+    const sharedLocationLabel = typeof body.sharedLocationLabel === 'string' && body.sharedLocationLabel.trim()
+      ? body.sharedLocationLabel.trim().slice(0, 120)
+      : null;
+    const latitude = body.latitude != null ? Number(body.latitude) : null;
+    const longitude = body.longitude != null ? Number(body.longitude) : null;
+    if (!text && !sharedLocationLabel) {
+      return res.status(400).json({ error: 'Message text or location is required.' });
+    }
+
+    const visitorRow = await dbGet(
+      'SELECT name FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [myEmail]
+    );
+    const senderName = (visitorRow?.name && visitorRow.name !== 'Festival Visitor')
+      ? visitorRow.name
+      : (user.name || user.username || myEmail.split('@')[0]);
+
+    const msgId = `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const nowIso = new Date().toISOString();
+
+    await dbRun(
+      `INSERT INTO chat_messages (id, groupId, senderEmail, senderName, text, sharedLocationLabel, latitude, longitude, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [msgId, groupId, myEmail, senderName, text, sharedLocationLabel, latitude, longitude, nowIso]
+    );
+
+    res.status(201).json({
+      id: msgId,
+      groupId,
+      senderEmail: myEmail,
+      senderName,
+      isMe: true,
+      text,
+      sharedLocationLabel,
+      latitude,
+      longitude,
+      timestamp: nowIso,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update user's live location sharing state & coordinates (durationMinutes: 15, 30, 60, or null)
+app.put('/api/social/location', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const body = req.body || {};
+    const isSharing = Boolean(body.isSharing);
+    const latitude = body.latitude != null ? Number(body.latitude) : null;
+    const longitude = body.longitude != null ? Number(body.longitude) : null;
+    const durationMinutes = body.durationMinutes != null ? Number(body.durationMinutes) : null;
+    const now = Date.now();
+    const expiresAt = (isSharing && durationMinutes != null && durationMinutes > 0)
+      ? now + durationMinutes * 60 * 1000
+      : null;
+    const updatedAt = new Date(now).toISOString();
+
+    await dbRun(
+      `INSERT INTO user_locations (userEmail, isSharing, latitude, longitude, expiresAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(userEmail) DO UPDATE SET
+         isSharing = excluded.isSharing,
+         latitude = COALESCE(excluded.latitude, user_locations.latitude),
+         longitude = COALESCE(excluded.longitude, user_locations.longitude),
+         expiresAt = excluded.expiresAt,
+         updatedAt = excluded.updatedAt`,
+      [myEmail, isSharing ? 1 : 0, latitude, longitude, expiresAt, updatedAt]
+    );
+
+    res.json({
+      ok: true,
+      isSharing,
+      expiresAt: expiresAt != null ? new Date(expiresAt).toISOString() : null,
+      updatedAt,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
