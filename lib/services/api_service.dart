@@ -78,7 +78,7 @@ class ApiService {
   static Future<List<Festival>> fetchFestivals() async {
     try {
       final uri = Uri.parse('$baseUrl/api/festivals');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((json) => Festival.fromJson(json as Map<String, dynamic>)).toList();
@@ -147,7 +147,7 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> fetchOrganizers() async {
     try {
       final uri = Uri.parse('$baseUrl/api/organizers');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -208,7 +208,7 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> fetchVisitors() async {
     try {
       final uri = Uri.parse('$baseUrl/api/visitors');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -221,7 +221,7 @@ class ApiService {
   static Future<List<SystemAnnouncement>> fetchAnnouncements() async {
     try {
       final uri = Uri.parse('$baseUrl/api/announcements');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((json) => SystemAnnouncement.fromJson(json as Map<String, dynamic>)).toList();
@@ -868,6 +868,111 @@ User question: $message
       final response = await http
           .delete(uri, headers: _headers())
           .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------------------- ACCOUNT-BOUND TICKETS & PROFILE ----------------------
+
+  static Future<List<UserTicket>?> fetchTickets({bool allScope = false}) async {
+    try {
+      final suffix = allScope ? '?scope=all' : '';
+      final uri = Uri.parse('$baseUrl/api/tickets$suffix');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .map((e) => UserTicket.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<UserTicket?> createTicket(UserTicket ticket) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode(ticket.toJson()),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return UserTicket.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> deleteTicket(String ticketId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets/${Uri.encodeComponent(ticketId)}');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> checkInTicket(String ticketId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets/${Uri.encodeComponent(ticketId)}/checkin');
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> fetchVisitorProfile() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/visitors/profile');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          return data;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> updateVisitorProfile({
+    String? name,
+    String? phone,
+    String? address,
+    bool includeAvatar = false,
+    String? avatarBase64,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/visitors/profile');
+      final payload = <String, dynamic>{
+        'name': ?name,
+        'phone': ?phone,
+        'address': ?address,
+        if (includeAvatar) 'avatarBase64': avatarBase64,
+      };
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 10));
       return response.statusCode == 200;
     } catch (_) {
       return false;

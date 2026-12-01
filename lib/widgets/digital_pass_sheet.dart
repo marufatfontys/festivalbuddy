@@ -34,6 +34,8 @@ class DigitalPassSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final fest = festival;
+    final displayDates = fest.id == ticket.festivalId ? fest.dates : ticket.dates;
+    final displayName = fest.id == ticket.festivalId ? fest.name : ticket.festivalName;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.90,
@@ -150,7 +152,7 @@ class DigitalPassSheet extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  ticket.dates,
+                                  displayDates,
                                   style: ArcadeStyle.pixel(
                                     fontSize: 11,
                                     color: ArcadeStyle.yellow,
@@ -179,7 +181,7 @@ class DigitalPassSheet extends StatelessWidget {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              ticket.festivalName,
+                              displayName,
                               style: ArcadeStyle.pixel(
                                 fontSize: 15,
                                 color: Colors.white,

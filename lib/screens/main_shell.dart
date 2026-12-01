@@ -1999,7 +1999,44 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (myTickets.isEmpty)
+        if (!appState.isLoggedIn)
+          PixelCard(
+            strokeColor: isDark
+                ? ArcadeStyle.cyan
+                : ArcadeStyle.daylightTicketYellow,
+            strokeWidth: 2.0,
+            fillColor: Colors.transparent,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 40,
+                  color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Sign in to view your passes',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 11,
+                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Open the Profile tab to sign in so purchased festival passes sync cleanly to your account.',
+                  textAlign: TextAlign.center,
+                  style: ArcadeStyle.pixel(
+                    fontSize: 10,
+                    color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (myTickets.isEmpty)
           PixelCard(
             strokeColor: isDark
                 ? ArcadeStyle.cyan

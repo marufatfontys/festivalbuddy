@@ -552,6 +552,7 @@ class UserTicket {
     required this.securityHash,
     required this.includesFreeShuttlePass,
     required this.reusableCupTokenIncluded,
+    this.checkedInAt,
   });
 
   final String ticketId;
@@ -565,6 +566,71 @@ class UserTicket {
   final String securityHash;
   final bool includesFreeShuttlePass;
   final bool reusableCupTokenIncluded;
+  final DateTime? checkedInAt;
+
+  UserTicket copyWith({
+    String? festivalName,
+    String? dates,
+    String? city,
+    String? ownerName,
+    DateTime? checkedInAt,
+  }) {
+    return UserTicket(
+      ticketId: ticketId,
+      festivalId: festivalId,
+      festivalName: festivalName ?? this.festivalName,
+      dates: dates ?? this.dates,
+      city: city ?? this.city,
+      ownerEmail: ownerEmail,
+      ownerName: ownerName ?? this.ownerName,
+      purchasedAt: purchasedAt,
+      securityHash: securityHash,
+      includesFreeShuttlePass: includesFreeShuttlePass,
+      reusableCupTokenIncluded: reusableCupTokenIncluded,
+      checkedInAt: checkedInAt ?? this.checkedInAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'ticketId': ticketId,
+      'festivalId': festivalId,
+      'festivalName': festivalName,
+      'dates': dates,
+      'city': city,
+      'ownerEmail': ownerEmail,
+      'ownerName': ownerName,
+      'purchasedAt': purchasedAt.toIso8601String(),
+      'securityHash': securityHash,
+      'includesFreeShuttlePass': includesFreeShuttlePass,
+      'reusableCupTokenIncluded': reusableCupTokenIncluded,
+      'checkedInAt': checkedInAt?.toIso8601String(),
+    };
+  }
+
+  factory UserTicket.fromJson(Map<String, dynamic> json) {
+    final rawShuttle = json['includesFreeShuttlePass'];
+    final rawCup = json['reusableCupTokenIncluded'];
+    final rawCheckedIn = json['checkedInAt'] as String?;
+    return UserTicket(
+      ticketId: json['ticketId'] as String,
+      festivalId: json['festivalId'] as String,
+      festivalName: json['festivalName'] as String? ?? 'Festival',
+      dates: json['dates'] as String? ?? 'Summer 2027',
+      city: json['city'] as String? ?? 'Netherlands',
+      ownerEmail: json['ownerEmail'] as String? ?? '',
+      ownerName: json['ownerName'] as String? ?? 'Festival Visitor',
+      purchasedAt: json['purchasedAt'] != null
+          ? (DateTime.tryParse(json['purchasedAt'] as String) ?? DateTime.now())
+          : DateTime.now(),
+      securityHash: json['securityHash'] as String? ?? '',
+      includesFreeShuttlePass: rawShuttle == true || rawShuttle == 1,
+      reusableCupTokenIncluded: rawCup == null ? true : (rawCup == true || rawCup == 1),
+      checkedInAt: rawCheckedIn != null && rawCheckedIn.isNotEmpty
+          ? DateTime.tryParse(rawCheckedIn)
+          : null,
+    );
+  }
 }
 
 class FacilityOrClaimReport {

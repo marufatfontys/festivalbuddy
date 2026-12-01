@@ -325,9 +325,13 @@ async function ensureDbInitialized() {
           authMethod TEXT,
           phone TEXT,
           address TEXT,
+          avatarBase64 TEXT,
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      try {
+        await dbRun('ALTER TABLE visitor_accounts ADD COLUMN avatarBase64 TEXT');
+      } catch (_) {}
 
       // 2. Approved Organizer Accounts Database
       await dbRun(`
@@ -541,6 +545,27 @@ async function ensureDbInitialized() {
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `);
+
+      // 12. Account-Bound Festival Tickets Table
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS tickets (
+          ticketId TEXT PRIMARY KEY,
+          festivalId TEXT NOT NULL,
+          festivalName TEXT NOT NULL,
+          dates TEXT NOT NULL,
+          city TEXT NOT NULL,
+          ownerEmail TEXT NOT NULL,
+          ownerName TEXT NOT NULL,
+          purchasedAt TEXT NOT NULL,
+          securityHash TEXT NOT NULL,
+          includesFreeShuttlePass INTEGER NOT NULL DEFAULT 1,
+          reusableCupTokenIncluded INTEGER NOT NULL DEFAULT 1,
+          checkedInAt TEXT
+        )
+      `);
+      try {
+        await dbRun('CREATE INDEX IF NOT EXISTS idx_tickets_owner_email ON tickets(LOWER(ownerEmail))');
+      } catch (_) {}
 
       const defaultAdmins = [
         [
@@ -759,7 +784,9 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
 // ============================================================================
 app.get('/api/visitors', async (req, res) => {
   try {
-    const rows = await dbAll('SELECT * FROM visitor_accounts ORDER BY createdAt DESC');
+    const rows = await dbAll(
+      'SELECT email, name, username, authMethod, phone, address, createdAt FROM visitor_accounts ORDER BY createdAt DESC'
+    );
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -768,20 +795,152 @@ app.get('/api/visitors', async (req, res) => {
 
 app.post('/api/visitors/register', async (req, res) => {
   try {
-    const v = req.body;
-    await dbRun(
-      `INSERT OR REPLACE INTO visitor_accounts (email, name, username, authMethod, phone, address)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        v.email,
-        v.name || 'Festival Visitor',
-        v.username || '@visitor',
-        v.authMethod || 'Email',
-        v.phone || '',
-        v.address || ''
-      ]
+    const v = req.body || {};
+    const email = String(v.email || '').trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+    const existing = await dbGet(
+      'SELECT email, name, username, authMethod, phone, address FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
     );
-    res.status(201).json({ message: 'Visitor saved to visitor_accounts database', email: v.email });
+    const incomingName = typeof v.name === 'string' ? v.name.trim() : '';
+    const incomingUsername = typeof v.username === 'string' ? v.username.trim() : '';
+    const incomingAuth = typeof v.authMethod === 'string' ? v.authMethod.trim() : '';
+    const incomingPhone = typeof v.phone === 'string' ? v.phone.trim() : '';
+    const incomingAddress = typeof v.address === 'string' ? v.address.trim() : '';
+
+    if (existing) {
+      await dbRun(
+        `UPDATE visitor_accounts SET
+          name = COALESCE(NULLIF(?, ''), name),
+          username = COALESCE(NULLIF(?, ''), username),
+          authMethod = COALESCE(NULLIF(?, ''), authMethod),
+          phone = CASE WHEN ? != '' THEN ? ELSE phone END,
+          address = CASE WHEN ? != '' THEN ? ELSE address END
+        WHERE email = ?`,
+        [
+          incomingName,
+          incomingUsername,
+          incomingAuth,
+          incomingPhone,
+          incomingPhone,
+          incomingAddress,
+          incomingAddress,
+          existing.email
+        ]
+      );
+    } else {
+      await dbRun(
+        `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          email,
+          incomingName || 'Festival Visitor',
+          incomingUsername || '@visitor',
+          incomingAuth || 'Email',
+          incomingPhone,
+          incomingAddress
+        ]
+      );
+    }
+    res.status(201).json({ message: 'Visitor saved to visitor_accounts database', email });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/visitors/profile', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const row = await dbGet(
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+       FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
+      [user.email]
+    );
+    if (!row) {
+      return res.json({
+        email: user.email,
+        name: user.username || '',
+        username: user.username ? `@${user.username}` : '',
+        authMethod: 'Email',
+        phone: '',
+        address: '',
+        avatarBase64: null
+      });
+    }
+    res.json(row);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/visitors/profile', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const body = req.body || {};
+    const hasAvatar = Object.prototype.hasOwnProperty.call(body, 'avatarBase64');
+    if (hasAvatar && body.avatarBase64 !== null) {
+      if (typeof body.avatarBase64 !== 'string' || body.avatarBase64.length > 2 * 1024 * 1024) {
+        return res.status(400).json({ error: 'Avatar image is invalid or exceeds 2MB limit.' });
+      }
+    }
+
+    const email = String(user.email || '').trim().toLowerCase();
+    const existing = await dbGet(
+      'SELECT email, name, username, authMethod, phone, address, avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
+    );
+
+    const nextName = typeof body.name === 'string' && body.name.trim()
+      ? body.name.trim()
+      : (existing?.name || user.username || 'Festival Visitor');
+    const nextPhone = typeof body.phone === 'string'
+      ? body.phone.trim()
+      : (existing?.phone || '');
+    const nextAddress = typeof body.address === 'string'
+      ? body.address.trim()
+      : (existing?.address || '');
+    const nextAvatar = hasAvatar ? body.avatarBase64 : (existing?.avatarBase64 ?? null);
+
+    if (existing) {
+      await dbRun(
+        `UPDATE visitor_accounts SET
+          name = ?,
+          phone = ?,
+          address = ?,
+          avatarBase64 = ?
+        WHERE email = ?`,
+        [nextName, nextPhone, nextAddress, nextAvatar, existing.email]
+      );
+    } else {
+      await dbRun(
+        `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          email,
+          nextName,
+          user.username ? `@${user.username}` : '@visitor',
+          'Email',
+          nextPhone,
+          nextAddress,
+          nextAvatar
+        ]
+      );
+    }
+
+    const updated = await dbGet(
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+       FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
+      [email]
+    );
+    res.json({ ok: true, profile: updated });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1113,6 +1272,15 @@ app.put('/api/festivals/:id', requireRole('admin'), async (req, res) => {
       );
     }
 
+    await dbRun(
+      `UPDATE tickets SET
+        festivalName = COALESCE(?, festivalName),
+        dates = COALESCE(?, dates),
+        city = COALESCE(?, city)
+      WHERE festivalId = ?`,
+      [f.name ?? null, f.dates ?? null, f.city ?? null, festivalId]
+    );
+
     res.json({ message: 'Festival updated successfully', id: festivalId });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1126,6 +1294,184 @@ app.delete('/api/festivals/:id', requireRole('admin'), async (req, res) => {
     await dbRun('DELETE FROM pending_event_approvals WHERE id = ?', [festivalId]);
     await dbRun('DELETE FROM published_events WHERE id = ?', [festivalId]);
     res.json({ message: 'Festival deleted from databases', id: festivalId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------------- TICKET ROUTES ----------------------
+
+const TICKETS_SELECT_SQL = `
+  SELECT
+    t.ticketId,
+    t.festivalId,
+    COALESCE(p.name, pe.name, t.festivalName) AS festivalName,
+    COALESCE(p.dates, pe.dates, t.dates) AS dates,
+    COALESCE(p.city, pe.city, t.city) AS city,
+    t.ownerEmail,
+    t.ownerName,
+    t.purchasedAt,
+    t.securityHash,
+    t.includesFreeShuttlePass,
+    t.reusableCupTokenIncluded,
+    t.checkedInAt
+  FROM tickets t
+  LEFT JOIN published_events p ON p.id = t.festivalId
+  LEFT JOIN pending_event_approvals pe ON pe.id = t.festivalId
+`;
+
+function formatTicketRow(r) {
+  return {
+    ticketId: r.ticketId,
+    festivalId: r.festivalId,
+    festivalName: r.festivalName,
+    dates: r.dates,
+    city: r.city,
+    ownerEmail: r.ownerEmail,
+    ownerName: r.ownerName,
+    purchasedAt: r.purchasedAt,
+    securityHash: r.securityHash,
+    includesFreeShuttlePass: Boolean(r.includesFreeShuttlePass),
+    reusableCupTokenIncluded: Boolean(r.reusableCupTokenIncluded),
+    checkedInAt: r.checkedInAt || null
+  };
+}
+
+app.get('/api/tickets', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    let rows;
+    if ((user.role === 'admin' || user.role === 'organizer') && req.query.scope === 'all') {
+      rows = await dbAll(`${TICKETS_SELECT_SQL} ORDER BY t.purchasedAt DESC`);
+    } else {
+      rows = await dbAll(
+        `${TICKETS_SELECT_SQL} WHERE LOWER(t.ownerEmail) = LOWER(?) ORDER BY t.purchasedAt DESC`,
+        [user.email]
+      );
+    }
+    res.json(rows.map(formatTicketRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Please sign in to purchase a festival pass.' });
+    }
+    const body = req.body || {};
+    const festivalId = String(body.festivalId || '').trim();
+    if (!festivalId) {
+      return res.status(400).json({ error: 'festivalId is required.' });
+    }
+
+    let festivalRow = await dbGet(
+      'SELECT id, name, dates, city FROM published_events WHERE id = ?',
+      [festivalId]
+    );
+    if (!festivalRow) {
+      festivalRow = await dbGet(
+        'SELECT id, name, dates, city FROM pending_event_approvals WHERE id = ?',
+        [festivalId]
+      );
+    }
+    if (!festivalRow) {
+      return res.status(404).json({ error: 'Festival not found.' });
+    }
+
+    const rawId = typeof body.ticketId === 'string' && body.ticketId.trim()
+      ? body.ticketId.trim()
+      : `TKT-${festivalId.replace(/^fest_/, '').slice(0, 3).toUpperCase() || 'FES'}-${Math.floor(10000 + Math.random() * 89999)}`;
+    const ownerEmail = String(user.email).trim().toLowerCase();
+    const ownerName = typeof body.ownerName === 'string' && body.ownerName.trim()
+      ? body.ownerName.trim()
+      : (user.name || user.username || ownerEmail.split('@')[0]);
+    const purchasedAt = new Date().toISOString();
+    const securityHash = typeof body.securityHash === 'string' && body.securityHash.trim()
+      ? body.securityHash.trim()
+      : `SHA256:${Date.now().toString(16)}`;
+    const includesFreeShuttlePass = body.includesFreeShuttlePass === false ? 0 : 1;
+    const reusableCupTokenIncluded = body.reusableCupTokenIncluded === false ? 0 : 1;
+
+    await dbRun(
+      `INSERT INTO tickets (
+        ticketId, festivalId, festivalName, dates, city,
+        ownerEmail, ownerName, purchasedAt, securityHash,
+        includesFreeShuttlePass, reusableCupTokenIncluded
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        rawId,
+        festivalRow.id,
+        festivalRow.name,
+        festivalRow.dates,
+        festivalRow.city,
+        ownerEmail,
+        ownerName,
+        purchasedAt,
+        securityHash,
+        includesFreeShuttlePass,
+        reusableCupTokenIncluded
+      ]
+    );
+
+    await dbRun(
+      'UPDATE published_events SET ticketsSoldInApp = COALESCE(ticketsSoldInApp, 0) + 1 WHERE id = ?',
+      [festivalRow.id]
+    );
+
+    const savedRow = await dbGet(`${TICKETS_SELECT_SQL} WHERE t.ticketId = ?`, [rawId]);
+    res.status(201).json(formatTicketRow(savedRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/tickets/:ticketId', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const ticketId = req.params.ticketId;
+    if (user.role === 'admin') {
+      await dbRun('DELETE FROM tickets WHERE ticketId = ?', [ticketId]);
+    } else {
+      await dbRun(
+        'DELETE FROM tickets WHERE ticketId = ? AND LOWER(ownerEmail) = LOWER(?)',
+        [ticketId, user.email]
+      );
+    }
+    res.json({ ok: true, ticketId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets/:ticketId/checkin', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    if (user.role !== 'organizer' && user.role !== 'admin') {
+      return res.status(403).json({ error: 'You do not have permission to perform this action.' });
+    }
+    const ticketId = req.params.ticketId;
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      'UPDATE tickets SET checkedInAt = COALESCE(checkedInAt, ?) WHERE ticketId = ?',
+      [nowIso, ticketId]
+    );
+    const updatedRow = await dbGet(`${TICKETS_SELECT_SQL} WHERE t.ticketId = ?`, [ticketId]);
+    if (!updatedRow) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    res.json(formatTicketRow(updatedRow));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
