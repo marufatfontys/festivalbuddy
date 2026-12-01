@@ -1,11 +1,12 @@
 const express = require('express');
 const session = require('express-session');
 const argon2 = require('argon2');
+const nodemailer = require('nodemailer');
 const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { randomUUID, randomBytes, createHash } = require('node:crypto');
+const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = require('node:crypto');
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -56,6 +57,63 @@ app.use('/api/auth', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+
+// Self-hosted Postfix / SMTP Mailer (defaults to local Postfix on 127.0.0.1:25)
+const EMAIL_FROM =
+  process.env.EMAIL_FROM || 'Festival Buddy <noreply@festivalbuddy.live>';
+const EMAIL_REPLY_TO =
+  process.env.EMAIL_REPLY_TO || 'support@festivalbuddy.live';
+const mailTransporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST || '127.0.0.1',
+  port: Number(process.env.SMTP_PORT || 25),
+  secure: process.env.SMTP_SECURE === 'true',
+  ...(process.env.SMTP_USER && process.env.SMTP_PASS
+    ? {
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      }
+    : {}),
+  tls: { rejectUnauthorized: false },
+});
+
+async function sendAuthCodeEmail({ to, code, purpose }) {
+  const isReset = purpose === 'password_reset';
+  const subject = isReset
+    ? 'Reset Your Festival Buddy Password'
+    : 'Your Festival Buddy Verification Code';
+  const heading = isReset
+    ? 'Password Reset Request'
+    : 'Verify Your Email Address';
+  const lead = isReset
+    ? 'We received a request to reset your Festival Buddy password. Enter this 6-digit code in the app or web portal:'
+    : 'Use this 6-digit verification code to confirm your Festival Buddy email address:';
+
+  const text = `${heading}\n\n${lead}\n\n${code}\n\nThis code expires in 10 minutes.\nIf you did not request this, you can safely ignore this email.\n`;
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 14px;">
+      <h2 style="margin: 0 0 12px; color: #fbbf24; font-size: 20px;">${heading}</h2>
+      <p style="margin: 0 0 20px; color: #cbd5e1; font-size: 14px; line-height: 1.55;">${lead}</p>
+      <div style="background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 16px; text-align: center; margin-bottom: 20px;">
+        <span style="font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #ffffff;">${code}</span>
+      </div>
+      <p style="margin: 0; color: #94a3b8; font-size: 12px; line-height: 1.5;">
+        This code expires in 10 minutes and can only be used once.<br/>
+        If you did not request this, you can safely ignore this message.
+      </p>
+    </div>
+  `.trim();
+
+  await mailTransporter.sendMail({
+    from: EMAIL_FROM,
+    replyTo: EMAIL_REPLY_TO,
+    to,
+    subject,
+    text,
+    html,
+  });
+}
 
 // Log incoming requests
 app.use((req, res, next) => {
@@ -421,6 +479,21 @@ async function ensureDbInitialized() {
           `ALTER TABLE admin_accounts ADD COLUMN address TEXT DEFAULT 'Fontys ICT, Eindhoven, Netherlands'`
         );
       } catch (_) {}
+
+      // 10. Email Verification & Password Reset OTP Codes Table
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS email_verification_codes (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL COLLATE NOCASE,
+          purpose TEXT NOT NULL CHECK (purpose IN ('signup', 'password_reset')),
+          code_hash TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          expires_at INTEGER NOT NULL,
+          verified_at INTEGER,
+          used INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        )
+      `);
 
       const defaultAdmins = [
         [
@@ -1309,6 +1382,183 @@ function requireRole(requiredRole) {
   };
 }
 
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_VERIFIED_GRACE_MS = 30 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function hashVerificationCode(email, purpose, code) {
+  return createHash('sha256')
+    .update(`${String(email).trim().toLowerCase()}:${purpose}:${String(code).trim()}`)
+    .digest('hex');
+}
+
+function hashesMatchConstantTime(expectedHex, storedHex) {
+  if (
+    typeof expectedHex !== 'string' ||
+    typeof storedHex !== 'string' ||
+    expectedHex.length !== storedHex.length
+  ) {
+    return false;
+  }
+  return timingSafeEqual(
+    Buffer.from(expectedHex, 'hex'),
+    Buffer.from(storedHex, 'hex')
+  );
+}
+
+async function createAndSendVerificationCode(email, purpose) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const latest = await dbGet(
+    `SELECT created_at FROM email_verification_codes
+     WHERE LOWER(email) = ? AND purpose = ?
+     ORDER BY created_at DESC LIMIT 1`,
+    [normalizedEmail, purpose]
+  );
+  const now = Date.now();
+  if (latest && now - Number(latest.created_at) < OTP_RESEND_COOLDOWN_MS) {
+    const waitSec = Math.max(
+      1,
+      Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - Number(latest.created_at))) / 1000)
+    );
+    return {
+      ok: false,
+      status: 429,
+      error: `Please wait ${waitSec}s before requesting another code.`,
+    };
+  }
+
+  await dbRun(
+    `UPDATE email_verification_codes
+     SET used = 1
+     WHERE LOWER(email) = ? AND purpose = ? AND used = 0`,
+    [normalizedEmail, purpose]
+  );
+
+  const code = String(randomInt(100000, 1000000));
+  const id = randomUUID();
+  const codeHash = hashVerificationCode(normalizedEmail, purpose, code);
+  await dbRun(
+    `INSERT INTO email_verification_codes
+     (id, email, purpose, code_hash, attempts, expires_at, verified_at, used, created_at)
+     VALUES (?, ?, ?, ?, 0, ?, NULL, 0, ?)`,
+    [id, normalizedEmail, purpose, codeHash, now + OTP_TTL_MS, now]
+  );
+
+  try {
+    await sendAuthCodeEmail({ to: normalizedEmail, code, purpose });
+  } catch (err) {
+    await dbRun(`UPDATE email_verification_codes SET used = 1 WHERE id = ?`, [id]);
+    console.error('Failed to send auth code email:', err.message || err.code || 'UNKNOWN');
+    return {
+      ok: false,
+      status: 502,
+      error: 'Could not send verification email right now. Please try again in a moment.',
+    };
+  }
+
+  return { ok: true };
+}
+
+async function verifyStoredCode(email, purpose, inputCode, { consume = true } = {}) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const cleanCode = typeof inputCode === 'string' ? inputCode.trim() : '';
+  if (!/^\d{6}$/.test(cleanCode)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Please enter the 6-digit code sent to your email.',
+    };
+  }
+
+  const row = await dbGet(
+    `SELECT * FROM email_verification_codes
+     WHERE LOWER(email) = ? AND purpose = ? AND used = 0
+     ORDER BY created_at DESC LIMIT 1`,
+    [normalizedEmail, purpose]
+  );
+  const now = Date.now();
+  if (!row || Number(row.expires_at) < now) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Verification code expired or not found. Please request a new code.',
+    };
+  }
+
+  const attempts = Number(row.attempts || 0);
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    await dbRun(`UPDATE email_verification_codes SET used = 1 WHERE id = ?`, [row.id]);
+    return {
+      ok: false,
+      status: 429,
+      error: 'Too many invalid attempts. Please request a new verification code.',
+    };
+  }
+
+  const expectedHash = hashVerificationCode(normalizedEmail, purpose, cleanCode);
+  if (!hashesMatchConstantTime(expectedHash, row.code_hash)) {
+    const nextAttempts = attempts + 1;
+    await dbRun(
+      `UPDATE email_verification_codes
+       SET attempts = ?, used = ?
+       WHERE id = ?`,
+      [nextAttempts, nextAttempts >= OTP_MAX_ATTEMPTS ? 1 : 0, row.id]
+    );
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid verification code. Please check your email and try again.',
+    };
+  }
+
+  if (consume) {
+    await dbRun(
+      `UPDATE email_verification_codes SET used = 1, verified_at = ? WHERE id = ?`,
+      [now, row.id]
+    );
+  } else {
+    await dbRun(
+      `UPDATE email_verification_codes SET verified_at = ?, expires_at = ? WHERE id = ?`,
+      [now, now + OTP_VERIFIED_GRACE_MS, row.id]
+    );
+  }
+
+  return { ok: true };
+}
+
+async function consumeOrVerifySignupCode(email, inputCode) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const cleanCode = typeof inputCode === 'string' ? inputCode.trim() : '';
+  const now = Date.now();
+
+  if (cleanCode) {
+    const check = await verifyStoredCode(normalizedEmail, 'signup', cleanCode, {
+      consume: true,
+    });
+    if (check.ok) return check;
+  }
+
+  const preVerified = await dbGet(
+    `SELECT * FROM email_verification_codes
+     WHERE LOWER(email) = ? AND purpose = 'signup' AND used = 0 AND verified_at IS NOT NULL
+     ORDER BY verified_at DESC LIMIT 1`,
+    [normalizedEmail]
+  );
+  if (preVerified && Number(preVerified.expires_at) >= now) {
+    await dbRun(`UPDATE email_verification_codes SET used = 1 WHERE id = ?`, [
+      preVerified.id,
+    ]);
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    status: 400,
+    error: 'Please enter and verify the 6-digit code sent to your email.',
+  };
+}
+
 // Check whether an email is already registered in any account table
 app.post('/api/auth/check-email', async (req, res) => {
   const { email } = req.body || {};
@@ -1334,6 +1584,77 @@ app.post('/api/auth/check-email', async (req, res) => {
   }
 });
 
+// Send 6-digit signup email verification code
+app.post('/api/auth/send-verification-code', async (req, res) => {
+  const { email } = req.body || {};
+  if (typeof email !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedEmail);
+    if (found.exists) {
+      return res.status(409).json({
+        error: 'This account is already registered. Please log in instead.',
+      });
+    }
+
+    const sent = await createAndSendVerificationCode(normalizedEmail, 'signup');
+    if (!sent.ok) {
+      return res.status(sent.status).json({ error: sent.error });
+    }
+    logSecurityEvent('signup_verification_sent');
+    return res.status(200).json({
+      message: `Verification code sent to ${normalizedEmail}.`,
+    });
+  } catch (error) {
+    console.error('Send verification code failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not send verification email.' });
+  }
+});
+
+// Verify 6-digit signup email code (keeps slot verified for 30 minutes to finish multi-step signup)
+app.post('/api/auth/verify-email-code', async (req, res) => {
+  const { email, code } = req.body || {};
+  if (typeof email !== 'string' || typeof code !== 'string') {
+    return res.status(400).json({ error: 'Email and 6-digit code are required.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const check = await verifyStoredCode(normalizedEmail, 'signup', code, {
+      consume: false,
+    });
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    return res.status(200).json({
+      verified: true,
+      message: 'Email verified successfully!',
+    });
+  } catch (error) {
+    console.error('Verify email code failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not verify code.' });
+  }
+});
+
 // Visitor Registration
 app.post('/api/auth/register', async (req, res) => {
   const { email, username, password, role, verificationCode, name } = req.body || {};
@@ -1341,12 +1662,6 @@ app.post('/api/auth/register', async (req, res) => {
   if (role !== undefined) {
     return res.status(400).json({
       error: 'You cannot choose an account role during registration.',
-    });
-  }
-
-  if (verificationCode !== undefined && String(verificationCode).trim() !== '0000') {
-    return res.status(400).json({
-      error: 'Invalid verification code. Enter 0000 to verify your email.',
     });
   }
 
@@ -1359,6 +1674,14 @@ app.post('/api/auth/register', async (req, res) => {
 
   try {
     await ensureDbInitialized();
+    const codeCheck = await consumeOrVerifySignupCode(
+      normalizedEmail,
+      verificationCode
+    );
+    if (!codeCheck.ok) {
+      return res.status(codeCheck.status).json({ error: codeCheck.error });
+    }
+
     const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
     const userId = randomUUID();
 
@@ -1420,12 +1743,6 @@ app.post('/api/auth/register-organizer', async (req, res) => {
     govIdNumber,
   } = req.body || {};
 
-  if (verificationCode !== undefined && String(verificationCode).trim() !== '0000') {
-    return res.status(400).json({
-      error: 'Invalid verification code. Enter 0000 to verify your email.',
-    });
-  }
-
   const validation = validateAuthInputs({ email, username, password });
   if (validation.error) {
     return res.status(400).json({ error: validation.error });
@@ -1435,6 +1752,14 @@ app.post('/api/auth/register-organizer', async (req, res) => {
 
   try {
     await ensureDbInitialized();
+    const codeCheck = await consumeOrVerifySignupCode(
+      normalizedEmail,
+      verificationCode
+    );
+    if (!codeCheck.ok) {
+      return res.status(codeCheck.status).json({ error: codeCheck.error });
+    }
+
     const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
     const userId = randomUUID();
 
@@ -1785,7 +2110,7 @@ app.post('/api/auth/logout', async (req, res) => {
   });
 });
 
-// Forgot Password: Check auth_users, admin_accounts & legacy tables before issuing reset code
+// Forgot Password: Check auth_users, admin_accounts & legacy tables and email a 6-digit reset code
 app.post('/api/auth/forgot-password', async (req, res) => {
   const { email, identifier } = req.body || {};
   const rawInput =
@@ -1813,13 +2138,22 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       });
     }
 
-    const targetEmail =
+    const targetEmail = (
       found.authUser?.email ||
       found.adminRecord?.email ||
-      normalizedInput;
+      normalizedInput
+    )
+      .trim()
+      .toLowerCase();
+
+    const sent = await createAndSendVerificationCode(targetEmail, 'password_reset');
+    if (!sent.ok) {
+      return res.status(sent.status).json({ error: sent.error });
+    }
+
     logSecurityEvent('password_reset_requested', found.authUser?.id || found.adminRecord?.id || null);
     return res.status(200).json({
-      message: `Verification code sent to ${targetEmail} (enter 0000).`,
+      message: `A 6-digit reset code has been sent to ${targetEmail}.`,
     });
   } catch (error) {
     console.error('Forgot password check failed:', error.code || 'UNKNOWN');
@@ -1827,13 +2161,13 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   }
 });
 
-// Reset Password: Verify code (0000 until email service ready) & store new Argon2id hash
+// Reset Password: Verify 6-digit emailed OTP code & store new Argon2id hash
 app.post('/api/auth/reset-password', async (req, res) => {
   const { email, identifier, code, newPassword } = req.body || {};
   const rawInput =
     typeof identifier === 'string' && identifier.trim() ? identifier : email;
   if (typeof rawInput !== 'string' || typeof code !== 'string') {
-    return res.status(400).json({ error: 'Email or username, reset code, and new password are required.' });
+    return res.status(400).json({ error: 'Email or username, 6-digit reset code, and new password are required.' });
   }
 
   const normalizedInput = rawInput.trim().toLowerCase();
@@ -1844,10 +2178,6 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   if (!normalizedInput || (!looksLikeEmail && !looksLikeUsername)) {
     return res.status(400).json({ error: 'Enter a valid email address or username.' });
-  }
-
-  if (code.trim() !== '0000') {
-    return res.status(400).json({ error: 'Invalid verification code. Enter 0000.' });
   }
 
   const pwError = validateStrongPasswordOnly(newPassword);
@@ -1862,6 +2192,21 @@ app.post('/api/auth/reset-password', async (req, res) => {
       return res.status(404).json({
         error: 'The email is not registered with us.',
       });
+    }
+
+    const targetEmail = (
+      found.authUser?.email ||
+      found.adminRecord?.email ||
+      normalizedInput
+    )
+      .trim()
+      .toLowerCase();
+
+    const codeCheck = await verifyStoredCode(targetEmail, 'password_reset', code, {
+      consume: true,
+    });
+    if (!codeCheck.ok) {
+      return res.status(codeCheck.status).json({ error: codeCheck.error });
     }
 
     const passwordHash = await argon2.hash(newPassword, ARGON2_OPTIONS);

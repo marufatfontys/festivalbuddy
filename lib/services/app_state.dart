@@ -1981,7 +1981,6 @@ class AppState extends ChangeNotifier {
       ApiService.activeAuthToken = adminSessionToken;
     }
   }
-  String? _pendingEmailVerificationCode;
   OrganizerKvkVerification? organizerKvkVerification;
 
   // Device Location Service Toggle (Required for Pinning & Map)
@@ -2026,19 +2025,26 @@ class AppState extends ChangeNotifier {
 
   bool get isOrganizerKvkAndIdVerified => organizerKvkVerification != null;
 
-  String sendEmailVerificationCode(String email) {
-    final code = (100000 + Random().nextInt(899999)).toString();
-    _pendingEmailVerificationCode = code;
-    notifyListeners();
-    return code;
+  Future<String?> requestEmailVerificationCode(String email) async {
+    final res = await ApiService.authSendVerificationCode(email: email);
+    if (!res.ok) {
+      return res.error ?? 'Could not send verification email.';
+    }
+    return null;
   }
 
-  bool verifyEmailOtpCode(String inputCode) {
-    final clean = inputCode.trim();
-    if (clean.isEmpty) return false;
-    return clean == _pendingEmailVerificationCode ||
-        clean == '0000' ||
-        clean == '123456';
+  Future<String?> verifyEmailCode({
+    required String email,
+    required String code,
+  }) async {
+    final res = await ApiService.authVerifyEmailCode(
+      email: email,
+      code: code,
+    );
+    if (!res.ok) {
+      return res.error ?? 'Invalid verification code.';
+    }
+    return null;
   }
 
   void completeVisitorSignIn({
@@ -2423,12 +2429,14 @@ class AppState extends ChangeNotifier {
   Future<String?> registerVisitorWithBackend({
     required String email,
     required String password,
+    required String verificationCode,
   }) async {
     final username = buildValidAuthUsername(email);
     final res = await ApiService.authRegisterVisitor(
       email: email,
       username: username,
       password: password,
+      verificationCode: verificationCode,
     );
     if (!res.ok || res.user == null) {
       return res.error ?? 'Account could not be created.';
@@ -2450,6 +2458,7 @@ class AppState extends ChangeNotifier {
     required String companyName,
     required String email,
     required String password,
+    required String verificationCode,
     required String phone,
     required String businessAddress,
     required String kvkNumber,
@@ -2463,6 +2472,7 @@ class AppState extends ChangeNotifier {
       email: email,
       username: username,
       password: password,
+      verificationCode: verificationCode,
       organizerData: {
         'name': companyName.trim(),
         'companyName': companyName.trim(),

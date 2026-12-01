@@ -457,6 +457,7 @@ User question: $message
     required String email,
     required String username,
     required String password,
+    required String verificationCode,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/register');
@@ -468,7 +469,7 @@ User question: $message
               'email': email.trim(),
               'username': username.trim(),
               'password': password,
-              'verificationCode': '0000',
+              'verificationCode': verificationCode.trim(),
             }),
           )
           .timeout(const Duration(seconds: 10));
@@ -486,6 +487,7 @@ User question: $message
     required String email,
     required String username,
     required String password,
+    required String verificationCode,
     required Map<String, dynamic> organizerData,
   }) async {
     try {
@@ -498,7 +500,7 @@ User question: $message
               'email': email.trim(),
               'username': username.trim(),
               'password': password,
-              'verificationCode': '0000',
+              'verificationCode': verificationCode.trim(),
               ...organizerData,
             }),
           )
@@ -644,6 +646,54 @@ User question: $message
     return null;
   }
 
+  static Future<AuthApiResult> authSendVerificationCode({
+    required String email,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/send-verification-code');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authVerifyEmailCode({
+    required String email,
+    required String code,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/verify-email-code');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
   static Future<AuthApiResult> authForgotPassword({
     required String email,
   }) async {
@@ -655,7 +705,7 @@ User question: $message
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'email': email.trim()}),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 15));
       return _parseAuthResponse(response);
     } catch (_) {
       return const AuthApiResult(

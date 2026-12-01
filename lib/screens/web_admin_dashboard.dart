@@ -1730,7 +1730,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
           ),
           const SizedBox(height: 6),
           Text(
-            'Enter your registered admin username or email to receive a reset code (enter 0000 until email delivery is connected).',
+            'Enter your registered admin username or email to receive a 6-digit password reset code.',
             style: TextStyle(fontSize: 13, color: secondaryText, height: 1.4),
           ),
           const SizedBox(height: 18),
@@ -1796,13 +1796,13 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                                 } else {
                                   _forgotCodeSent = true;
                                   _authSuccessMessage =
-                                      'Verification code sent for $identifier (enter 0000 below).';
+                                      'A 6-digit reset code was sent for $identifier. Check your inbox (and spam folder).';
                                 }
                               });
                             },
                       child: Text(
                         _authLoading
-                            ? 'Checking account...'
+                            ? 'Sending reset code...'
                             : 'Send Reset Code',
                         style: const TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 14),
@@ -1815,8 +1815,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                     keyboardType: TextInputType.number,
                     autofillHints: const [AutofillHints.oneTimeCode],
                     decoration: const InputDecoration(
-                      labelText: 'Reset Code (0000)',
-                      hintText: '0000',
+                      labelText: '6-Digit Reset Code',
                       prefixIcon: Icon(Icons.pin_rounded),
                     ),
                   ),
@@ -1886,10 +1885,10 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                               final newPass = _forgotNewPasswordCtrl.text;
                               final confirmPass =
                                   _forgotConfirmPasswordCtrl.text;
-                              if (code != '0000') {
+                              if (!RegExp(r'^\d{6}$').hasMatch(code)) {
                                 setState(() {
                                   _authError =
-                                      'Invalid reset code. Enter 0000.';
+                                      'Please enter the 6-digit reset code sent to your email.';
                                   _authSuccessMessage = null;
                                 });
                                 return;

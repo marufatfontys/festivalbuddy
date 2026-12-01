@@ -1454,7 +1454,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Enter your registered email to receive a password reset code (enter 0000 until email delivery is connected).',
+            'Enter your registered email to receive a 6-digit password reset code.',
             style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
           ),
           const SizedBox(height: 14),
@@ -1508,7 +1508,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                               } else {
                                 _forgotCodeSent = true;
                                 _authSuccessMessage =
-                                    'Verification code sent to $email (enter 0000 below).';
+                                    'A 6-digit reset code was sent to $email. Check your inbox (and spam folder).';
                               }
                             });
                           },
@@ -1522,7 +1522,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       ),
                       alignment: Alignment.center,
                       child: Text(
-                        _authLoading ? 'CHECKING EMAIL...' : 'SEND RESET LINK',
+                        _authLoading ? 'SENDING CODE...' : 'SEND RESET CODE',
                         style: ArcadeStyle.pixel(
                           fontSize: 9.5,
                           color: (isOrg || !isDark) ? Colors.white : Colors.black,
@@ -1534,7 +1534,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 else ...[
                   _buildAuthTextField(
                     controller: _forgotResetCodeCtrl,
-                    label: 'RESET CODE (0000)',
+                    label: '6-DIGIT RESET CODE',
                     icon: Icons.pin_rounded,
                     accent: accent,
                     keyboardType: TextInputType.number,
@@ -1571,9 +1571,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                             final code = _forgotResetCodeCtrl.text.trim();
                             final newPass = _forgotNewPasswordCtrl.text;
                             final confirmPass = _forgotConfirmPasswordCtrl.text;
-                            if (code != '0000') {
+                            if (!RegExp(r'^\d{6}$').hasMatch(code)) {
                               setState(() {
-                                _authError = 'Invalid reset code. Enter 0000.';
+                                _authError =
+                                    'Please enter the 6-digit code sent to your email.';
                                 _authSuccessMessage = null;
                               });
                               return;
@@ -1811,25 +1812,23 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                               _authError = null;
                               _authSuccessMessage = null;
                             });
-                            final alreadyRegistered =
-                                await appState.checkEmailRegistered(email);
+                            final sendErr = await appState
+                                .requestEmailVerificationCode(email);
                             if (!mounted) return;
-                            if (alreadyRegistered) {
+                            if (sendErr != null) {
                               setState(() {
                                 _authLoading = false;
                                 _awaitingSignupEmailCode = false;
-                                _authError =
-                                    'This account is already registered. Please log in instead.';
+                                _authError = sendErr;
                               });
                               return;
                             }
-                            appState.sendEmailVerificationCode(email);
                             setState(() {
                               _authLoading = false;
                               _awaitingSignupEmailCode = true;
                               _authError = null;
                               _authSuccessMessage =
-                                  'Verification code sent to $email (enter 0000).';
+                                  'A 6-digit verification code was sent to $email. Check your inbox (and spam folder).';
                             });
                           },
                     borderRadius: BorderRadius.circular(10),
@@ -1842,7 +1841,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       ),
                       alignment: Alignment.center,
                       child: Text(
-                        _authLoading ? 'CHECKING EMAIL...' : 'CREATE ACCOUNT',
+                        _authLoading ? 'SENDING CODE...' : 'CREATE ACCOUNT',
                         style: ArcadeStyle.pixel(
                           fontSize: 9.5,
                           color: isDark ? Colors.black : Colors.white,
@@ -1854,7 +1853,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 else ...[
                   _buildAuthTextField(
                     controller: _signupVerifyCodeCtrl,
-                    label: 'VERIFICATION CODE (0000)',
+                    label: '6-DIGIT VERIFICATION CODE',
                     icon: Icons.pin_rounded,
                     accent: ArcadeStyle.magenta,
                     keyboardType: TextInputType.number,
@@ -1865,11 +1864,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     onTap: _authLoading
                         ? null
                         : () async {
-                            if (!appState.verifyEmailOtpCode(
-                                _signupVerifyCodeCtrl.text)) {
+                            final code = _signupVerifyCodeCtrl.text.trim();
+                            if (!RegExp(r'^\d{6}$').hasMatch(code)) {
                               setState(() {
                                 _authError =
-                                    'Invalid code. Enter 0000 to verify your email.';
+                                    'Please enter the 6-digit code sent to your email.';
                                 _authSuccessMessage = null;
                               });
                               return;
@@ -1883,6 +1882,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                                 await appState.registerVisitorWithBackend(
                               email: _signupEmailCtrl.text.trim(),
                               password: _signupPasswordCtrl.text,
+                              verificationCode: code,
                             );
                             if (!mounted) return;
                             if (err == null) {
@@ -2332,7 +2332,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Expanded(
                   child: _buildAuthTextField(
                     controller: _orgOtpCtrl,
-                    hint: 'Email Code (0000)',
+                    hint: '6-digit code',
                     icon: Icons.pin_rounded,
                     accent: orgAccent,
                     keyboardType: TextInputType.number,
@@ -2357,26 +2357,25 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                             _authError = null;
                             _authSuccessMessage = null;
                           });
-                          final alreadyRegistered =
-                              await appState.checkEmailRegistered(email);
+                          final sendErr = await appState
+                              .requestEmailVerificationCode(email);
                           if (!mounted) return;
-                          if (alreadyRegistered) {
+                          if (sendErr != null) {
                             setState(() {
                               _authLoading = false;
                               _orgSentOtpCode = null;
                               _organizerEmailCodeVerified = false;
-                              _authError =
-                                  'This account is already registered. Please log in instead.';
+                              _authError = sendErr;
                             });
                             return;
                           }
-                          appState.sendEmailVerificationCode(email);
                           setState(() {
                             _authLoading = false;
-                            _orgSentOtpCode = '0000';
+                            _orgSentOtpCode = 'sent';
+                            _organizerEmailCodeVerified = false;
                             _authError = null;
                             _authSuccessMessage =
-                                'Verification code sent to $email (enter 0000).';
+                                'A 6-digit verification code was sent to $email. Check your inbox (and spam folder).';
                           });
                         },
                   borderRadius: BorderRadius.circular(8),
@@ -2390,7 +2389,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      _authLoading ? 'CHECKING...' : 'SEND CODE',
+                      _authLoading ? 'SENDING...' : 'SEND CODE',
                       style: ArcadeStyle.pixel(
                         fontSize: 8,
                         color: isDarkOrg ? Colors.black : Colors.white,
@@ -2401,21 +2400,50 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 const SizedBox(width: 6),
                 InkWell(
-                  onTap: () {
-                    if (appState.verifyEmailOtpCode(_orgOtpCtrl.text)) {
-                      setState(() {
-                        _organizerEmailCodeVerified = true;
-                        _selectedOrganizerAuthMethod = 'Email & Password';
-                        _authError = null;
-                        _authSuccessMessage = 'Business email verified!';
-                      });
-                    } else {
-                      setState(() {
-                        _authError = 'Invalid code. Enter 0000 to verify.';
-                        _authSuccessMessage = null;
-                      });
-                    }
-                  },
+                  onTap: _authLoading
+                      ? null
+                      : () async {
+                          final email = _orgAuthEmailCtrl.text.trim();
+                          final code = _orgOtpCtrl.text.trim();
+                          if (email.isEmpty || !email.contains('@')) {
+                            setState(() {
+                              _authError = 'Enter your business email first.';
+                              _authSuccessMessage = null;
+                            });
+                            return;
+                          }
+                          if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+                            setState(() {
+                              _authError =
+                                  'Please enter the 6-digit code sent to your email.';
+                              _authSuccessMessage = null;
+                            });
+                            return;
+                          }
+                          setState(() {
+                            _authLoading = true;
+                            _authError = null;
+                            _authSuccessMessage = null;
+                          });
+                          final verifyErr = await appState.verifyEmailCode(
+                            email: email,
+                            code: code,
+                          );
+                          if (!mounted) return;
+                          setState(() {
+                            _authLoading = false;
+                            if (verifyErr == null) {
+                              _organizerEmailCodeVerified = true;
+                              _selectedOrganizerAuthMethod = 'Email & Password';
+                              _authError = null;
+                              _authSuccessMessage = 'Business email verified!';
+                            } else {
+                              _organizerEmailCodeVerified = false;
+                              _authError = verifyErr;
+                              _authSuccessMessage = null;
+                            }
+                          });
+                        },
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -2446,7 +2474,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'Enter 0000 and tap VERIFY to confirm email.',
+                  'Enter the 6-digit code from your email and tap VERIFY.',
                   style: ArcadeStyle.pixel(
                     fontSize: 8,
                     color: step1Accent,
@@ -2703,7 +2731,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                         if (!_organizerEmailCodeVerified) {
                           setState(() {
                             _authError =
-                                'Please send and verify your email code (0000) in Step 1.';
+                                'Please send and verify the 6-digit code sent to your business email in Step 1.';
                             _authSuccessMessage = null;
                           });
                           return;
@@ -2761,6 +2789,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                         companyName: _companyNameCtrl.text,
                         email: _orgAuthEmailCtrl.text,
                         password: _signupPasswordCtrl.text,
+                        verificationCode: _orgOtpCtrl.text.trim(),
                         phone: _orgPhoneCtrl.text,
                         businessAddress: _orgAddressCtrl.text,
                         kvkNumber: _kvkNumberCtrl.text,
