@@ -9,6 +9,7 @@ import '../services/app_state.dart';
 import '../widgets/ai_buddy_avatar.dart';
 import '../widgets/festival_banner_image.dart';
 import '../theme/figma_assets.dart';
+import '../utils/festival_date_utils.dart';
 
 class WebAdminDashboardScreen extends StatefulWidget {
   const WebAdminDashboardScreen({
@@ -26,6 +27,10 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     with SingleTickerProviderStateMixin {
   int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs, 6: Mail, 7: My Profile
   String _festivalSearchQuery = '';
+  bool _festivalsCalendarView = false;
+  DateTime _calendarFocusMonth =
+      DateTime(DateTime.now().year, DateTime.now().month, 1);
+  DateTime? _calendarSelectedDay;
   String _organizerFilter = 'All';
   bool _isDarkMode = false; // Default: clean, professional enterprise light theme
 
@@ -2465,26 +2470,55 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       label: const Text('Add Festival'),
     );
 
+    final viewToggle = SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment<bool>(
+          value: false,
+          icon: Icon(Icons.view_list_rounded, size: 17),
+          label: Text('List'),
+        ),
+        ButtonSegment<bool>(
+          value: true,
+          icon: Icon(Icons.calendar_month_rounded, size: 17),
+          label: Text('Calendar'),
+        ),
+      ],
+      selected: {_festivalsCalendarView},
+      onSelectionChanged: (selected) {
+        setState(() => _festivalsCalendarView = selected.first);
+      },
+    );
+
     return Column(
       children: [
         // Search & Filter Toolbar
         if (isMobile) ...[
           searchField,
           const SizedBox(height: 10),
-          SizedBox(width: double.infinity, child: addButton),
+          Row(
+            children: [
+              viewToggle,
+              const SizedBox(width: 10),
+              Expanded(child: addButton),
+            ],
+          ),
         ] else
           Row(
             children: [
               Expanded(child: searchField),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
+              viewToggle,
+              const SizedBox(width: 12),
               addButton,
             ],
           ),
         SizedBox(height: isMobile ? 12 : 16),
 
-        // Festival Management List
+        // Festival Management List or Calendar View
         Expanded(
-          child: Card(
+          child: _festivalsCalendarView
+              ? _buildFestivalsCalendarView(context, festivals, isMobile)
+              : Card(
             child: festivals.isEmpty
                 ? const Center(child: Text('No festivals found matching your search.'))
                 : ListView.separated(
@@ -2685,10 +2719,476 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     );
   }
 
+  Widget _buildFestivalsCalendarView(
+    BuildContext context,
+    List<Festival> festivals,
+    bool isMobile,
+  ) {
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    const accent = Color(0xFF7C3AED);
+
+    final focusMonth =
+        DateTime(_calendarFocusMonth.year, _calendarFocusMonth.month, 1);
+    final firstWeekdayOffset = focusMonth.weekday - 1; // Mon = 0 .. Sun = 6
+    final daysInMonth =
+        FestivalDateUtils.daysInMonth(focusMonth.year, focusMonth.month);
+    final totalCells = ((firstWeekdayOffset + daysInMonth + 6) ~/ 7) * 7;
+    final today = FestivalDateUtils.dateOnly(DateTime.now());
+    final selectedDay = _calendarSelectedDay != null
+        ? FestivalDateUtils.dateOnly(_calendarSelectedDay!)
+        : today;
+
+    final selectedDayFestivals = festivals
+        .where((f) => FestivalDateUtils.coversDate(f.dates, selectedDay))
+        .toList();
+
+    final years = <int>{
+      for (int y = DateTime.now().year - 1; y <= DateTime.now().year + 5; y++) y,
+      focusMonth.year,
+    }.toList()
+      ..sort();
+
+    Widget buildDayAgendaCard() => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.event_available_rounded,
+                        color: accent, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        FestivalDateUtils.formatDateRange(selectedDay),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: primaryText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  selectedDayFestivals.isEmpty
+                      ? 'No festivals scheduled on this date.'
+                      : '${selectedDayFestivals.length} festival(s) active on this date:',
+                  style: TextStyle(fontSize: 12.5, color: secondaryText),
+                ),
+                const SizedBox(height: 12),
+                if (selectedDayFestivals.isNotEmpty)
+                  ...selectedDayFestivals.map((f) {
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: isDark ? 0.14 : 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: f.primaryColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  f.name,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                    color: primaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${f.city} • ${f.dates}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: secondaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Edit Event',
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _openFestivalEditor(context, f),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                OutlinedButton.icon(
+                  onPressed: () => _openFestivalEditor(
+                    context,
+                    null,
+                    initialDate: selectedDay,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: Text(
+                    'Add Festival on ${FestivalDateUtils.formatDateRange(selectedDay)}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+    Widget buildCalendarGridCard() => Card(
+          child: Padding(
+            padding: EdgeInsets.all(isMobile ? 12 : 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Calendar Header: Month Prev / Title / Year / Today / Next
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Previous Month',
+                          icon: const Icon(Icons.chevron_left_rounded),
+                          onPressed: () => setState(() {
+                            _calendarFocusMonth = DateTime(
+                              focusMonth.year,
+                              focusMonth.month - 1,
+                              1,
+                            );
+                          }),
+                        ),
+                        Text(
+                          '${FestivalDateUtils.fullMonths[focusMonth.month - 1]} ${focusMonth.year}',
+                          style: TextStyle(
+                            fontSize: isMobile ? 16 : 18,
+                            fontWeight: FontWeight.w800,
+                            color: primaryText,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Next Month',
+                          icon: const Icon(Icons.chevron_right_rounded),
+                          onPressed: () => setState(() {
+                            _calendarFocusMonth = DateTime(
+                              focusMonth.year,
+                              focusMonth.month + 1,
+                              1,
+                            );
+                          }),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 96,
+                          child: DropdownButtonFormField<int>(
+                            initialValue: focusMonth.year,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                            ),
+                            items: years
+                                .map((y) => DropdownMenuItem<int>(
+                                      value: y,
+                                      child: Text('$y'),
+                                    ))
+                                .toList(),
+                            onChanged: (y) {
+                              if (y != null) {
+                                setState(() {
+                                  _calendarFocusMonth =
+                                      DateTime(y, focusMonth.month, 1);
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () => setState(() {
+                            _calendarFocusMonth =
+                                DateTime(today.year, today.month, 1);
+                            _calendarSelectedDay = today;
+                          }),
+                          child: const Text('Today'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+
+                // Quick Jump to Scheduled Festivals
+                if (festivals.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Text(
+                          'Jump to event: ',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: secondaryText,
+                          ),
+                        ),
+                        ...festivals.map((f) {
+                          final parsed = FestivalDateUtils.parseDateRange(f.dates);
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              avatar: CircleAvatar(
+                                backgroundColor: f.primaryColor,
+                                radius: 5,
+                              ),
+                              label: Text(
+                                '${f.name} (${f.dates})',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              onPressed: () => setState(() {
+                                _calendarFocusMonth = DateTime(
+                                  parsed.start.year,
+                                  parsed.start.month,
+                                  1,
+                                );
+                                _calendarSelectedDay = parsed.start;
+                              }),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+
+                // Weekday Labels (Mon .. Sun)
+                Row(
+                  children: const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+                      .map(
+                        (d) => Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              d,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF7C3AED),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 4),
+
+                // Monthly Calendar Grid
+                Expanded(
+                  child: GridView.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 7,
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                      childAspectRatio: isMobile ? 0.85 : 1.22,
+                    ),
+                    itemCount: totalCells,
+                    itemBuilder: (ctx, idx) {
+                      final dayNum = idx - firstWeekdayOffset + 1;
+                      if (dayNum < 1 || dayNum > daysInMonth) {
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.02)
+                                : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        );
+                      }
+
+                      final cellDate = DateTime(
+                        focusMonth.year,
+                        focusMonth.month,
+                        dayNum,
+                      );
+                      final isToday = cellDate == today;
+                      final isSelected = cellDate == selectedDay;
+                      final dayEvents = festivals
+                          .where((f) => FestivalDateUtils.coversDate(f.dates, cellDate))
+                          .toList();
+
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () =>
+                            setState(() => _calendarSelectedDay = cellDate),
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? accent.withValues(alpha: isDark ? 0.24 : 0.10)
+                                : (isDark
+                                    ? const Color(0xFF0F172A)
+                                    : Colors.white),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isSelected
+                                  ? accent
+                                  : isToday
+                                      ? const Color(0xFF10B981)
+                                      : borderColor,
+                              width: (isSelected || isToday) ? 1.6 : 1.0,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    '$dayNum',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: (isToday || isSelected)
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: isToday
+                                          ? const Color(0xFF10B981)
+                                          : primaryText,
+                                    ),
+                                  ),
+                                  if (dayEvents.isNotEmpty)
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: dayEvents.first.primaryColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              if (!isMobile)
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      ...dayEvents.take(2).map((ev) {
+                                        return InkWell(
+                                          onTap: () => _openFestivalEditor(context, ev),
+                                          child: Container(
+                                            margin: const EdgeInsets.only(bottom: 2),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: ev.primaryColor
+                                                  .withValues(alpha: 0.2),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              ev.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: primaryText,
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                      if (dayEvents.length > 2)
+                                        Text(
+                                          '+${dayEvents.length - 2} more',
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            color: secondaryText,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+    if (isMobile) {
+      return Column(
+        children: [
+          Expanded(child: buildCalendarGridCard()),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 210,
+            child: SingleChildScrollView(child: buildDayAgendaCard()),
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: buildCalendarGridCard()),
+        const SizedBox(width: 16),
+        SizedBox(
+          width: 330,
+          child: SingleChildScrollView(child: buildDayAgendaCard()),
+        ),
+      ],
+    );
+  }
+
   void _confirmDeleteFestival(BuildContext context, Festival festival) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => Theme(
+        data: _buildAdminTheme(_isDarkMode),
+        child: AlertDialog(
         title: const Row(
           children: [
             Icon(Icons.warning_amber_rounded, color: Colors.redAccent),
@@ -2717,16 +3217,32 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
           ),
         ],
       ),
+      ),
     );
   }
 
-  void _openFestivalEditor(BuildContext context, Festival? festival) {
+  void _openFestivalEditor(
+    BuildContext context,
+    Festival? festival, {
+    DateTime? initialDate,
+  }) {
     final isNew = festival == null;
     final nameCtrl = TextEditingController(text: festival?.name ?? '');
     final taglineCtrl = TextEditingController(text: festival?.tagline ?? '');
     final cityCtrl = TextEditingController(text: festival?.city ?? 'Eindhoven, NL');
     final venueCtrl = TextEditingController(text: festival?.venueAddress ?? 'Strijp-S, Eindhoven');
-    final datesCtrl = TextEditingController(text: festival?.dates ?? '18–20 July 2027');
+
+    final defaultStart = FestivalDateUtils.dateOnly(
+      initialDate ?? DateTime.now().add(const Duration(days: 30)),
+    );
+    final initialRange = festival != null
+        ? FestivalDateUtils.parseDateRange(festival.dates)
+        : (start: defaultStart, end: defaultStart.add(const Duration(days: 1)));
+    DateTime selectedStart = initialRange.start;
+    DateTime selectedEnd = initialRange.end;
+    DateTime pickerMonth = DateTime(selectedStart.year, selectedStart.month, 1);
+    bool selectingEnd = false;
+
     final priceCtrl = TextEditingController(text: (festival?.priceEur ?? 65.0).toStringAsFixed(0));
     final capacityCtrl = TextEditingController(text: (festival?.capacity ?? 5000).toString());
     final distanceCtrl = TextEditingController(text: (festival?.distanceKm ?? 25).toString());
@@ -2740,215 +3256,416 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
+          final isDark = _isDarkMode;
           final isNarrowDialog = MediaQuery.of(ctx).size.width < 600;
-          return AlertDialog(
-            insetPadding: EdgeInsets.symmetric(
-              horizontal: isNarrowDialog ? 16 : 40,
-              vertical: 24,
-            ),
-            title: Text(isNew ? 'Create New Festival Listing' : 'Edit Festival: ${festival.name}'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 580),
-              child: SingleChildScrollView(
+          final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+          final secondaryText =
+              isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+          final borderColor =
+              isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+          const accent = Color(0xFF7C3AED);
+
+          final firstOffset = pickerMonth.weekday - 1;
+          final daysInPickerMonth =
+              FestivalDateUtils.daysInMonth(pickerMonth.year, pickerMonth.month);
+          final pickerCells = ((firstOffset + daysInPickerMonth + 6) ~/ 7) * 7;
+          final pickerYears = <int>{
+            for (int y = DateTime.now().year - 1;
+                y <= DateTime.now().year + 5;
+                y++)
+              y,
+            pickerMonth.year,
+            selectedStart.year,
+          }.toList()
+            ..sort();
+
+          Widget buildCalendarDatePickerBox() => Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor),
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (festival?.bannerImagePath != null) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          height: 140,
-                          width: double.infinity,
-                          child: buildFestivalBannerImage(festival!.bannerImagePath),
+                    Row(
+                      children: [
+                        const Icon(Icons.calendar_month_rounded,
+                            size: 18, color: accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Festival Dates: ${FestivalDateUtils.formatDateRange(selectedStart, selectedEnd)}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: primaryText,
+                                ),
+                              ),
+                              Text(
+                                selectingEnd
+                                    ? 'Tap an end date (or tap the same date for 1 day)'
+                                    : 'Tap a start date on the calendar below',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: secondaryText,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        TextButton(
+                          onPressed: () => setDialogState(() {
+                            selectedEnd = selectedStart;
+                            selectingEnd = false;
+                          }),
+                          child: const Text('Single Day'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.chevron_left_rounded),
+                          onPressed: () => setDialogState(() {
+                            pickerMonth = DateTime(
+                                pickerMonth.year, pickerMonth.month - 1, 1);
+                          }),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              FestivalDateUtils
+                                  .fullMonths[pickerMonth.month - 1],
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: primaryText,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            DropdownButton<int>(
+                              value: pickerMonth.year,
+                              underline: const SizedBox.shrink(),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: primaryText,
+                              ),
+                              items: pickerYears
+                                  .map((y) => DropdownMenuItem<int>(
+                                        value: y,
+                                        child: Text('$y'),
+                                      ))
+                                  .toList(),
+                              onChanged: (y) {
+                                if (y != null) {
+                                  setDialogState(() {
+                                    pickerMonth =
+                                        DateTime(y, pickerMonth.month, 1);
+                                  });
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right_rounded),
+                          onPressed: () => setDialogState(() {
+                            pickerMonth = DateTime(
+                                pickerMonth.year, pickerMonth.month + 1, 1);
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children:
+                          const ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+                              .map(
+                                (d) => Expanded(
+                                  child: Text(
+                                    d,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: secondaryText,
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                    ),
+                    const SizedBox(height: 6),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 7,
+                        mainAxisSpacing: 4,
+                        crossAxisSpacing: 4,
+                        childAspectRatio: 1.25,
                       ),
-                      const SizedBox(height: 14),
-                    ],
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Festival Name *'),
+                      itemCount: pickerCells,
+                      itemBuilder: (ctx, i) {
+                        final dayNum = i - firstOffset + 1;
+                        if (dayNum < 1 || dayNum > daysInPickerMonth) {
+                          return const SizedBox.shrink();
+                        }
+                        final day = DateTime(
+                            pickerMonth.year, pickerMonth.month, dayNum);
+                        final isStart = day == selectedStart;
+                        final isEnd = day == selectedEnd;
+                        final inRange =
+                            !day.isBefore(selectedStart) &&
+                            !day.isAfter(selectedEnd);
+
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setDialogState(() {
+                            if (!selectingEnd || day.isBefore(selectedStart)) {
+                              selectedStart = day;
+                              selectedEnd = day;
+                              selectingEnd = true;
+                            } else {
+                              selectedEnd = day;
+                              selectingEnd = false;
+                            }
+                          }),
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: (isStart || isEnd)
+                                  ? accent
+                                  : inRange
+                                      ? accent.withValues(alpha: 0.18)
+                                      : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '$dayNum',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: (isStart || isEnd)
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: (isStart || isEnd)
+                                    ? Colors.white
+                                    : primaryText,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: taglineCtrl,
-                      decoration: const InputDecoration(labelText: 'Tagline / Short Pitch'),
-                    ),
-                    const SizedBox(height: 12),
-                    if (isNarrowDialog) ...[
+                  ],
+                ),
+              );
+
+          return Theme(
+            data: _buildAdminTheme(isDark),
+            child: AlertDialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isNarrowDialog ? 16 : 40,
+                vertical: 24,
+              ),
+              title: Text(isNew ? 'Create New Festival Listing' : 'Edit Festival: ${festival.name}'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 580),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (festival?.bannerImagePath != null) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            height: 140,
+                            width: double.infinity,
+                            child: buildFestivalBannerImage(festival!.bannerImagePath),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      TextField(
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(labelText: 'Festival Name *'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: taglineCtrl,
+                        decoration: const InputDecoration(labelText: 'Tagline / Short Pitch'),
+                      ),
+                      const SizedBox(height: 12),
                       TextField(
                         controller: cityCtrl,
                         decoration: const InputDecoration(labelText: 'City *'),
                       ),
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: datesCtrl,
-                        decoration: const InputDecoration(labelText: 'Dates *'),
-                      ),
-                    ] else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: cityCtrl,
-                              decoration: const InputDecoration(labelText: 'City *'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: datesCtrl,
-                              decoration: const InputDecoration(labelText: 'Dates *'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: venueCtrl,
-                      decoration: const InputDecoration(labelText: 'Venue Address'),
-                    ),
-                    const SizedBox(height: 12),
-                    if (isNarrowDialog) ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: priceCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Price (€)'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: capacityCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Capacity'),
-                            ),
-                          ),
-                        ],
-                      ),
+                      buildCalendarDatePickerBox(),
                       const SizedBox(height: 12),
                       TextField(
-                        controller: distanceCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Distance (km)'),
+                        controller: venueCtrl,
+                        decoration: const InputDecoration(labelText: 'Venue Address'),
                       ),
-                    ] else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: priceCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Ticket Price (€)'),
+                      const SizedBox(height: 12),
+                      if (isNarrowDialog) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: priceCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Price (€)'),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: capacityCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Capacity'),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: capacityCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Capacity'),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: distanceCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Distance (km)'),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: distanceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Distance (km)'),
+                        ),
+                      ] else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: priceCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Ticket Price (€)'),
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: capacityCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Capacity'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: distanceCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Distance (km)'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 16),
+                      const Text('SDG Sustainability Commitments:', style: TextStyle(fontWeight: FontWeight.bold)),
+                      CheckboxListTile(
+                        dense: true,
+                        title: const Text('Free drinking water refill stations (SDG 3)'),
+                        value: water,
+                        onChanged: (v) => setDialogState(() => water = v ?? false),
                       ),
-                    const SizedBox(height: 16),
-                    const Text('SDG Sustainability Commitments:', style: TextStyle(fontWeight: FontWeight.bold)),
-                    CheckboxListTile(
-                      dense: true,
-                      title: const Text('Free drinking water refill stations (SDG 3)'),
-                      value: water,
-                      onChanged: (v) => setDialogState(() => water = v ?? false),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      title: const Text('First Aid tents & Quiet zone (SDG 3)'),
-                      value: firstAid,
-                      onChanged: (v) => setDialogState(() => firstAid = v ?? false),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      title: const Text('100% Circular reusable cups (SDG 12)'),
-                      value: cups,
-                      onChanged: (v) => setDialogState(() => cups = v ?? false),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      title: const Text('Public transit discount / shuttle included (SDG 11)'),
-                      value: transit,
-                      onChanged: (v) => setDialogState(() => transit = v ?? false),
-                    ),
-                  ],
+                      CheckboxListTile(
+                        dense: true,
+                        title: const Text('First Aid tents & Quiet zone (SDG 3)'),
+                        value: firstAid,
+                        onChanged: (v) => setDialogState(() => firstAid = v ?? false),
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        title: const Text('100% Circular reusable cups (SDG 12)'),
+                        value: cups,
+                        onChanged: (v) => setDialogState(() => cups = v ?? false),
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        title: const Text('Public transit discount / shuttle included (SDG 11)'),
+                        value: transit,
+                        onChanged: (v) => setDialogState(() => transit = v ?? false),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final eco = EcoCommitments(
-                  freeDrinkingWater: water,
-                  firstAidAndQuietZone: firstAid,
-                  publicTransportIncluded: transit,
-                  bicycleParking: true,
-                  reusableCupsOnly: cups,
-                  recyclingStations: true,
-                  renewableEnergy: true,
-                  safeSpaceStewards: true,
-                  localEcoPartners: true,
-                );
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final eco = EcoCommitments(
+                      freeDrinkingWater: water,
+                      firstAidAndQuietZone: firstAid,
+                      publicTransportIncluded: transit,
+                      bicycleParking: true,
+                      reusableCupsOnly: cups,
+                      recyclingStations: true,
+                      renewableEnergy: true,
+                      safeSpaceStewards: true,
+                      localEcoPartners: true,
+                    );
+                    final formattedDates = FestivalDateUtils.formatDateRange(
+                      selectedStart,
+                      selectedEnd,
+                    );
 
-                if (isNew) {
-                  widget.appState.createFestivalListing(
-                    name: nameCtrl.text.trim(),
-                    tagline: taglineCtrl.text.trim(),
-                    dates: datesCtrl.text.trim(),
-                    city: cityCtrl.text.trim(),
-                    venueAddress: venueCtrl.text.trim(),
-                    distanceKm: int.tryParse(distanceCtrl.text) ?? 25,
-                    priceEur: double.tryParse(priceCtrl.text) ?? 65.0,
-                    genres: ['Electronic & Techno', 'Live Music'],
-                    howToGetThere: 'Direct transit access.',
-                    publicTransportInfo: 'City trains & buses.',
-                    festivalTransportOffer: 'Green shuttle available.',
-                    ecoCommitments: eco,
-                  );
-                } else {
-                  widget.appState.updateFestivalDetails(
-                    festivalId: festival.id,
-                    name: nameCtrl.text.trim(),
-                    tagline: taglineCtrl.text.trim(),
-                    city: cityCtrl.text.trim(),
-                    venueAddress: venueCtrl.text.trim(),
-                    dates: datesCtrl.text.trim(),
-                    priceEur: double.tryParse(priceCtrl.text),
-                    capacity: int.tryParse(capacityCtrl.text),
-                    distanceKm: int.tryParse(distanceCtrl.text),
-                    ecoCommitments: eco,
-                  );
-                }
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(isNew ? 'Festival created successfully!' : 'Festival updated!')),
-                );
-              },
-              child: Text(isNew ? 'Create Festival' : 'Save Changes'),
+                    if (isNew) {
+                      widget.appState.createFestivalListing(
+                        name: nameCtrl.text.trim(),
+                        tagline: taglineCtrl.text.trim(),
+                        dates: formattedDates,
+                        city: cityCtrl.text.trim(),
+                        venueAddress: venueCtrl.text.trim(),
+                        distanceKm: int.tryParse(distanceCtrl.text) ?? 25,
+                        priceEur: double.tryParse(priceCtrl.text) ?? 65.0,
+                        genres: ['Electronic & Techno', 'Live Music'],
+                        howToGetThere: 'Direct transit access.',
+                        publicTransportInfo: 'City trains & buses.',
+                        festivalTransportOffer: 'Green shuttle available.',
+                        ecoCommitments: eco,
+                      );
+                    } else {
+                      widget.appState.updateFestivalDetails(
+                        festivalId: festival.id,
+                        name: nameCtrl.text.trim(),
+                        tagline: taglineCtrl.text.trim(),
+                        city: cityCtrl.text.trim(),
+                        venueAddress: venueCtrl.text.trim(),
+                        dates: formattedDates,
+                        priceEur: double.tryParse(priceCtrl.text),
+                        capacity: int.tryParse(capacityCtrl.text),
+                        distanceKm: int.tryParse(distanceCtrl.text),
+                        ecoCommitments: eco,
+                      );
+                    }
+                    Navigator.of(ctx).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(isNew ? 'Festival created successfully!' : 'Festival updated!')),
+                    );
+                  },
+                  child: Text(isNew ? 'Create Festival' : 'Save Changes'),
+                ),
+              ],
             ),
-          ],
           );
         },
       ),
