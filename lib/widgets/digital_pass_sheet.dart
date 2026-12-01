@@ -160,15 +160,18 @@ class DigitalPassSheet extends StatelessWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: ArcadeStyle.cyan.withValues(alpha: 0.2),
+                                    color: (isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow).withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: ArcadeStyle.cyan, width: 1),
+                                    border: Border.all(
+                                      color: isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow,
+                                      width: 1,
+                                    ),
                                   ),
                                   child: Text(
                                     ticket.ticketId,
                                     style: ArcadeStyle.pixel(
                                       fontSize: 9,
-                                      color: ArcadeStyle.cyan,
+                                      color: isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow,
                                     ),
                                   ),
                                 ),
@@ -228,7 +231,7 @@ class DigitalPassSheet extends StatelessWidget {
 
                 // Attendee Details
                 PixelCard(
-                  strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.5),
+                  strokeColor: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightTicketYellow).withValues(alpha: 0.65),
                   strokeWidth: 1.5,
                   fillColor: Colors.transparent,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

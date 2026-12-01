@@ -8,6 +8,7 @@ import '../widgets/festival_banner_image.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../widgets/digital_pass_sheet.dart';
+import '../widgets/weather_forecast_card.dart';
 
 class FestivalDetailScreen extends StatefulWidget {
   const FestivalDetailScreen({
@@ -473,7 +474,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         ],
                       ),
                       child: Text(
-                        '€${festival.priceEur.toInt()}-Buy',
+                        '€${festival.priceEur.toInt()}',
                         style: ArcadeStyle.pixel(
                           fontSize: 11,
                           color: Colors.black,
@@ -594,7 +595,12 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
 
         const SizedBox(height: 22),
 
-        // 4. Green commitments Section (Clear Interactive Buttons)
+        // 4. Minimal Weather + AI Tips Section
+        WeatherForecastCard(festival: festival),
+
+        const SizedBox(height: 22),
+
+        // 5. Green commitments Section (Clear Interactive Buttons)
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -924,10 +930,13 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.15),
+                  color: ArcadeStyle.adaptiveCyan(context).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.directions_rounded, color: Colors.blue),
+                child: Icon(
+                  Icons.directions_rounded,
+                  color: ArcadeStyle.adaptiveCyan(context),
+                ),
               ),
               title: const Text(
                 'Open in Google Maps',

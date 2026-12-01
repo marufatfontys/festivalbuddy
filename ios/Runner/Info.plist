@@ -76,6 +76,10 @@
 	<string>Festival Buddy needs access to your photos to upload festival banners and pictures.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Festival Buddy needs access to your camera to take festival banner photos.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

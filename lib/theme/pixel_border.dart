@@ -113,12 +113,18 @@ class PixelCard extends StatelessWidget {
     final effectiveFill = fillColor ?? Colors.transparent;
     Color effectiveStroke = strokeColor;
     if (!isDark) {
-      if (strokeColor == const Color(0xFF00FFFF) || strokeColor == const Color(0xFFA6FFFF)) {
-        effectiveStroke = const Color(0xFFFFCC00); // Ticket-purchase yellow
-      } else if (strokeColor == const Color(0xFFFFCC00)) {
-        effectiveStroke = const Color(0xFFFFCC00); // Ticket-purchase yellow
-      } else if (strokeColor == const Color(0xFFFF3BCC) || strokeColor == const Color(0xFFCB30E0)) {
-        effectiveStroke = const Color(0xFFBE185D); // Rich Deep Berry Magenta
+      final rgb = strokeColor.toARGB32() & 0x00FFFFFF;
+      final alpha = strokeColor.a;
+      if (rgb == 0x00FFFF ||
+          rgb == 0xA6FFFF ||
+          rgb == 0x1AFFE5 ||
+          rgb == 0x00E5FF ||
+          rgb == 0x00F0FF ||
+          rgb == 0x0284C7 ||
+          rgb == 0x3B82F6) {
+        effectiveStroke = const Color(0xFFFFCC00).withValues(alpha: alpha);
+      } else if (rgb == 0xFF3BCC || rgb == 0xCB30E0) {
+        effectiveStroke = const Color(0xFFBE185D).withValues(alpha: alpha);
       }
     }
 

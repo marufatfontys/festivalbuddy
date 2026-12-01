@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/festival_models.dart';
@@ -13,9 +12,12 @@ import '../widgets/ai_buddy_avatar.dart';
 import '../widgets/ai_buddy_chat_sheet.dart';
 import '../widgets/search_filter_sheet.dart';
 import '../widgets/digital_pass_sheet.dart';
+import '../widgets/liquid_glass_nav_bar.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
+
+const _kIosFluidCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
 class PixelCompassPainter extends CustomPainter {
   final Color color;
@@ -113,6 +115,9 @@ class MainShellScreen extends StatefulWidget {
 class _MainShellScreenState extends State<MainShellScreen> {
   // 0 = Discover, 1 = Tickets, 2 = Friends, 3 = Profile (4 = 3-dot Settings menu trigger)
   int _currentIndex = 0;
+  int _ticketSwipeResetCounter = 0;
+  final ValueNotifier<bool> _navMinimizedNotifier = ValueNotifier<bool>(false);
+  bool _isAnimatingTabTap = false;
   late final PageController _pageController;
   final _searchCtrl = TextEditingController();
   SearchFilterState _searchFilter = SearchFilterState();
@@ -195,6 +200,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   @override
   void dispose() {
+    _navMinimizedNotifier.dispose();
     _pageController.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -549,13 +555,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
       context,
       widget.appState,
       onApplyPersonalizedFeed: () {
+        _navMinimizedNotifier.value = false;
         setState(() => _currentIndex = 0);
         if (_pageController.hasClients) {
-          _pageController.animateToPage(
-            0,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeInOutCubic,
-          );
+          _isAnimatingTabTap = true;
+          _pageController
+              .animateToPage(
+                0,
+                duration: const Duration(milliseconds: 420),
+                curve: _kIosFluidCurve,
+              )
+              .whenComplete(() => _isAnimatingTabTap = false);
         }
       },
     );
@@ -575,58 +585,23 @@ class _MainShellScreenState extends State<MainShellScreen> {
     );
   }
 
-  Widget _buildArcadeTabItem({
-    required Widget icon,
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Expanded(
-      child: InkResponse(
-        onTap: onTap,
-        splashColor: ArcadeStyle.yellow.withValues(alpha: 0.2),
-        highlightColor: ArcadeStyle.cyan.withValues(alpha: 0.15),
-        radius: 32,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(height: 28, child: Center(child: icon)),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: ArcadeStyle.pixel(
-                  fontSize: 8.5,
-                  letterSpacing: -0.2,
-                  color: isSelected
-                      ? (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
-                      : (isDark ? Colors.white : ArcadeStyle.daylightTextSecondary),
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   void _onTabSelected(int idx) {
     widget.appState.recordUserActivity();
     if (_currentIndex == idx) return;
-    setState(() => _currentIndex = idx);
+    _navMinimizedNotifier.value = false;
+    setState(() {
+      _currentIndex = idx;
+      _ticketSwipeResetCounter++;
+    });
     if (_pageController.hasClients) {
-      _pageController.animateToPage(
-        idx,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-      );
+      _isAnimatingTabTap = true;
+      _pageController
+          .animateToPage(
+            idx,
+            duration: const Duration(milliseconds: 420),
+            curve: _kIosFluidCurve,
+          )
+          .whenComplete(() => _isAnimatingTabTap = false);
     }
   }
 
@@ -639,20 +614,24 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final isOrganizer = appState.isOrganizerAuthenticated;
     final showCommunity = appState.canShowCommunityTab;
 
-    final bodyChildren = <Widget>[
+    final rawPages = <Widget>[
       if (isOrganizer) ...[
         _KeepAliveTab(child: _buildOrganizerPublishedTab(context)),
         _KeepAliveTab(
           child: OrganizerCreateStudioScreen(
             appState: appState,
             onEventSubmitted: () {
+              _navMinimizedNotifier.value = false;
               setState(() => _currentIndex = 0);
               if (_pageController.hasClients) {
-                _pageController.animateToPage(
-                  0,
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeOutCubic,
-                );
+                _isAnimatingTabTap = true;
+                _pageController
+                    .animateToPage(
+                      0,
+                      duration: const Duration(milliseconds: 420),
+                      curve: _kIosFluidCurve,
+                    )
+                    .whenComplete(() => _isAnimatingTabTap = false);
               }
             },
           ),
@@ -661,9 +640,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
       ] else ...[
         _KeepAliveTab(child: _buildSimpleVisualDiscoverTab(context)),
         _KeepAliveTab(child: _buildSavedAndTicketsTab(context)),
-        if (showCommunity) _KeepAliveTab(child: FriendsChatScreen(appState: appState)),
+        if (showCommunity)
+          _KeepAliveTab(child: FriendsChatScreen(appState: appState)),
       ],
     ];
+    final bodyChildren = List<Widget>.generate(
+      rawPages.length,
+      (i) => _FluidTabPage(
+        pageController: _pageController,
+        index: i,
+        child: rawPages[i],
+      ),
+    );
 
     final maxBodyIndex = bodyChildren.isNotEmpty ? bodyChildren.length - 1 : 0;
     final safeIndex = _currentIndex.clamp(0, maxBodyIndex);
@@ -682,12 +670,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 fallbackWidget: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: ArcadeStyle.cyan,
+                    color: ArcadeStyle.adaptiveCyan(context),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.smart_toy_rounded,
-                    color: Colors.black,
+                    color: isDark ? Colors.black : Colors.white,
                     size: 20,
                   ),
                 ),
@@ -719,24 +707,40 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ],
         ),
         actions: [
-          // 1. Neon Glowing Heart Icon (Favorites Filter)
-          IconButton(
-            tooltip: 'Saved Favorites',
-            onPressed: () {
-              setState(() {
-                _showFavoritesOnly = !_showFavoritesOnly;
-              });
-            },
-            icon: Icon(
-              _showFavoritesOnly ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
-              size: 24,
-              shadows: isDark
-                  ? const [
-                      Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
-                    ]
-                  : null,
+          // 1. Neon Glowing Heart Icon (Favorites Filter — Discover tab only)
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: _kIosFluidCurve,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(scale: anim, child: child),
             ),
+            child: (!isOrganizer && safeIndex == 0)
+                ? IconButton(
+                    key: const ValueKey('discover_heart'),
+                    tooltip: 'Saved Favorites',
+                    onPressed: () {
+                      setState(() {
+                        _showFavoritesOnly = !_showFavoritesOnly;
+                      });
+                    },
+                    icon: Icon(
+                      _showFavoritesOnly
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: isDark
+                          ? ArcadeStyle.magentaHot
+                          : ArcadeStyle.daylightMagenta,
+                      size: 24,
+                      shadows: isDark
+                          ? const [
+                              Shadow(color: Color(0xFFFF04AD), blurRadius: 10),
+                            ]
+                          : null,
+                    ),
+                  )
+                : const SizedBox.shrink(key: ValueKey('no_heart')),
           ),
 
           // 2. Neon Glowing Notifications Bell Icon
@@ -782,156 +786,191 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: (appState.isVisitorAuthenticated &&
-                        appState.visitorAvatarBase64 != null &&
-                        appState.visitorAvatarBase64!.isNotEmpty)
-                    ? Image.memory(
-                        base64Decode(appState.visitorAvatarBase64!),
-                        fit: BoxFit.cover,
-                      )
-                    : const Icon(
-                        Icons.person_outline_rounded,
-                        size: 20,
-                        color: ArcadeStyle.magenta,
-                        shadows: [
-                          Shadow(color: Color(0xFFA855F7), blurRadius: 8),
-                        ],
-                      ),
+                child: () {
+                  final avatarBytes = appState.isVisitorAuthenticated
+                      ? decodeBase64Cached(appState.visitorAvatarBase64)
+                      : null;
+                  if (avatarBytes != null) {
+                    return Image.memory(
+                      avatarBytes,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    );
+                  }
+                  return const Icon(
+                    Icons.person_outline_rounded,
+                    size: 20,
+                    color: ArcadeStyle.magenta,
+                    shadows: [
+                      Shadow(color: Color(0xFFA855F7), blurRadius: 8),
+                    ],
+                  );
+                }(),
               ),
             ),
           ),
         ],
       ),
-      body: PageView(
-        controller: _pageController,
-        physics: const BouncingScrollPhysics(),
-        onPageChanged: (page) {
-          setState(() => _currentIndex = page);
-          appState.recordUserActivity();
-        },
-        children: bodyChildren,
-      ),
-      bottomNavigationBar: Container(
-        color: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Transparent, non-blocking walking AI Buddy strip above tabs
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 2),
-                child: AnimatedAiBuddy(
-                  size: 44,
-                  onTap: () => AiBuddyChatSheet.show(context, appState: widget.appState),
-                ),
+      body: Stack(
+        children: [
+          NotificationListener<ScrollUpdateNotification>(
+            onNotification: (notification) {
+              if (notification.metrics.axis != Axis.vertical) return false;
+              final delta = notification.scrollDelta ?? 0.0;
+              final pixels = notification.metrics.pixels;
+              if (pixels <= 8 && _navMinimizedNotifier.value) {
+                _navMinimizedNotifier.value = false;
+              } else if (delta > 4.0 &&
+                  pixels > 24 &&
+                  !_navMinimizedNotifier.value) {
+                _navMinimizedNotifier.value = true;
+              } else if (delta < -4.0 && _navMinimizedNotifier.value) {
+                _navMinimizedNotifier.value = false;
+              }
+              return false;
+            },
+            child: RepaintBoundary(
+              child: PageView(
+                controller: _pageController,
+                physics: const BouncingScrollPhysics(),
+                onPageChanged: (page) {
+                  if (_isAnimatingTabTap) return;
+                  _navMinimizedNotifier.value = false;
+                  setState(() {
+                    if (_currentIndex != page) {
+                      _ticketSwipeResetCounter++;
+                    }
+                    _currentIndex = page;
+                  });
+                  appState.recordUserActivity();
+                },
+                children: bodyChildren,
               ),
-              // Sleek, compact bottom navigation tab row matching Figma
-              Padding(
-                padding: const EdgeInsets.only(top: 1, bottom: 3),
-                child: Row(
-                  children: [
-                    if (isOrganizer) ...[
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.inventory_2_outlined,
-                          color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 22,
-                        ),
-                        label: 'Published',
-                        isSelected: safeIndex == 0,
-                        onTap: () => _onTabSelected(0),
-                      ),
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.add_box_outlined,
-                          color: safeIndex == 1 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 22,
-                        ),
-                        label: 'Create',
-                        isSelected: safeIndex == 1,
-                        onTap: () => _onTabSelected(1),
-                      ),
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.qr_code_scanner_rounded,
-                          color: safeIndex == 2 ? ArcadeStyle.yellow : ArcadeStyle.cyan,
-                          size: 22,
-                        ),
-                        label: 'Ticket Check',
-                        isSelected: safeIndex == 2,
-                        onTap: () => _onTabSelected(2),
-                      ),
-                      _buildArcadeTabItem(
-                        icon: const Icon(
-                          Icons.more_horiz_rounded,
-                          color: ArcadeStyle.magentaHot,
-                          size: 24,
-                        ),
-                        label: 'More',
-                        isSelected: false,
-                        onTap: () => _openThreeDotSettingsMenu(),
-                      ),
-                    ] else ...[
-                      // Discover Tab (Custom Pixel Compass - Never tree-shaken)
-                      _buildArcadeTabItem(
-                        icon: CustomPaint(
-                          size: const Size(24, 24),
-                          painter: PixelCompassPainter(
-                            color: safeIndex == 0 ? ArcadeStyle.yellow : ArcadeStyle.yellow.withValues(alpha: 0.7),
-                            isSelected: safeIndex == 0,
-                          ),
-                        ),
-                        label: 'Discover',
-                        isSelected: safeIndex == 0,
-                        onTap: () => _onTabSelected(0),
-                      ),
-                      // Tickets Tab
-                      _buildArcadeTabItem(
-                        icon: Icon(
-                          Icons.confirmation_number_outlined,
-                          color: safeIndex == 1
-                              ? ArcadeStyle.yellow
-                              : (isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow),
-                          size: 22,
-                        ),
-                        label: 'Tickets',
-                        isSelected: safeIndex == 1,
-                        onTap: () => _onTabSelected(1),
-                      ),
-                      // Community Tab (Custom Pixel People - Never tree-shaken)
-                      if (showCommunity)
-                        _buildArcadeTabItem(
-                          icon: CustomPaint(
-                            size: const Size(26, 22),
-                            painter: PixelCommunityPainter(
-                              color: safeIndex == 2
-                                  ? ArcadeStyle.yellow
-                                  : (isDark ? ArcadeStyle.cyan : ArcadeStyle.yellow),
-                            ),
-                          ),
-                          label: 'Community',
-                          isSelected: safeIndex == 2,
-                          onTap: () => _onTabSelected(2),
-                        ),
-                      // More Tab
-                      _buildArcadeTabItem(
-                        icon: const Icon(
-                          Icons.more_horiz_rounded,
-                          color: ArcadeStyle.magentaHot,
-                          size: 24,
-                        ),
-                        label: 'More',
-                        isSelected: false,
-                        onTap: () => _openThreeDotSettingsMenu(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+          // Floating walking AI Buddy + iOS Liquid Glass pill navigation bar
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RepaintBoundary(
+                    child: AnimatedAiBuddy(
+                      size: 40,
+                      onTap: () =>
+                          AiBuddyChatSheet.show(context, appState: widget.appState),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _navMinimizedNotifier,
+                    builder: (context, isMinimized, _) => LiquidGlassNavBar(
+                      selectedIndex: safeIndex,
+                      pageController: _pageController,
+                      isMinimized: isMinimized,
+                      onExpandRequested: () =>
+                          _navMinimizedNotifier.value = false,
+                      items: isOrganizer
+                          ? [
+                              LiquidGlassNavItem(
+                                tooltip: 'Published',
+                                iconBuilder: (sel, color) => Icon(
+                                  sel
+                                      ? Icons.inventory_2_rounded
+                                      : Icons.inventory_2_outlined,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(0),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'Create',
+                                iconBuilder: (sel, color) => Icon(
+                                  sel
+                                      ? Icons.add_box_rounded
+                                      : Icons.add_box_outlined,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(1),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'Ticket Check',
+                                iconBuilder: (sel, color) => Icon(
+                                  Icons.qr_code_scanner_rounded,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(2),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'More',
+                                isSelectable: false,
+                                iconBuilder: (sel, color) => Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: color,
+                                  size: 25,
+                                ),
+                                onTap: () => _openThreeDotSettingsMenu(),
+                              ),
+                            ]
+                          : [
+                              LiquidGlassNavItem(
+                                tooltip: 'Discover',
+                                iconBuilder: (sel, color) => CustomPaint(
+                                  size: const Size(24, 24),
+                                  painter: PixelCompassPainter(
+                                    color: color,
+                                    isSelected: sel,
+                                  ),
+                                ),
+                                onTap: () => _onTabSelected(0),
+                              ),
+                              LiquidGlassNavItem(
+                                tooltip: 'Tickets',
+                                iconBuilder: (sel, color) => Icon(
+                                  sel
+                                      ? Icons.confirmation_number_rounded
+                                      : Icons.confirmation_number_outlined,
+                                  color: color,
+                                  size: 24,
+                                ),
+                                onTap: () => _onTabSelected(1),
+                              ),
+                              if (showCommunity)
+                                LiquidGlassNavItem(
+                                  tooltip: 'Community',
+                                  iconBuilder: (sel, color) => CustomPaint(
+                                    size: const Size(26, 22),
+                                    painter: PixelCommunityPainter(
+                                      color: color,
+                                    ),
+                                  ),
+                                  onTap: () => _onTabSelected(2),
+                                ),
+                              LiquidGlassNavItem(
+                                tooltip: 'More',
+                                isSelectable: false,
+                                iconBuilder: (sel, color) => Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: color,
+                                  size: 25,
+                                ),
+                                onTap: () => _openThreeDotSettingsMenu(),
+                              ),
+                            ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1053,8 +1092,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: ArcadeStyle.cyan),
-                        foregroundColor: ArcadeStyle.cyan,
+                        side: BorderSide(
+                          color: ArcadeStyle.adaptiveCyan(context),
+                        ),
+                        foregroundColor: ArcadeStyle.adaptiveCyan(context),
                       ),
                       onPressed: () async {
                         await appState.refreshFromBackend();
@@ -1090,7 +1131,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
           const SizedBox(height: 10),
           if (pending.isEmpty)
             PixelCard(
-              strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
+              strokeColor:
+                  Theme.of(context).brightness == Brightness.dark
+                      ? ArcadeStyle.cyan.withValues(alpha: 0.4)
+                      : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
               strokeWidth: 1.2,
               fillColor: const Color(0xFF0D0B18),
               padding: const EdgeInsets.all(16),
@@ -1300,7 +1344,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         await widget.appState.refreshFromBackend();
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 130),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
         // Sleek Search Bar with Filter System (Festivals, Cities, Genres & Lineups)
@@ -1443,7 +1487,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Reset Filters',
                   style: ArcadeStyle.pixel(
                     fontSize: 10.5,
-                    color: ArcadeStyle.cyan,
+                    color: ArcadeStyle.adaptiveCyan(context),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1508,19 +1552,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         if (filteredFestivals.isEmpty)
           Card(
-            color: ArcadeStyle.background,
+            color: ArcadeStyle.adaptiveCard(context),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: ArcadeStyle.magenta, width: 1.5),
+              side: BorderSide(
+                color: ArcadeStyle.adaptiveMagenta(context),
+                width: 1.5,
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.tune_rounded,
                     size: 40,
-                    color: ArcadeStyle.cyan,
+                    color: ArcadeStyle.adaptiveCyan(context),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -1869,7 +1916,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       ],
                     ),
                     child: Text(
-                      '€${festival.priceEur.toInt()}-Buy',
+                      '€${festival.priceEur.toInt()}',
                       style: ArcadeStyle.pixel(
                         fontSize: 11,
                         color: Colors.black,
@@ -1907,7 +1954,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         'Lineup Match: ${matchingArtists.join(", ")}',
                         style: ArcadeStyle.pixel(
                           fontSize: 11,
-                          color: ArcadeStyle.cyanLight,
+                          color: isDark
+                              ? ArcadeStyle.cyanLight
+                              : ArcadeStyle.daylightCyan,
                         ),
                       ),
                     ),
@@ -1939,7 +1988,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final pastTickets = appState.pastUserTickets;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 130),
       children: [
         Text(
           'My Tickets',
@@ -1952,7 +2001,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
         const SizedBox(height: 12),
         if (myTickets.isEmpty)
           PixelCard(
-            strokeColor: ArcadeStyle.cyan,
+            strokeColor: isDark
+                ? ArcadeStyle.cyan
+                : ArcadeStyle.daylightTicketYellow,
             strokeWidth: 2.0,
             fillColor: Colors.transparent,
             padding: const EdgeInsets.all(20),
@@ -2071,7 +2122,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
         const SizedBox(height: 12),
         if (pastTickets.isEmpty)
           PixelCard(
-            strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
+            strokeColor: isDark
+                ? ArcadeStyle.cyan.withValues(alpha: 0.4)
+                : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.85),
             strokeWidth: 1.5,
             fillColor: Colors.transparent,
             padding: const EdgeInsets.all(16),
@@ -2093,9 +2146,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
               padding: const EdgeInsets.only(bottom: 12),
               child: _SwipeToDeleteTicketCard(
                 key: ValueKey('past_tkt_${tkt.ticketId}'),
+                resetVersion: _ticketSwipeResetCounter,
                 onDelete: () => appState.deletePastTicket(tkt.ticketId),
                 child: PixelCard(
-                  strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
+                  strokeColor: isDark
+                      ? ArcadeStyle.cyan.withValues(alpha: 0.6)
+                      : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
                   strokeWidth: 1.8,
                   fillColor: Colors.transparent,
                   padding: const EdgeInsets.all(12),
@@ -2228,6 +2284,45 @@ class _FestivalThumbnailPosterPainter extends CustomPainter {
       oldDelegate.seed != seed;
 }
 
+/// Applies subtle GPU scale + opacity depth to PageView tabs as they glide.
+class _FluidTabPage extends StatelessWidget {
+  const _FluidTabPage({
+    required this.pageController,
+    required this.index,
+    required this.child,
+  });
+
+  final PageController pageController;
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: pageController,
+      child: child,
+      builder: (context, cachedChild) {
+        double dist = 0.0;
+        if (pageController.hasClients &&
+            pageController.positions.length == 1 &&
+            pageController.position.haveDimensions) {
+          final page = pageController.page ?? index.toDouble();
+          dist = (page - index).abs().clamp(0.0, 1.0);
+        }
+        final scale = 1.0 - dist * 0.035;
+        final opacity = 1.0 - dist * 0.28;
+        return Transform.scale(
+          scale: scale,
+          child: Opacity(
+            opacity: opacity,
+            child: cachedChild,
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Keeps tabs alive across swipes so PageView does not drop frames or rebuild
 class _KeepAliveTab extends StatefulWidget {
   final Widget child;
@@ -2255,10 +2350,12 @@ class _SwipeToDeleteTicketCard extends StatefulWidget {
     super.key,
     required this.child,
     required this.onDelete,
+    required this.resetVersion,
   });
 
   final Widget child;
   final VoidCallback onDelete;
+  final int resetVersion;
 
   @override
   State<_SwipeToDeleteTicketCard> createState() =>
@@ -2267,10 +2364,21 @@ class _SwipeToDeleteTicketCard extends StatefulWidget {
 
 class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
   double _offset = 0.0;
+  bool _suppressAnim = false;
   static const double _revealExtent = 76.0;
+
+  @override
+  void didUpdateWidget(covariant _SwipeToDeleteTicketCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetVersion != widget.resetVersion && _offset != 0.0) {
+      _suppressAnim = true;
+      _offset = 0.0;
+    }
+  }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
     setState(() {
+      _suppressAnim = false;
       _offset = (_offset + details.delta.dx)
           .clamp(-_revealExtent, _revealExtent);
     });
@@ -2278,6 +2386,7 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
 
   void _onHorizontalDragEnd(DragEndDetails details) {
     setState(() {
+      _suppressAnim = false;
       if (_offset.abs() > _revealExtent * 0.45) {
         _offset = _offset.isNegative ? -_revealExtent : _revealExtent;
       } else {
@@ -2291,46 +2400,56 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
     final isRevealed = _offset.abs() >= _revealExtent * 0.45;
     final alignRight = _offset < 0;
 
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        Positioned.fill(
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFDC2626),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            alignment:
-                alignRight ? Alignment.centerRight : Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: IconButton(
-              tooltip: 'Delete Past Ticket',
-              onPressed: isRevealed ? widget.onDelete : null,
-              icon: const Icon(
-                Icons.delete_rounded,
-                color: Colors.white,
-                size: 28,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFDC2626),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              alignment:
+                  alignRight ? Alignment.centerRight : Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: IconButton(
+                tooltip: 'Delete Past Ticket',
+                onPressed: isRevealed ? widget.onDelete : null,
+                icon: const Icon(
+                  Icons.delete_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
               ),
             ),
           ),
-        ),
-        GestureDetector(
-          onHorizontalDragUpdate: _onHorizontalDragUpdate,
-          onHorizontalDragEnd: _onHorizontalDragEnd,
-          onTap: isRevealed ? () => setState(() => _offset = 0.0) : null,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOut,
-            transform: Matrix4.translationValues(_offset, 0, 0),
-            child: Container(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? ArcadeStyle.background
-                  : ArcadeStyle.daylightBackground,
-              child: widget.child,
+          GestureDetector(
+            onHorizontalDragUpdate: _onHorizontalDragUpdate,
+            onHorizontalDragEnd: _onHorizontalDragEnd,
+            onTap: isRevealed
+                ? () => setState(() {
+                      _suppressAnim = false;
+                      _offset = 0.0;
+                    })
+                : null,
+            child: AnimatedContainer(
+              duration:
+                  _suppressAnim ? Duration.zero : const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              transform: Matrix4.translationValues(_offset, 0, 0),
+              child: Container(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? ArcadeStyle.background
+                    : ArcadeStyle.daylightBackground,
+                child: widget.child,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

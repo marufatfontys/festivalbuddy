@@ -17,6 +17,7 @@
   <base href="/">
 
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A new Flutter project.">
 
@@ -29,18 +30,51 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>festivalbuddy</title>
+  <title>Festival Buddy</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #080713;
+      color: #ffcc00;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    #fb-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #080713;
+      z-index: 9999;
+      transition: opacity 0.25s ease;
+    }
+    .fb-spinner {
+      width: 34px;
+      height: 34px;
+      border: 3px solid rgba(255, 204, 0, 0.25);
+      border-top-color: #ffcc00;
+      border-radius: 50%;
+      animation: fb-spin 0.75s linear infinite;
+    }
+    @keyframes fb-spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="fb-loader">
+    <div class="fb-spinner"></div>
+    <div style="font-size:13px;letter-spacing:0.6px;font-weight:600;">Loading Festival Buddy…</div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('fb-loader');
+      if (el) { el.style.opacity = '0'; setTimeout(function () { el.remove(); }, 260); }
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

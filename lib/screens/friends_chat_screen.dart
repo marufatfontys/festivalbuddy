@@ -772,7 +772,7 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 130),
       children: [
         // 1. Retro Cyan-Bordered Profile / QR Box (.profile-box)
         Container(

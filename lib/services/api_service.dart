@@ -3,12 +3,42 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/festival_models.dart';
 
+class AuthApiResult {
+  const AuthApiResult({
+    required this.ok,
+    required this.statusCode,
+    this.error,
+    this.token,
+    this.user,
+  });
+
+  final bool ok;
+  final int statusCode;
+  final String? error;
+  final String? token;
+  final Map<String, dynamic>? user;
+}
+
 class ApiService {
-  /// Live Vercel REST API URL connected to Turso Cloud SQLite
+  /// Live Fontys EduCloud REST API URL (via Permanent Cloudflare Tunnel)
   static const String cloudApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://festivalbuddy-seven.vercel.app',
+    defaultValue: 'https://festivalbuddy.live',
   );
+
+  /// Active Bearer session token attached to protected API requests (e.g. Web Admin).
+  static String? activeAuthToken;
+
+  static Map<String, String> _headers({
+    bool json = false,
+    String? tokenOverride,
+  }) {
+    final tok = tokenOverride ?? activeAuthToken;
+    return {
+      if (json) 'Content-Type': 'application/json',
+      if (tok != null && tok.isNotEmpty) 'Authorization': 'Bearer $tok',
+    };
+  }
 
   // Configured dynamically:
   // - On Web in production (Vercel): uses the same Vercel domain automatically (Uri.base.origin)
@@ -63,7 +93,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/festivals');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode(festival.toJson()),
       ).timeout(const Duration(seconds: 5));
       return response.statusCode == 200 || response.statusCode == 201;
@@ -78,7 +108,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/festivals/$festivalId');
       final response = await http.put(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode(updateData),
       ).timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
@@ -91,7 +121,9 @@ class ApiService {
   static Future<bool> deleteFestival(String festivalId) async {
     try {
       final uri = Uri.parse('$baseUrl/api/festivals/$festivalId');
-      final response = await http.delete(uri).timeout(const Duration(seconds: 5));
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -102,7 +134,9 @@ class ApiService {
   static Future<bool> approveFestival(String festivalId) async {
     try {
       final uri = Uri.parse('$baseUrl/api/festivals/$festivalId/approve');
-      final response = await http.post(uri).timeout(const Duration(seconds: 5));
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -128,7 +162,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/organizers/$email/approve');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode({
           'approved': approved,
           'statusNote': statusNote,
@@ -202,7 +236,7 @@ class ApiService {
       final uri = Uri.parse('$baseUrl/api/announcements');
       final response = await http.post(
         uri,
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers(json: true),
         body: jsonEncode(announcement.toJson()),
       ).timeout(const Duration(seconds: 5));
       return response.statusCode == 200 || response.statusCode == 201;
@@ -215,7 +249,9 @@ class ApiService {
   static Future<bool> deleteAnnouncement(String id) async {
     try {
       final uri = Uri.parse('$baseUrl/api/announcements/$id');
-      final response = await http.delete(uri).timeout(const Duration(seconds: 5));
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -388,5 +424,453 @@ User question: $message
     }
 
     return 'Hey! I am Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!';
+  }
+
+  // ============================================================================
+  // ARGON2ID AUTHENTICATION & SESSION API
+  // ============================================================================
+
+  static AuthApiResult _parseAuthResponse(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final ok = response.statusCode >= 200 && response.statusCode < 300;
+        return AuthApiResult(
+          ok: ok,
+          statusCode: response.statusCode,
+          error: decoded['error'] as String?,
+          token: decoded['token'] as String?,
+          user: decoded['user'] is Map
+              ? Map<String, dynamic>.from(decoded['user'] as Map)
+              : null,
+        );
+      }
+    } catch (_) {}
+    return AuthApiResult(
+      ok: false,
+      statusCode: response.statusCode,
+      error: 'Unexpected server response (${response.statusCode}).',
+    );
+  }
+
+  static Future<AuthApiResult> authRegisterVisitor({
+    required String email,
+    required String username,
+    required String password,
+    required String verificationCode,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/register');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'username': username.trim(),
+              'password': password,
+              'verificationCode': verificationCode.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authRegisterOrganizer({
+    required String email,
+    required String username,
+    required String password,
+    required String verificationCode,
+    required Map<String, dynamic> organizerData,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/register-organizer');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'username': username.trim(),
+              'password': password,
+              'verificationCode': verificationCode.trim(),
+              ...organizerData,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authLogin({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/login');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authAdminLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/admin/login');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              'email': identifier.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authUpdateAdminProfile({
+    required String name,
+    required String phone,
+    required String address,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/admin/profile');
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'name': name.trim(),
+              'phone': phone.trim(),
+              'address': address.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authMe(String token) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/me');
+      final response = await http.get(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 6));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not verify session.',
+      );
+    }
+  }
+
+  static Future<void> authLogout(String? token) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/logout');
+      await http.post(
+        uri,
+        headers: {
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
+  static Future<bool?> authCheckEmail(String email) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/check-email');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return decoded['registered'] == true;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<AuthApiResult> authSendVerificationCode({
+    required String email,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/send-verification-code');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authVerifyEmailCode({
+    required String email,
+    required String code,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/verify-email-code');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authForgotPassword({
+    required String email,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/forgot-password');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<AuthApiResult> authResetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/reset-password');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+              'newPassword': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _parseAuthResponse(response);
+    } catch (_) {
+      return const AuthApiResult(
+        ok: false,
+        statusCode: 0,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<
+      ({
+        bool ok,
+        List<Map<String, dynamic>> emails,
+        int unreadCount,
+        bool inboundConfigured,
+        String? error,
+      })> fetchAdminEmails({
+    String folder = 'all',
+    String query = '',
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail').replace(
+        queryParameters: {
+          'folder': folder,
+          if (query.trim().isNotEmpty) 'q': query.trim(),
+        },
+      );
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map<String, dynamic>) {
+        final rawList = (decoded['emails'] as List<dynamic>? ?? []);
+        final emails = rawList
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        return (
+          ok: true,
+          emails: emails,
+          unreadCount: (decoded['unreadCount'] as num?)?.toInt() ?? 0,
+          inboundConfigured: decoded['inboundConfigured'] == true,
+          error: null,
+        );
+      }
+      final errMsg = decoded is Map<String, dynamic>
+          ? (decoded['error'] as String?) ?? 'Could not load mailbox.'
+          : 'Could not load mailbox.';
+      return (
+        ok: false,
+        emails: <Map<String, dynamic>>[],
+        unreadCount: 0,
+        inboundConfigured: false,
+        error: errMsg,
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        emails: <Map<String, dynamic>>[],
+        unreadCount: 0,
+        inboundConfigured: false,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<({bool ok, String? error, Map<String, dynamic>? email})>
+      sendAdminEmail({
+    required String fromMailbox,
+    required String to,
+    required String subject,
+    required String body,
+    String? inReplyTo,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail/send');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'fromMailbox': fromMailbox.trim(),
+              'to': to.trim(),
+              'subject': subject.trim(),
+              'body': body.trim(),
+              if (inReplyTo != null && inReplyTo.trim().isNotEmpty)
+                'inReplyTo': inReplyTo.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final decoded = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          decoded is Map<String, dynamic>) {
+        final emailMap = decoded['email'] is Map
+            ? Map<String, dynamic>.from(decoded['email'] as Map)
+            : null;
+        return (ok: true, error: null, email: emailMap);
+      }
+      final errMsg = decoded is Map<String, dynamic>
+          ? (decoded['error'] as String?) ?? 'Could not send email.'
+          : 'Could not send email.';
+      return (ok: false, error: errMsg, email: null);
+    } catch (_) {
+      return (
+        ok: false,
+        error: 'Could not reach server. Please check your connection.',
+        email: null,
+      );
+    }
+  }
+
+  static Future<bool> setAdminEmailRead(String id, {bool isRead = true}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail/$id/read');
+      final response = await http
+          .patch(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'isRead': isRead}),
+          )
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteAdminEmail(String id) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail/$id');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 }

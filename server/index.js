@@ -1,8 +1,13 @@
 const express = require('express');
+const session = require('express-session');
+const argon2 = require('argon2');
+const nodemailer = require('nodemailer');
+const { simpleParser } = require('mailparser');
 const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = require('node:crypto');
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -26,9 +31,90 @@ for (const envPath of envPaths) {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+const sessionCookieOptions = {
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: process.env.NODE_ENV === 'production',
+  path: '/',
+};
+
 // Middleware
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
+app.use(session({
+  name: 'fb.sid',
+  secret: process.env.SESSION_SECRET || randomBytes(32).toString('hex'),
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    ...sessionCookieOptions,
+    maxAge: 15 * 60 * 1000,
+  },
+}));
+app.use('/api/auth', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// Self-hosted Postfix / SMTP Mailer (defaults to local Postfix on 127.0.0.1:25)
+const EMAIL_FROM =
+  process.env.EMAIL_FROM || 'Festival Buddy <noreply@festivalbuddy.live>';
+const EMAIL_REPLY_TO =
+  process.env.EMAIL_REPLY_TO || 'support@festivalbuddy.live';
+const mailTransporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST || '127.0.0.1',
+  port: Number(process.env.SMTP_PORT || 25),
+  secure: process.env.SMTP_SECURE === 'true',
+  ...(process.env.SMTP_USER && process.env.SMTP_PASS
+    ? {
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      }
+    : {}),
+  tls: { rejectUnauthorized: false },
+});
+
+async function sendAuthCodeEmail({ to, code, purpose }) {
+  const isReset = purpose === 'password_reset';
+  const subject = isReset
+    ? 'Reset Your Festival Buddy Password'
+    : 'Your Festival Buddy Verification Code';
+  const heading = isReset
+    ? 'Password Reset Request'
+    : 'Verify Your Email Address';
+  const lead = isReset
+    ? 'We received a request to reset your Festival Buddy password. Enter this 6-digit code in the app or web portal:'
+    : 'Use this 6-digit verification code to confirm your Festival Buddy email address:';
+
+  const text = `${heading}\n\n${lead}\n\n${code}\n\nThis code expires in 10 minutes.\nIf you did not request this, you can safely ignore this email.\n`;
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f172a; color: #f8fafc; border-radius: 14px;">
+      <h2 style="margin: 0 0 12px; color: #fbbf24; font-size: 20px;">${heading}</h2>
+      <p style="margin: 0 0 20px; color: #cbd5e1; font-size: 14px; line-height: 1.55;">${lead}</p>
+      <div style="background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 16px; text-align: center; margin-bottom: 20px;">
+        <span style="font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #ffffff;">${code}</span>
+      </div>
+      <p style="margin: 0; color: #94a3b8; font-size: 12px; line-height: 1.5;">
+        This code expires in 10 minutes and can only be used once.<br/>
+        If you did not request this, you can safely ignore this message.
+      </p>
+    </div>
+  `.trim();
+
+  await mailTransporter.sendMail({
+    from: EMAIL_FROM,
+    replyTo: EMAIL_REPLY_TO,
+    to,
+    subject,
+    text,
+    html,
+  });
+}
 
 // Log incoming requests
 app.use((req, res, next) => {
@@ -51,7 +137,76 @@ if (!process.env.VERCEL && fs.existsSync(uploadsDir)) {
 // Serve the built Flutter Web Admin Panel static files from ../public
 const publicWebDir = path.join(__dirname, '..', 'public');
 if (fs.existsSync(publicWebDir)) {
-  app.use(express.static(publicWebDir));
+  const mainDartJsPath = path.join(publicWebDir, 'main.dart.js');
+  const webBuildHash = fs.existsSync(mainDartJsPath)
+    ? createHash('sha256')
+        .update(fs.readFileSync(mainDartJsPath))
+        .digest('hex')
+        .slice(0, 12)
+    : String(Date.now());
+
+  function setNoStoreHeaders(res) {
+    res.setHeader(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, proxy-revalidate'
+    );
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+
+  app.get(['/', '/index.html'], (req, res, next) => {
+    const indexPath = path.join(publicWebDir, 'index.html');
+    if (!fs.existsSync(indexPath)) return next();
+    setNoStoreHeaders(res);
+    res.type('text/html; charset=utf-8');
+    const html = fs
+      .readFileSync(indexPath, 'utf8')
+      .replace(
+        'src="flutter_bootstrap.js"',
+        `src="flutter_bootstrap.js?v=${webBuildHash}"`
+      );
+    return res.send(html);
+  });
+
+  app.get('/flutter_bootstrap.js', (req, res, next) => {
+    const bootstrapPath = path.join(publicWebDir, 'flutter_bootstrap.js');
+    if (!fs.existsSync(bootstrapPath)) return next();
+    setNoStoreHeaders(res);
+    res.type('application/javascript; charset=utf-8');
+    const js = fs
+      .readFileSync(bootstrapPath, 'utf8')
+      .replace(
+        '"mainJsPath":"main.dart.js"',
+        `"mainJsPath":"main.dart.js?v=${webBuildHash}"`
+      );
+    return res.send(js);
+  });
+
+  app.get('/.well-known/apple-app-site-association', (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.json({
+      webcredentials: {
+        apps: ['8CAZG9N2PF.com.maruf.festivalbuddy'],
+      },
+    });
+  });
+
+  app.use(express.static(publicWebDir, {
+    maxAge: '7d',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html') ||
+          filePath.endsWith('flutter_bootstrap.js') ||
+          filePath.endsWith('flutter_service_worker.js') ||
+          filePath.endsWith('main.dart.js') ||
+          filePath.endsWith('version.json')) {
+        setNoStoreHeaders(res);
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      }
+    },
+  }));
 }
 
 // ============================================================================
@@ -271,6 +426,147 @@ async function ensureDbInitialized() {
         )
       `);
 
+      // 7. Auth Users Table (Priya's Argon2id + RBAC + Brute-force Lockout Schema)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS auth_users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'visitor'
+            CHECK (role IN ('visitor', 'organizer', 'admin')),
+          status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('active', 'disabled')),
+          failed_login_count INTEGER NOT NULL DEFAULT 0,
+          failed_login_window_start INTEGER,
+          locked_until INTEGER,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      // 8. Bearer Auth Sessions Table (for Flutter Mobile + Web Admin + API clients)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+          token TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      // 9. Admin Accounts Table (5 seeded team admins: Maruf, Priya, Burcu, Yusuf, Filip)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS admin_accounts (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'admin',
+          status TEXT NOT NULL DEFAULT 'active',
+          phone TEXT DEFAULT '+31 40 000 0000',
+          address TEXT DEFAULT 'Fontys ICT, Eindhoven, Netherlands',
+          createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      try {
+        await dbRun(
+          `ALTER TABLE admin_accounts ADD COLUMN phone TEXT DEFAULT '+31 40 000 0000'`
+        );
+      } catch (_) {}
+      try {
+        await dbRun(
+          `ALTER TABLE admin_accounts ADD COLUMN address TEXT DEFAULT 'Fontys ICT, Eindhoven, Netherlands'`
+        );
+      } catch (_) {}
+
+      // 10. Email Verification & Password Reset OTP Codes Table
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS email_verification_codes (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL COLLATE NOCASE,
+          purpose TEXT NOT NULL CHECK (purpose IN ('signup', 'password_reset')),
+          code_hash TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          expires_at INTEGER NOT NULL,
+          verified_at INTEGER,
+          used INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        )
+      `);
+
+      // 11. Web Admin Inbox & Outbound Mail Table (support@ & noreply@festivalbuddy.live)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS admin_emails (
+          id TEXT PRIMARY KEY,
+          direction TEXT NOT NULL CHECK (direction IN ('inbound', 'outbound')),
+          mailbox TEXT NOT NULL DEFAULT 'support@festivalbuddy.live',
+          from_address TEXT NOT NULL,
+          to_address TEXT NOT NULL,
+          reply_to TEXT,
+          subject TEXT NOT NULL DEFAULT '(No Subject)',
+          text_body TEXT NOT NULL DEFAULT '',
+          html_body TEXT,
+          message_id TEXT,
+          in_reply_to TEXT,
+          sent_by_admin TEXT,
+          is_read INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      const defaultAdmins = [
+        [
+          'admin_maruf',
+          'Maruf',
+          'maruf',
+          'maruf@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$T15Nr9pau/5tA+FsDOeuOA$2YjqCpupoFxWuGSShPj/GzLW9jI9FIWrR3fcmqGxJto',
+        ],
+        [
+          'admin_priya',
+          'Priya',
+          'priya',
+          'priya@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$7JT6kfASfUSg//ov4LyAzA$pPJR5BJ6vigY+so2RyX4LOnx44li2Gl8v/kijeI1Pxc',
+        ],
+        [
+          'admin_burcu',
+          'Burcu',
+          'burcu',
+          'burcu@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$i+IUb+rhhvxeSlq6cDinng$Q/Pr7DDJFOpXaX8G+iKBbHoYN4a4wIpKyUaMbQ+M1Ko',
+        ],
+        [
+          'admin_yusuf',
+          'Yusuf',
+          'yusuf',
+          'yusuf@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$w0ac/JaG0dZ1yXr78R8YVA$UGiZfAuVIp0qqm3hWY6LvCFZD5kYJp2ufg6v3QCti/U',
+        ],
+        [
+          'admin_filip',
+          'Filip',
+          'filip',
+          'filip@festivalbuddy.live',
+          '$argon2id$v=19$m=19456,t=2,p=1$ja1QzO/Pu25IoA9hSL+svA$dR7khLd1Gg/K8JKzHCvgjmOpT6e2IZ1csTLLQCtaTHs',
+        ],
+      ];
+
+      for (const [adminId, adminName, adminUsername, adminEmail, adminHash] of defaultAdmins) {
+        await dbRun(
+          `INSERT OR IGNORE INTO admin_accounts (id, name, username, email, password_hash, role, status)
+           VALUES (?, ?, ?, ?, ?, 'admin', 'active')`,
+          [adminId, adminName, adminUsername, adminEmail, adminHash]
+        );
+        await dbRun(
+          `INSERT OR IGNORE INTO auth_users (id, email, username, password_hash, role, status)
+           VALUES (?, ?, ?, ?, 'admin', 'active')`,
+          [adminId, adminEmail, adminUsername, adminHash]
+        );
+      }
+
       // Seed default announcement if empty
       const annCount = await dbGet('SELECT COUNT(*) AS count FROM announcements');
       if (!annCount || Number(annCount.count) === 0) {
@@ -396,7 +692,7 @@ function formatEventRow(row, isApproved) {
 
 // ---------------------- API ROUTES ----------------------
 
-// Health check showing all 5 tables
+// Health check showing all databases
 app.get('/api/health', async (req, res) => {
   res.json({
     status: 'ok',
@@ -406,7 +702,8 @@ app.get('/api/health', async (req, res) => {
       'organizer_accounts',
       'pending_organizer_accounts',
       'published_events',
-      'pending_event_approvals'
+      'pending_event_approvals',
+      'admin_accounts'
     ],
     time: new Date().toISOString()
   });
@@ -543,7 +840,7 @@ app.post('/api/organizers/register', async (req, res) => {
 // POST /api/organizers/:email/approve
 // If approved == true: moves record from `pending_organizer_accounts` -> `organizer_accounts`
 // If approved == false (Rejected): deletes from both tables immediately!
-app.post('/api/organizers/:email/approve', async (req, res) => {
+app.post('/api/organizers/:email/approve', requireRole('admin'), async (req, res) => {
   try {
     const email = req.params.email;
     const { approved } = req.body;
@@ -584,7 +881,7 @@ app.post('/api/organizers/:email/approve', async (req, res) => {
 });
 
 // DELETE /api/organizers/:email
-app.delete('/api/organizers/:email', async (req, res) => {
+app.delete('/api/organizers/:email', requireRole('admin'), async (req, res) => {
   try {
     const email = req.params.email;
     await dbRun('DELETE FROM pending_organizer_accounts WHERE email = ?', [email]);
@@ -638,6 +935,23 @@ app.post('/api/festivals', async (req, res) => {
   try {
     const f = req.body;
     const isApproved = Boolean(f.isApprovedByAdmin);
+    if (isApproved) {
+      const existingPublished = await dbGet(
+        'SELECT id FROM published_events WHERE id = ?',
+        [f.id]
+      );
+      if (!existingPublished) {
+        const user = await resolveAuthenticatedUser(req);
+        if (!user) {
+          return res.status(401).json({ error: 'You must be logged in.' });
+        }
+        if (user.role !== 'admin') {
+          return res.status(403).json({
+            error: 'You do not have permission to perform this action.',
+          });
+        }
+      }
+    }
     const targetTable = isApproved ? 'published_events' : 'pending_event_approvals';
 
     // If it is being approved, remove it from pending_event_approvals
@@ -690,7 +1004,7 @@ app.post('/api/festivals', async (req, res) => {
 });
 
 // POST /api/festivals/:id/approve -> Moves from `pending_event_approvals` to `published_events`
-app.post('/api/festivals/:id/approve', async (req, res) => {
+app.post('/api/festivals/:id/approve', requireRole('admin'), async (req, res) => {
   try {
     const festivalId = req.params.id;
     const pending = await dbGet('SELECT * FROM pending_event_approvals WHERE id = ?', [festivalId]);
@@ -722,7 +1036,7 @@ app.post('/api/festivals/:id/approve', async (req, res) => {
 });
 
 // PUT / update festival in whichever table it resides
-app.put('/api/festivals/:id', async (req, res) => {
+app.put('/api/festivals/:id', requireRole('admin'), async (req, res) => {
   try {
     const festivalId = req.params.id;
     const f = req.body;
@@ -780,7 +1094,7 @@ app.put('/api/festivals/:id', async (req, res) => {
 });
 
 // DELETE festival (Reject or Delete removes from both pending_event_approvals and published_events)
-app.delete('/api/festivals/:id', async (req, res) => {
+app.delete('/api/festivals/:id', requireRole('admin'), async (req, res) => {
   try {
     const festivalId = req.params.id;
     await dbRun('DELETE FROM pending_event_approvals WHERE id = ?', [festivalId]);
@@ -806,7 +1120,7 @@ app.get('/api/announcements', async (req, res) => {
   }
 });
 
-app.post('/api/announcements', async (req, res) => {
+app.post('/api/announcements', requireRole('admin'), async (req, res) => {
   try {
     const a = req.body;
     const id = a.id || `ann_${Date.now()}`;
@@ -827,7 +1141,7 @@ app.post('/api/announcements', async (req, res) => {
   }
 });
 
-app.delete('/api/announcements/:id', async (req, res) => {
+app.delete('/api/announcements/:id', requireRole('admin'), async (req, res) => {
   try {
     const id = req.params.id;
     const result = await dbRun('DELETE FROM announcements WHERE id = ?', [id]);
@@ -838,7 +1152,1457 @@ app.delete('/api/announcements/:id', async (req, res) => {
 });
 
 // ============================================================================
-// 6. AI CHATBOT ROUTE (`/api/chat`)
+// 6. SECURITY AUTH & RBAC ROUTES (`/api/auth/*` — Argon2id + Lockout + Session)
+// Integrated from origin/cyber (Priya's security prototype)
+// ============================================================================
+const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+};
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function logSecurityEvent(event, userId = null) {
+  console.log(JSON.stringify({
+    timestamp: new Date().toISOString(),
+    event,
+    userId,
+  }));
+}
+
+function validateAuthInputs({ email, username, password }) {
+  if (
+    typeof email !== 'string' ||
+    typeof username !== 'string' ||
+    typeof password !== 'string'
+  ) {
+    return { error: 'Email, username, and password are required.' };
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedUsername = username.trim().toLowerCase();
+
+  if (
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return { error: 'Enter a valid email address.' };
+  }
+
+  if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
+    return { error: 'Username must contain 3–30 letters, numbers, or underscores.' };
+  }
+
+  if (
+    password.length < 9 ||
+    password.length > 128 ||
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/[^A-Za-z0-9\s]/.test(password)
+  ) {
+    return {
+      error:
+        'Password must contain 9–128 characters, an uppercase letter, ' +
+        'a lowercase letter, and a special character.',
+    };
+  }
+
+  return { normalizedEmail, normalizedUsername };
+}
+
+function validateStrongPasswordOnly(password) {
+  if (
+    typeof password !== 'string' ||
+    password.length < 9 ||
+    password.length > 128 ||
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/[^A-Za-z0-9\s]/.test(password)
+  ) {
+    return 'Password must contain 9–128 characters, an uppercase letter, a lowercase letter, and a special character.';
+  }
+  return null;
+}
+
+function buildSafeUsername(email) {
+  let base = email
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!base) base = 'buddy';
+  const suffix = String(Math.floor(1000 + Math.random() * 9000));
+  return `${base.slice(0, 25)}_${suffix}`;
+}
+
+async function findRegisteredEmailAccount(identifier) {
+  const normalized = String(identifier || '').trim().toLowerCase();
+  if (!normalized) {
+    return { exists: false, authUser: null, adminRecord: null, legacyRole: null, legacyRecord: null };
+  }
+
+  const authUser = await dbGet(
+    `SELECT id, email, username, role, status
+     FROM auth_users
+     WHERE LOWER(email) = ? OR LOWER(username) = ?`,
+    [normalized, normalized]
+  );
+  const adminRecord = await dbGet(
+    `SELECT id, name, username, email, role, status
+     FROM admin_accounts
+     WHERE LOWER(email) = ? OR LOWER(username) = ?`,
+    [normalized, normalized]
+  );
+
+  if (authUser) {
+    return {
+      exists: true,
+      authUser,
+      adminRecord,
+      legacyRole: authUser.role,
+      legacyRecord: null,
+    };
+  }
+
+  if (adminRecord) {
+    return {
+      exists: true,
+      authUser: null,
+      adminRecord,
+      legacyRole: 'admin',
+      legacyRecord: adminRecord,
+    };
+  }
+
+  const orgApproved = await dbGet(
+    `SELECT email, name, companyName FROM organizer_accounts WHERE LOWER(email) = ?`,
+    [normalized]
+  );
+  if (orgApproved) {
+    return { exists: true, authUser: null, adminRecord: null, legacyRole: 'organizer', legacyRecord: orgApproved };
+  }
+
+  const orgPending = await dbGet(
+    `SELECT email, name, companyName FROM pending_organizer_accounts WHERE LOWER(email) = ?`,
+    [normalized]
+  );
+  if (orgPending) {
+    return { exists: true, authUser: null, adminRecord: null, legacyRole: 'organizer', legacyRecord: orgPending };
+  }
+
+  const visitor = await dbGet(
+    `SELECT email, name, username FROM visitor_accounts WHERE LOWER(email) = ?`,
+    [normalized]
+  );
+  if (visitor) {
+    return { exists: true, authUser: null, adminRecord: null, legacyRole: 'visitor', legacyRecord: visitor };
+  }
+
+  return { exists: false, authUser: null, adminRecord: null, legacyRole: null, legacyRecord: null };
+}
+
+async function issueAuthSession(req, userId) {
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((err) => (err ? reject(err) : resolve()));
+  });
+  req.session.userId = userId;
+  await new Promise((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+
+  const token = randomBytes(32).toString('hex');
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  await dbRun(
+    `INSERT INTO auth_sessions (token, user_id, expires_at) VALUES (?, ?, ?)`,
+    [token, userId, expiresAt]
+  );
+  logSecurityEvent('session_created', userId);
+  return token;
+}
+
+function extractBearerToken(req) {
+  const header = req.headers.authorization || '';
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    return header.slice(7).trim();
+  }
+  return null;
+}
+
+async function resolveAuthenticatedUser(req) {
+  let userId = null;
+  const bearerToken = extractBearerToken(req);
+
+  if (bearerToken) {
+    const sess = await dbGet(
+      `SELECT user_id, expires_at FROM auth_sessions WHERE token = ?`,
+      [bearerToken]
+    );
+    if (sess && Number(sess.expires_at) > Date.now()) {
+      userId = sess.user_id;
+    } else {
+      if (sess) {
+        await dbRun(`DELETE FROM auth_sessions WHERE token = ?`, [bearerToken]);
+      }
+      return null;
+    }
+  } else {
+    userId = req.session?.userId || null;
+  }
+
+  if (!userId) return null;
+
+  const user = await dbGet(
+    `SELECT id, email, username, role, status FROM auth_users WHERE id = ?`,
+    [userId]
+  );
+  if (!user || user.status !== 'active') return null;
+
+  let adminProfile = null;
+  if (user.role === 'admin') {
+    const adminRow = await dbGet(
+      `SELECT name, phone, address FROM admin_accounts WHERE id = ?`,
+      [user.id]
+    );
+    if (adminRow) {
+      adminProfile = {
+        name: adminRow.name || user.username,
+        phone: adminRow.phone || '+31 40 000 0000',
+        address: adminRow.address || 'Fontys ICT, Eindhoven, Netherlands',
+      };
+    }
+  }
+
+  return {
+    id: user.id,
+    email: user.email,
+    username: user.username,
+    ...(adminProfile || {}),
+    role: user.role,
+  };
+}
+
+function requireRole(requiredRole) {
+  return async (req, res, next) => {
+    try {
+      const user = await resolveAuthenticatedUser(req);
+      if (!user) {
+        return res.status(401).json({ error: 'You must be logged in.' });
+      }
+      if (user.role !== requiredRole) {
+        return res.status(403).json({
+          error: 'You do not have permission to perform this action.',
+        });
+      }
+      req.authUser = user;
+      next();
+    } catch (_) {
+      return res.status(500).json({ error: 'Access could not be checked.' });
+    }
+  };
+}
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_VERIFIED_GRACE_MS = 30 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function hashVerificationCode(email, purpose, code) {
+  return createHash('sha256')
+    .update(`${String(email).trim().toLowerCase()}:${purpose}:${String(code).trim()}`)
+    .digest('hex');
+}
+
+function hashesMatchConstantTime(expectedHex, storedHex) {
+  if (
+    typeof expectedHex !== 'string' ||
+    typeof storedHex !== 'string' ||
+    expectedHex.length !== storedHex.length
+  ) {
+    return false;
+  }
+  return timingSafeEqual(
+    Buffer.from(expectedHex, 'hex'),
+    Buffer.from(storedHex, 'hex')
+  );
+}
+
+async function createAndSendVerificationCode(email, purpose) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const latest = await dbGet(
+    `SELECT created_at FROM email_verification_codes
+     WHERE LOWER(email) = ? AND purpose = ?
+     ORDER BY created_at DESC LIMIT 1`,
+    [normalizedEmail, purpose]
+  );
+  const now = Date.now();
+  if (latest && now - Number(latest.created_at) < OTP_RESEND_COOLDOWN_MS) {
+    const waitSec = Math.max(
+      1,
+      Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - Number(latest.created_at))) / 1000)
+    );
+    return {
+      ok: false,
+      status: 429,
+      error: `Please wait ${waitSec}s before requesting another code.`,
+    };
+  }
+
+  await dbRun(
+    `UPDATE email_verification_codes
+     SET used = 1
+     WHERE LOWER(email) = ? AND purpose = ? AND used = 0`,
+    [normalizedEmail, purpose]
+  );
+
+  const code = String(randomInt(100000, 1000000));
+  const id = randomUUID();
+  const codeHash = hashVerificationCode(normalizedEmail, purpose, code);
+  await dbRun(
+    `INSERT INTO email_verification_codes
+     (id, email, purpose, code_hash, attempts, expires_at, verified_at, used, created_at)
+     VALUES (?, ?, ?, ?, 0, ?, NULL, 0, ?)`,
+    [id, normalizedEmail, purpose, codeHash, now + OTP_TTL_MS, now]
+  );
+
+  try {
+    await sendAuthCodeEmail({ to: normalizedEmail, code, purpose });
+  } catch (err) {
+    await dbRun(`UPDATE email_verification_codes SET used = 1 WHERE id = ?`, [id]);
+    console.error('Failed to send auth code email:', err.message || err.code || 'UNKNOWN');
+    return {
+      ok: false,
+      status: 502,
+      error: 'Could not send verification email right now. Please try again in a moment.',
+    };
+  }
+
+  return { ok: true };
+}
+
+async function verifyStoredCode(email, purpose, inputCode, { consume = true } = {}) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const cleanCode = typeof inputCode === 'string' ? inputCode.trim() : '';
+  if (!/^\d{6}$/.test(cleanCode)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Please enter the 6-digit code sent to your email.',
+    };
+  }
+
+  const row = await dbGet(
+    `SELECT * FROM email_verification_codes
+     WHERE LOWER(email) = ? AND purpose = ? AND used = 0
+     ORDER BY created_at DESC LIMIT 1`,
+    [normalizedEmail, purpose]
+  );
+  const now = Date.now();
+  if (!row || Number(row.expires_at) < now) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Verification code expired or not found. Please request a new code.',
+    };
+  }
+
+  const attempts = Number(row.attempts || 0);
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    await dbRun(`UPDATE email_verification_codes SET used = 1 WHERE id = ?`, [row.id]);
+    return {
+      ok: false,
+      status: 429,
+      error: 'Too many invalid attempts. Please request a new verification code.',
+    };
+  }
+
+  const expectedHash = hashVerificationCode(normalizedEmail, purpose, cleanCode);
+  if (!hashesMatchConstantTime(expectedHash, row.code_hash)) {
+    const nextAttempts = attempts + 1;
+    await dbRun(
+      `UPDATE email_verification_codes
+       SET attempts = ?, used = ?
+       WHERE id = ?`,
+      [nextAttempts, nextAttempts >= OTP_MAX_ATTEMPTS ? 1 : 0, row.id]
+    );
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid verification code. Please check your email and try again.',
+    };
+  }
+
+  if (consume) {
+    await dbRun(
+      `UPDATE email_verification_codes SET used = 1, verified_at = ? WHERE id = ?`,
+      [now, row.id]
+    );
+  } else {
+    await dbRun(
+      `UPDATE email_verification_codes SET verified_at = ?, expires_at = ? WHERE id = ?`,
+      [now, now + OTP_VERIFIED_GRACE_MS, row.id]
+    );
+  }
+
+  return { ok: true };
+}
+
+async function consumeOrVerifySignupCode(email, inputCode) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const cleanCode = typeof inputCode === 'string' ? inputCode.trim() : '';
+  const now = Date.now();
+
+  if (cleanCode) {
+    const check = await verifyStoredCode(normalizedEmail, 'signup', cleanCode, {
+      consume: true,
+    });
+    if (check.ok) return check;
+  }
+
+  const preVerified = await dbGet(
+    `SELECT * FROM email_verification_codes
+     WHERE LOWER(email) = ? AND purpose = 'signup' AND used = 0 AND verified_at IS NOT NULL
+     ORDER BY verified_at DESC LIMIT 1`,
+    [normalizedEmail]
+  );
+  if (preVerified && Number(preVerified.expires_at) >= now) {
+    await dbRun(`UPDATE email_verification_codes SET used = 1 WHERE id = ?`, [
+      preVerified.id,
+    ]);
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    status: 400,
+    error: 'Please enter and verify the 6-digit code sent to your email.',
+  };
+}
+
+// Check whether an email is already registered in any account table
+app.post('/api/auth/check-email', async (req, res) => {
+  const { email } = req.body || {};
+  if (typeof email !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedEmail);
+    return res.status(200).json({ registered: found.exists });
+  } catch (error) {
+    console.error('Check email failed:', error.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not check email availability.' });
+  }
+});
+
+// Send 6-digit signup email verification code
+app.post('/api/auth/send-verification-code', async (req, res) => {
+  const { email } = req.body || {};
+  if (typeof email !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedEmail);
+    if (found.exists) {
+      return res.status(409).json({
+        error: 'This account is already registered. Please log in instead.',
+      });
+    }
+
+    const sent = await createAndSendVerificationCode(normalizedEmail, 'signup');
+    if (!sent.ok) {
+      return res.status(sent.status).json({ error: sent.error });
+    }
+    logSecurityEvent('signup_verification_sent');
+    return res.status(200).json({
+      message: `Verification code sent to ${normalizedEmail}.`,
+    });
+  } catch (error) {
+    console.error('Send verification code failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not send verification email.' });
+  }
+});
+
+// Verify 6-digit signup email code (keeps slot verified for 30 minutes to finish multi-step signup)
+app.post('/api/auth/verify-email-code', async (req, res) => {
+  const { email, code } = req.body || {};
+  if (typeof email !== 'string' || typeof code !== 'string') {
+    return res.status(400).json({ error: 'Email and 6-digit code are required.' });
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const check = await verifyStoredCode(normalizedEmail, 'signup', code, {
+      consume: false,
+    });
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    return res.status(200).json({
+      verified: true,
+      message: 'Email verified successfully!',
+    });
+  } catch (error) {
+    console.error('Verify email code failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not verify code.' });
+  }
+});
+
+// Visitor Registration
+app.post('/api/auth/register', async (req, res) => {
+  const { email, username, password, role, verificationCode, name } = req.body || {};
+
+  if (role !== undefined) {
+    return res.status(400).json({
+      error: 'You cannot choose an account role during registration.',
+    });
+  }
+
+  const validation = validateAuthInputs({ email, username, password });
+  if (validation.error) {
+    return res.status(400).json({ error: validation.error });
+  }
+
+  const { normalizedEmail, normalizedUsername } = validation;
+
+  try {
+    await ensureDbInitialized();
+    const codeCheck = await consumeOrVerifySignupCode(
+      normalizedEmail,
+      verificationCode
+    );
+    if (!codeCheck.ok) {
+      return res.status(codeCheck.status).json({ error: codeCheck.error });
+    }
+
+    const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
+    const userId = randomUUID();
+
+    await dbRun(
+      `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+       VALUES (?, ?, ?, ?, 'visitor', 'active')`,
+      [userId, normalizedEmail, normalizedUsername, passwordHash]
+    );
+
+    const displayName =
+      typeof name === 'string' && name.trim()
+        ? name.trim()
+        : normalizedEmail.split('@')[0];
+
+    await dbRun(
+      `INSERT OR REPLACE INTO visitor_accounts (email, name, username, authMethod, phone, address)
+       VALUES (?, ?, ?, 'Email & Password (Argon2id)', '+31 6 0000 0000', 'Netherlands')`,
+      [normalizedEmail, displayName, `@${normalizedUsername}`]
+    );
+
+    const token = await issueAuthSession(req, userId);
+    logSecurityEvent('visitor_registered', userId);
+
+    return res.status(201).json({
+      message: 'Account created.',
+      token,
+      user: {
+        id: userId,
+        email: normalizedEmail,
+        username: normalizedUsername,
+        role: 'visitor',
+      },
+    });
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) {
+      return res.status(409).json({
+        error: 'An account with that email or username already exists.',
+      });
+    }
+    console.error('Registration failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Account could not be created.' });
+  }
+});
+
+// Organizer Registration (Argon2id auth + KVK/Govt ID staging)
+app.post('/api/auth/register-organizer', async (req, res) => {
+  const {
+    email,
+    username,
+    password,
+    verificationCode,
+    name,
+    companyName,
+    kvkNumber,
+    vatNumber,
+    phone,
+    businessAddress,
+    govIdType,
+    govIdNumber,
+  } = req.body || {};
+
+  const validation = validateAuthInputs({ email, username, password });
+  if (validation.error) {
+    return res.status(400).json({ error: validation.error });
+  }
+
+  const { normalizedEmail, normalizedUsername } = validation;
+
+  try {
+    await ensureDbInitialized();
+    const codeCheck = await consumeOrVerifySignupCode(
+      normalizedEmail,
+      verificationCode
+    );
+    if (!codeCheck.ok) {
+      return res.status(codeCheck.status).json({ error: codeCheck.error });
+    }
+
+    const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
+    const userId = randomUUID();
+
+    await dbRun(
+      `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+       VALUES (?, ?, ?, ?, 'organizer', 'active')`,
+      [userId, normalizedEmail, normalizedUsername, passwordHash]
+    );
+
+    await dbRun(
+      `INSERT OR REPLACE INTO pending_organizer_accounts
+       (email, name, companyName, kvkNumber, vatNumber, phone, businessAddress, govIdType, govIdNumber, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Approval')`,
+      [
+        normalizedEmail,
+        name || companyName || normalizedUsername,
+        companyName || name || normalizedUsername,
+        kvkNumber || 'PENDING',
+        vatNumber || '',
+        phone || 'N/A',
+        businessAddress || 'Netherlands',
+        govIdType || 'Dutch / EU Passport',
+        govIdNumber || 'N/A',
+      ]
+    );
+
+    const token = await issueAuthSession(req, userId);
+    logSecurityEvent('organizer_registered', userId);
+
+    return res.status(201).json({
+      message: 'Organizer account created.',
+      token,
+      user: {
+        id: userId,
+        email: normalizedEmail,
+        username: normalizedUsername,
+        role: 'organizer',
+      },
+    });
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) {
+      return res.status(409).json({
+        error: 'An account with that email or username already exists.',
+      });
+    }
+    console.error('Organizer registration failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Organizer account could not be created.' });
+  }
+});
+
+async function verifyLoginCredentials(normalizedIdentifier, password, loginError) {
+  const MAX_FAILURES = 5;
+  const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+  const LOCKOUT_MS = 15 * 60 * 1000;
+
+  const user = await dbGet(
+    `SELECT id, email, username, password_hash, role, status,
+            failed_login_count, failed_login_window_start, locked_until
+     FROM auth_users
+     WHERE LOWER(email) = ? OR LOWER(username) = ?`,
+    [normalizedIdentifier, normalizedIdentifier]
+  );
+
+  const now = Date.now();
+  if (!user) {
+    logSecurityEvent('credential_check_failed');
+    return { status: 401, error: loginError };
+  }
+
+  const lockedUntil = Number(user.locked_until || 0);
+  if (lockedUntil > now) {
+    logSecurityEvent('login_blocked_locked_account', user.id);
+    return { status: 401, error: loginError };
+  }
+
+  if (user.status !== 'active') {
+    logSecurityEvent('credential_check_failed', user.id);
+    return { status: 401, error: loginError };
+  }
+
+  const passwordMatches = await argon2.verify(user.password_hash, password);
+  if (!passwordMatches) {
+    const previousWindowStart = Number(user.failed_login_window_start || 0);
+    const lockoutExpired = lockedUntil > 0 && lockedUntil <= now;
+    const windowExpired =
+      previousWindowStart === 0 ||
+      now - previousWindowStart >= FAILURE_WINDOW_MS;
+    const startNewWindow = lockoutExpired || windowExpired;
+
+    const failureCount = startNewWindow
+      ? 1
+      : Number(user.failed_login_count || 0) + 1;
+    const windowStart = startNewWindow ? now : previousWindowStart;
+    const newLockedUntil =
+      failureCount >= MAX_FAILURES ? now + LOCKOUT_MS : null;
+
+    await dbRun(
+      `UPDATE auth_users
+       SET failed_login_count = ?,
+           failed_login_window_start = ?,
+           locked_until = ?
+       WHERE id = ?`,
+      [failureCount, windowStart, newLockedUntil, user.id]
+    );
+
+    logSecurityEvent('credential_check_failed', user.id);
+    if (newLockedUntil !== null) {
+      logSecurityEvent('account_temporarily_locked', user.id);
+    }
+    return { status: 401, error: loginError };
+  }
+
+  await dbRun(
+    `UPDATE auth_users
+     SET failed_login_count = 0,
+         failed_login_window_start = NULL,
+         locked_until = NULL
+     WHERE id = ?`,
+    [user.id]
+  );
+
+  let adminProfile = null;
+  if (user.role === 'admin') {
+    const adminRow = await dbGet(
+      `SELECT name, phone, address FROM admin_accounts WHERE id = ?`,
+      [user.id]
+    );
+    if (adminRow) {
+      adminProfile = {
+        name: adminRow.name || user.username,
+        phone: adminRow.phone || '+31 40 000 0000',
+        address: adminRow.address || 'Fontys ICT, Eindhoven, Netherlands',
+      };
+    }
+  }
+
+  return { status: 200, user, adminProfile };
+}
+
+// Login (Argon2id + 5-attempt 15-min lockout protection; accepts email or username)
+app.post('/api/auth/login', async (req, res) => {
+  const loginError = 'Incorrect email or password.';
+  const { identifier, email, password } = req.body || {};
+  const rawIdentifier =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+
+  if (typeof rawIdentifier !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+
+  const normalizedIdentifier = rawIdentifier.trim().toLowerCase();
+  if (
+    !normalizedIdentifier ||
+    normalizedIdentifier.length > 254 ||
+    !password ||
+    password.length > 128
+  ) {
+    return res.status(400).json({ error: 'Invalid login input.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const check = await verifyLoginCredentials(
+      normalizedIdentifier,
+      password,
+      loginError
+    );
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    const { user, adminProfile } = check;
+    logSecurityEvent('credential_check_succeeded', user.id);
+    const token = await issueAuthSession(req, user.id);
+
+    return res.status(200).json({
+      message: 'Logged in.',
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        username: user.username,
+        ...(adminProfile || {}),
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error('Login failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Login could not be completed.' });
+  }
+});
+
+// Admin Login (Argon2id + 5-attempt lockout + multi-device concurrent tokens)
+app.post('/api/auth/admin/login', async (req, res) => {
+  const loginError = 'Incorrect username/email or password.';
+  const { identifier, email, password } = req.body || {};
+  const rawIdentifier =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+
+  if (typeof rawIdentifier !== 'string' || typeof password !== 'string') {
+    return res
+      .status(400)
+      .json({ error: 'Username or email and password are required.' });
+  }
+
+  const normalizedIdentifier = rawIdentifier.trim().toLowerCase();
+  if (
+    !normalizedIdentifier ||
+    normalizedIdentifier.length > 254 ||
+    !password ||
+    password.length > 128
+  ) {
+    return res.status(400).json({ error: 'Invalid login input.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const check = await verifyLoginCredentials(
+      normalizedIdentifier,
+      password,
+      loginError
+    );
+    if (check.error) {
+      return res.status(check.status).json({ error: check.error });
+    }
+
+    const { user, adminProfile } = check;
+    if (user.role !== 'admin') {
+      logSecurityEvent('admin_login_denied_non_admin', user.id);
+      return res.status(403).json({
+        error: 'Admin access required. Please log in with an administrator account.',
+      });
+    }
+
+    logSecurityEvent('admin_login_succeeded', user.id);
+    const token = await issueAuthSession(req, user.id);
+
+    return res.status(200).json({
+      message: 'Admin logged in.',
+      token,
+      user: {
+        id: user.id,
+        name: adminProfile?.name || user.username,
+        email: user.email,
+        username: user.username,
+        phone: adminProfile?.phone || '+31 40 000 0000',
+        address: adminProfile?.address || 'Fontys ICT, Eindhoven, Netherlands',
+        role: 'admin',
+      },
+    });
+  } catch (error) {
+    console.error('Admin login failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Admin login could not be completed.' });
+  }
+});
+
+// Update Logged-in Admin Profile Details
+app.put('/api/auth/admin/profile', requireRole('admin'), async (req, res) => {
+  const { name, phone, address } = req.body || {};
+  const cleanName =
+    typeof name === 'string' && name.trim()
+      ? name.trim().slice(0, 80)
+      : req.authUser.name || req.authUser.username;
+  const cleanPhone =
+    typeof phone === 'string'
+      ? phone.trim().slice(0, 40)
+      : req.authUser.phone || '+31 40 000 0000';
+  const cleanAddress =
+    typeof address === 'string'
+      ? address.trim().slice(0, 120)
+      : req.authUser.address || 'Fontys ICT, Eindhoven, Netherlands';
+
+  try {
+    await dbRun(
+      `UPDATE admin_accounts
+       SET name = ?, phone = ?, address = ?
+       WHERE id = ?`,
+      [cleanName, cleanPhone, cleanAddress, req.authUser.id]
+    );
+    logSecurityEvent('admin_profile_updated', req.authUser.id);
+    return res.status(200).json({
+      message: 'Admin profile updated.',
+      user: {
+        id: req.authUser.id,
+        name: cleanName,
+        username: req.authUser.username,
+        email: req.authUser.email,
+        phone: cleanPhone,
+        address: cleanAddress,
+        role: 'admin',
+      },
+    });
+  } catch (error) {
+    console.error('Admin profile update failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not update admin profile.' });
+  }
+});
+
+// List Admins (Protected by Admin RBAC, never exposes password hashes)
+app.get('/api/admins', requireRole('admin'), async (req, res) => {
+  try {
+    const rows = await dbAll(
+      `SELECT id, name, username, email, role, status, createdAt
+       FROM admin_accounts
+       ORDER BY name ASC`
+    );
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Check Current Session
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.clearCookie('fb.sid', sessionCookieOptions);
+      return res.status(401).json({ error: 'You are not logged in.' });
+    }
+    return res.status(200).json({ user });
+  } catch (error) {
+    console.error('Session check failed:', error.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Session could not be checked.' });
+  }
+});
+
+// Logout
+app.post('/api/auth/logout', async (req, res) => {
+  const bearerToken = extractBearerToken(req);
+  const userId = req.session?.userId || null;
+
+  try {
+    if (bearerToken) {
+      await ensureDbInitialized();
+      await dbRun(`DELETE FROM auth_sessions WHERE token = ?`, [bearerToken]);
+    }
+  } catch (_) {}
+
+  req.session.destroy((error) => {
+    if (error) {
+      return res.status(500).json({ error: 'Logout could not be completed.' });
+    }
+    res.clearCookie('fb.sid', sessionCookieOptions);
+    if (userId) logSecurityEvent('logout', userId);
+    return res.status(200).json({ message: 'Logged out.' });
+  });
+});
+
+// Forgot Password: Check auth_users, admin_accounts & legacy tables and email a 6-digit reset code
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const { email, identifier } = req.body || {};
+  const rawInput =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+  if (typeof rawInput !== 'string') {
+    return res.status(400).json({ error: 'Enter a valid email address or username.' });
+  }
+  const normalizedInput = rawInput.trim().toLowerCase();
+  const looksLikeUsername = /^[a-z0-9_]{3,30}$/.test(normalizedInput);
+  const looksLikeEmail =
+    normalizedInput.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedInput);
+
+  if (!normalizedInput || (!looksLikeEmail && !looksLikeUsername)) {
+    return res.status(400).json({ error: 'Enter a valid email address or username.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedInput);
+    if (!found.exists) {
+      logSecurityEvent('password_reset_unknown_email');
+      return res.status(404).json({
+        error: 'The email is not registered with us.',
+      });
+    }
+
+    const targetEmail = (
+      found.authUser?.email ||
+      found.adminRecord?.email ||
+      normalizedInput
+    )
+      .trim()
+      .toLowerCase();
+
+    const sent = await createAndSendVerificationCode(targetEmail, 'password_reset');
+    if (!sent.ok) {
+      return res.status(sent.status).json({ error: sent.error });
+    }
+
+    logSecurityEvent('password_reset_requested', found.authUser?.id || found.adminRecord?.id || null);
+    return res.status(200).json({
+      message: `A 6-digit reset code has been sent to ${targetEmail}.`,
+    });
+  } catch (error) {
+    console.error('Forgot password check failed:', error.code || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not process password reset request.' });
+  }
+});
+
+// Reset Password: Verify 6-digit emailed OTP code & store new Argon2id hash
+app.post('/api/auth/reset-password', async (req, res) => {
+  const { email, identifier, code, newPassword } = req.body || {};
+  const rawInput =
+    typeof identifier === 'string' && identifier.trim() ? identifier : email;
+  if (typeof rawInput !== 'string' || typeof code !== 'string') {
+    return res.status(400).json({ error: 'Email or username, 6-digit reset code, and new password are required.' });
+  }
+
+  const normalizedInput = rawInput.trim().toLowerCase();
+  const looksLikeUsername = /^[a-z0-9_]{3,30}$/.test(normalizedInput);
+  const looksLikeEmail =
+    normalizedInput.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedInput);
+
+  if (!normalizedInput || (!looksLikeEmail && !looksLikeUsername)) {
+    return res.status(400).json({ error: 'Enter a valid email address or username.' });
+  }
+
+  const pwError = validateStrongPasswordOnly(newPassword);
+  if (pwError) {
+    return res.status(400).json({ error: pwError });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const found = await findRegisteredEmailAccount(normalizedInput);
+    if (!found.exists) {
+      return res.status(404).json({
+        error: 'The email is not registered with us.',
+      });
+    }
+
+    const targetEmail = (
+      found.authUser?.email ||
+      found.adminRecord?.email ||
+      normalizedInput
+    )
+      .trim()
+      .toLowerCase();
+
+    const codeCheck = await verifyStoredCode(targetEmail, 'password_reset', code, {
+      consume: true,
+    });
+    if (!codeCheck.ok) {
+      return res.status(codeCheck.status).json({ error: codeCheck.error });
+    }
+
+    const passwordHash = await argon2.hash(newPassword, ARGON2_OPTIONS);
+    let targetUserId;
+
+    if (found.authUser) {
+      targetUserId = found.authUser.id;
+      await dbRun(
+        `UPDATE auth_users
+         SET password_hash = ?,
+             failed_login_count = 0,
+             failed_login_window_start = NULL,
+             locked_until = NULL
+         WHERE id = ?`,
+        [passwordHash, targetUserId]
+      );
+      if (found.adminRecord || found.authUser.role === 'admin') {
+        await dbRun(
+          `UPDATE admin_accounts SET password_hash = ? WHERE id = ? OR LOWER(email) = ?`,
+          [passwordHash, targetUserId, found.authUser.email.toLowerCase()]
+        );
+      }
+      await dbRun(`DELETE FROM auth_sessions WHERE user_id = ?`, [targetUserId]);
+    } else if (found.adminRecord) {
+      targetUserId = found.adminRecord.id;
+      await dbRun(
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+         VALUES (?, ?, ?, ?, 'admin', 'active')`,
+        [
+          targetUserId,
+          found.adminRecord.email.toLowerCase(),
+          found.adminRecord.username.toLowerCase(),
+          passwordHash,
+        ]
+      );
+      await dbRun(
+        `UPDATE admin_accounts SET password_hash = ? WHERE id = ?`,
+        [passwordHash, targetUserId]
+      );
+    } else {
+      targetUserId = randomUUID();
+      const safeUsername = buildSafeUsername(normalizedInput);
+      const role = found.legacyRole === 'organizer' ? 'organizer' : 'visitor';
+      await dbRun(
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status)
+         VALUES (?, ?, ?, ?, ?, 'active')`,
+        [targetUserId, normalizedInput, safeUsername, passwordHash, role]
+      );
+    }
+
+    logSecurityEvent('password_reset_completed', targetUserId);
+    return res.status(200).json({
+      message: 'Password updated! You can now log in with your new password.',
+    });
+  } catch (error) {
+    console.error('Reset password failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not reset password.' });
+  }
+});
+
+// ============================================================================
+// 6B. WEB ADMIN MAILBOX ROUTES (`/api/admin/mail/*` & `/api/mail/inbound`)
+// Receive via support@festivalbuddy.live & send from support@ or noreply@
+// ============================================================================
+const ALLOWED_ADMIN_MAILBOXES = {
+  'support@festivalbuddy.live': {
+    from: 'Festival Buddy Support <support@festivalbuddy.live>',
+    replyTo: 'support@festivalbuddy.live',
+  },
+  'noreply@festivalbuddy.live': {
+    from: 'Festival Buddy <noreply@festivalbuddy.live>',
+    replyTo: 'support@festivalbuddy.live',
+  },
+};
+
+function escapeHtmlText(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function secretsMatchConstantTime(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) {
+    return false;
+  }
+  const bufA = Buffer.from(provided, 'utf8');
+  const bufB = Buffer.from(expected, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+// List inbox / sent / all emails for Web Admin Panel
+app.get('/api/admin/mail', requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const folder = String(req.query.folder || 'all').toLowerCase();
+    const query = String(req.query.q || '').trim().toLowerCase();
+
+    const conditions = [];
+    const params = [];
+
+    if (folder === 'inbox') {
+      conditions.push(`direction = 'inbound'`);
+    } else if (folder === 'sent') {
+      conditions.push(`direction = 'outbound'`);
+    }
+
+    if (query) {
+      const like = `%${query}%`;
+      conditions.push(
+        `(LOWER(from_address) LIKE ? OR LOWER(to_address) LIKE ? OR LOWER(subject) LIKE ? OR LOWER(text_body) LIKE ?)`
+      );
+      params.push(like, like, like, like);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const emails = await dbAll(
+      `SELECT id, direction, mailbox, from_address, to_address, reply_to, subject,
+              text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at
+       FROM admin_emails
+       ${whereClause}
+       ORDER BY created_at DESC, rowid DESC
+       LIMIT 150`,
+      params
+    );
+
+    const unreadRow = await dbGet(
+      `SELECT COUNT(*) AS count FROM admin_emails WHERE direction = 'inbound' AND is_read = 0`
+    );
+
+    return res.status(200).json({
+      emails,
+      unreadCount: Number(unreadRow?.count || 0),
+      inboundConfigured: Boolean(process.env.MAIL_WEBHOOK_SECRET),
+    });
+  } catch (error) {
+    console.error('Fetch admin mail failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not load mailbox.' });
+  }
+});
+
+// Send outbound email from support@festivalbuddy.live or noreply@festivalbuddy.live
+app.post('/api/admin/mail/send', requireRole('admin'), async (req, res) => {
+  const { fromMailbox, to, subject, body, inReplyTo } = req.body || {};
+
+  const cleanMailbox = String(fromMailbox || 'support@festivalbuddy.live')
+    .trim()
+    .toLowerCase();
+  const senderConfig = ALLOWED_ADMIN_MAILBOXES[cleanMailbox];
+  if (!senderConfig) {
+    return res.status(400).json({
+      error: 'Sender must be support@festivalbuddy.live or noreply@festivalbuddy.live.',
+    });
+  }
+
+  if (typeof to !== 'string' || !to.trim()) {
+    return res.status(400).json({ error: 'Recipient email address is required.' });
+  }
+
+  const recipients = to
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (recipients.length === 0 || recipients.length > 10) {
+    return res.status(400).json({ error: 'Enter 1 to 10 valid recipient email addresses.' });
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  for (const addr of recipients) {
+    if (addr.length > 254 || !emailRegex.test(addr)) {
+      return res.status(400).json({ error: `Invalid recipient email address: ${addr}` });
+    }
+  }
+
+  const cleanSubject = typeof subject === 'string' ? subject.trim() : '';
+  const cleanBody = typeof body === 'string' ? body.trim() : '';
+  if (!cleanSubject || cleanSubject.length > 200) {
+    return res.status(400).json({ error: 'Subject is required (max 200 characters).' });
+  }
+  if (!cleanBody || cleanBody.length > 20000) {
+    return res.status(400).json({ error: 'Email message body is required (max 20,000 characters).' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const htmlBody = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #0f172a; line-height: 1.6;">
+        <div style="border-bottom: 2px solid #7c3aed; padding-bottom: 12px; margin-bottom: 18px;">
+          <strong style="font-size: 16px; color: #7c3aed;">Festival Buddy</strong>
+        </div>
+        <div style="white-space: pre-wrap; font-size: 14px;">${escapeHtmlText(cleanBody)}</div>
+        <div style="margin-top: 28px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+          Sent via ${cleanMailbox} • festivalbuddy.live
+        </div>
+      </div>
+    `.trim();
+
+    const mailOptions = {
+      from: senderConfig.from,
+      replyTo: senderConfig.replyTo,
+      to: recipients.join(', '),
+      subject: cleanSubject,
+      text: cleanBody,
+      html: htmlBody,
+    };
+    if (typeof inReplyTo === 'string' && inReplyTo.trim()) {
+      mailOptions.inReplyTo = inReplyTo.trim();
+      mailOptions.references = inReplyTo.trim();
+    }
+
+    const info = await mailTransporter.sendMail(mailOptions);
+    const id = randomUUID();
+    const adminActor =
+      req.authUser?.name || req.authUser?.username || 'Admin';
+    const createdAt = new Date().toISOString();
+
+    await dbRun(
+      `INSERT INTO admin_emails
+       (id, direction, mailbox, from_address, to_address, reply_to, subject,
+        text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at)
+       VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [
+        id,
+        cleanMailbox,
+        senderConfig.from,
+        recipients.join(', '),
+        senderConfig.replyTo,
+        cleanSubject,
+        cleanBody,
+        htmlBody,
+        info?.messageId || null,
+        typeof inReplyTo === 'string' && inReplyTo.trim() ? inReplyTo.trim() : null,
+        adminActor,
+        createdAt,
+      ]
+    );
+
+    const savedEmail = await dbGet(
+      `SELECT id, direction, mailbox, from_address, to_address, reply_to, subject,
+              text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at
+       FROM admin_emails WHERE id = ?`,
+      [id]
+    );
+
+    logSecurityEvent('admin_email_sent', req.authUser?.id || null);
+    return res.status(201).json({
+      ok: true,
+      message: `Email sent from ${cleanMailbox} to ${recipients.join(', ')}.`,
+      email: savedEmail,
+    });
+  } catch (error) {
+    console.error('Send admin email failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(502).json({
+      error: 'Could not deliver email right now. Please check server mail logs.',
+    });
+  }
+});
+
+// Mark email read/unread
+app.patch('/api/admin/mail/:id/read', requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const isRead = req.body?.isRead === false ? 0 : 1;
+    await dbRun(`UPDATE admin_emails SET is_read = ? WHERE id = ?`, [
+      isRead,
+      req.params.id,
+    ]);
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not update read state.' });
+  }
+});
+
+// Delete email
+app.delete('/api/admin/mail/:id', requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    await dbRun(`DELETE FROM admin_emails WHERE id = ?`, [req.params.id]);
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not delete email.' });
+  }
+});
+
+// Cloudflare Email Worker inbound webhook for support@festivalbuddy.live
+app.post('/api/mail/inbound', async (req, res) => {
+  const configuredSecret = process.env.MAIL_WEBHOOK_SECRET || '';
+  if (!configuredSecret) {
+    return res.status(503).json({
+      error: 'Inbound mail webhook is not configured yet on server.',
+    });
+  }
+
+  const providedSecret = req.headers['x-mail-webhook-secret'];
+  if (!secretsMatchConstantTime(String(providedSecret || ''), configuredSecret)) {
+    return res.status(401).json({ error: 'Invalid webhook secret.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const body = req.body || {};
+    let fromAddr = typeof body.from === 'string' ? body.from.trim() : '';
+    let toAddr = typeof body.to === 'string' ? body.to.trim() : '';
+    let replyToAddr = null;
+    let subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+    let textBody = typeof body.text === 'string' ? body.text : '';
+    let htmlBody = typeof body.html === 'string' ? body.html : null;
+    let messageId = typeof body.messageId === 'string' ? body.messageId : null;
+    let inReplyTo = typeof body.inReplyTo === 'string' ? body.inReplyTo : null;
+
+    if (typeof body.raw === 'string' && body.raw.trim()) {
+      const parsed = await simpleParser(body.raw);
+      fromAddr = parsed.from?.text || fromAddr;
+      toAddr = parsed.to?.text || toAddr;
+      replyToAddr = parsed.replyTo?.text || null;
+      subject = (parsed.subject || subject || '(No Subject)').trim();
+      textBody =
+        (parsed.text && parsed.text.trim()) ||
+        (typeof parsed.html === 'string'
+          ? parsed.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+          : '');
+      htmlBody = typeof parsed.html === 'string' ? parsed.html : null;
+      messageId = parsed.messageId || messageId;
+      inReplyTo =
+        (typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo : null) ||
+        inReplyTo;
+    }
+
+    if (!fromAddr) fromAddr = 'unknown@sender';
+    if (!toAddr) toAddr = 'support@festivalbuddy.live';
+    if (!subject) subject = '(No Subject)';
+    if (!textBody && htmlBody) {
+      textBody = htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    const mailbox = toAddr.toLowerCase().includes('noreply@festivalbuddy.live')
+      ? 'noreply@festivalbuddy.live'
+      : 'support@festivalbuddy.live';
+
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+    await dbRun(
+      `INSERT INTO admin_emails
+       (id, direction, mailbox, from_address, to_address, reply_to, subject,
+        text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at)
+       VALUES (?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
+      [
+        id,
+        mailbox,
+        fromAddr.slice(0, 320),
+        toAddr.slice(0, 320),
+        replyToAddr ? replyToAddr.slice(0, 320) : null,
+        subject.slice(0, 300),
+        textBody.slice(0, 50000),
+        htmlBody ? htmlBody.slice(0, 100000) : null,
+        messageId,
+        inReplyTo,
+        createdAt,
+      ]
+    );
+
+    logSecurityEvent('inbound_email_received');
+    return res.status(201).json({ ok: true, id });
+  } catch (error) {
+    console.error('Inbound mail webhook failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not process inbound email.' });
+  }
+});
+
+// ============================================================================
+// 7. AI CHATBOT ROUTE (`/api/chat`)
 // Connects to Gemini 2.5 Flash / Chatbot Microservice
 // ============================================================================
 app.post('/api/chat', async (req, res) => {
@@ -848,15 +2612,17 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Message is required' });
     }
 
-    // 1. If Python chatbot is running (e.g. configured via CHATBOT_URL), forward to it
-    const chatbotUrl = process.env.CHATBOT_URL;
+    // 1. Forward to Python Flask chatbot microservice (defaults to localhost:5000 outside Vercel)
+    const chatbotUrl =
+      process.env.CHATBOT_URL ||
+      (!process.env.VERCEL ? 'http://127.0.0.1:5000/chat' : '');
     if (chatbotUrl) {
       try {
         const pyRes = await fetch(chatbotUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message }),
-          signal: AbortSignal.timeout(3000)
+          signal: AbortSignal.timeout(12000)
         });
         if (pyRes.ok) {
           const pyData = await pyRes.json();
