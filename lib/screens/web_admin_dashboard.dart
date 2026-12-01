@@ -226,6 +226,94 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     await widget.appState.logoutAdmin();
   }
 
+  ThemeData _buildAdminTheme(bool isDark) {
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+    if (isDark) {
+      return ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: const Color(0xFF0F172A),
+        cardColor: const Color(0xFF1E293B),
+        dividerColor: const Color(0xFF334155),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFF7C3AED),
+          secondary: Color(0xFFFF2E93),
+          surface: Color(0xFF1E293B),
+          onSurface: Colors.white,
+        ),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          color: const Color(0xFF1E293B),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFF334155), width: 1.2),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFF0F172A),
+          labelStyle: TextStyle(color: secondaryText),
+          hintStyle: TextStyle(color: secondaryText),
+          prefixIconColor: secondaryText,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF334155)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF334155)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 1.6),
+          ),
+        ),
+      );
+    }
+    return ThemeData.light().copyWith(
+      scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+      cardColor: Colors.white,
+      dividerColor: const Color(0xFFE2E8F0),
+      colorScheme: const ColorScheme.light(
+        primary: Color(0xFF7C3AED),
+        secondary: Color(0xFFFF2E93),
+        surface: Colors.white,
+        onSurface: Color(0xFF0F172A),
+      ),
+      textTheme: ThemeData.light().textTheme.apply(
+            bodyColor: primaryText,
+            displayColor: primaryText,
+          ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFFF8FAFC),
+        labelStyle: TextStyle(color: secondaryText),
+        hintStyle: TextStyle(color: secondaryText),
+        prefixIconColor: secondaryText,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 1.6),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = _isDarkMode;
@@ -239,75 +327,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     }
 
     return Theme(
-      data: isDark
-          ? ThemeData.dark().copyWith(
-              scaffoldBackgroundColor: const Color(0xFF0F172A),
-              cardColor: const Color(0xFF1E293B),
-              dividerColor: const Color(0xFF334155),
-              colorScheme: const ColorScheme.dark(
-                primary: Color(0xFF7C3AED),
-                secondary: Color(0xFFFF2E93),
-                surface: Color(0xFF1E293B),
-              ),
-              cardTheme: CardThemeData(
-                elevation: 0,
-                color: const Color(0xFF1E293B),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFF334155), width: 1.2),
-                ),
-              ),
-              inputDecorationTheme: InputDecorationTheme(
-                filled: true,
-                fillColor: const Color(0xFF0F172A),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFF334155)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFF334155)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 1.6),
-                ),
-              ),
-            )
-          : ThemeData.light().copyWith(
-              scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-              cardColor: Colors.white,
-              dividerColor: const Color(0xFFE2E8F0),
-              colorScheme: const ColorScheme.light(
-                primary: Color(0xFF7C3AED),
-                secondary: Color(0xFFFF2E93),
-                surface: Colors.white,
-              ),
-              cardTheme: CardThemeData(
-                elevation: 0,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
-                ),
-              ),
-              inputDecorationTheme: InputDecorationTheme(
-                filled: true,
-                fillColor: const Color(0xFFF8FAFC),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 1.6),
-                ),
-              ),
-            ),
+      data: _buildAdminTheme(isDark),
       child: Builder(
         builder: (ctx) {
           final currentTheme = Theme.of(ctx);
@@ -3707,193 +3727,251 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       barrierDismissible: !sending,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          return AlertDialog(
-            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            title: Row(
-              children: [
-                const Icon(
-                  Icons.send_rounded,
-                  color: Color(0xFF7C3AED),
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  inReplyTo != null ? 'Reply via WebMail' : 'Compose Email',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: primaryText,
+          return Theme(
+            data: _buildAdminTheme(isDark),
+            child: AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+              title: Row(
+                children: [
+                  const Icon(
+                    Icons.send_rounded,
+                    color: Color(0xFF7C3AED),
+                    size: 22,
                   ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 520,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (dialogError != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.red.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: Colors.red.withValues(alpha: 0.4),
+                  const SizedBox(width: 10),
+                  Text(
+                    inReplyTo != null ? 'Reply via WebMail' : 'Compose Email',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: primaryText,
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (dialogError != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.red.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Text(
+                            dialogError!,
+                            style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        child: Text(
-                          dialogError!,
-                          style: const TextStyle(
-                            color: Colors.redAccent,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
+                        const SizedBox(height: 12),
+                      ],
+                      DropdownButtonFormField<String>(
+                        initialValue: fromMailbox,
+                        dropdownColor:
+                            isDark ? const Color(0xFF1E293B) : Colors.white,
+                        iconEnabledColor: secondaryText,
+                        style: TextStyle(
+                          color: primaryText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'From Address',
+                          labelStyle: TextStyle(color: secondaryText),
+                          prefixIcon: Icon(
+                            Icons.alternate_email_rounded,
+                            color: secondaryText,
+                          ),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'support@festivalbuddy.live',
+                            child: Text(
+                              'support@festivalbuddy.live (Support)',
+                              style: TextStyle(color: primaryText, fontSize: 14),
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'noreply@festivalbuddy.live',
+                            child: Text(
+                              'noreply@festivalbuddy.live (No-Reply)',
+                              style: TextStyle(color: primaryText, fontSize: 14),
+                            ),
+                          ),
+                        ],
+                        onChanged: sending
+                            ? null
+                            : (val) {
+                                if (val != null) {
+                                  setDialogState(() => fromMailbox = val);
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: toCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        enabled: !sending,
+                        style: TextStyle(
+                          color: primaryText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        cursorColor: const Color(0xFF7C3AED),
+                        decoration: InputDecoration(
+                          labelText: 'To (comma-separated for multiple)',
+                          labelStyle: TextStyle(color: secondaryText),
+                          prefixIcon: Icon(
+                            Icons.person_outline_rounded,
+                            color: secondaryText,
                           ),
                         ),
                       ),
                       const SizedBox(height: 12),
+                      TextField(
+                        controller: subjectCtrl,
+                        enabled: !sending,
+                        style: TextStyle(
+                          color: primaryText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        cursorColor: const Color(0xFF7C3AED),
+                        decoration: InputDecoration(
+                          labelText: 'Subject',
+                          labelStyle: TextStyle(color: secondaryText),
+                          prefixIcon: Icon(
+                            Icons.subject_rounded,
+                            color: secondaryText,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: bodyCtrl,
+                        enabled: !sending,
+                        minLines: 6,
+                        maxLines: 12,
+                        style: TextStyle(
+                          color: primaryText,
+                          fontSize: 14,
+                          height: 1.5,
+                        ),
+                        cursorColor: const Color(0xFF7C3AED),
+                        decoration: InputDecoration(
+                          labelText: 'Message',
+                          labelStyle: TextStyle(color: secondaryText),
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        fromMailbox == 'noreply@festivalbuddy.live'
+                            ? 'Replies from recipients will go to support@festivalbuddy.live.'
+                            : 'Sent & signed directly from festivalbuddy.live via Postfix + OpenDKIM.',
+                        style: TextStyle(fontSize: 11.5, color: secondaryText),
+                      ),
                     ],
-                    DropdownButtonFormField<String>(
-                      initialValue: fromMailbox,
-                      decoration: const InputDecoration(
-                        labelText: 'From Address',
-                        prefixIcon: Icon(Icons.alternate_email_rounded),
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'support@festivalbuddy.live',
-                          child: Text('support@festivalbuddy.live (Support)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'noreply@festivalbuddy.live',
-                          child: Text('noreply@festivalbuddy.live (No-Reply)'),
-                        ),
-                      ],
-                      onChanged: sending
-                          ? null
-                          : (val) {
-                              if (val != null) {
-                                setDialogState(() => fromMailbox = val);
-                              }
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: toCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      enabled: !sending,
-                      decoration: const InputDecoration(
-                        labelText: 'To (comma-separated for multiple)',
-                        prefixIcon: Icon(Icons.person_outline_rounded),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: subjectCtrl,
-                      enabled: !sending,
-                      decoration: const InputDecoration(
-                        labelText: 'Subject',
-                        prefixIcon: Icon(Icons.subject_rounded),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: bodyCtrl,
-                      enabled: !sending,
-                      minLines: 6,
-                      maxLines: 12,
-                      decoration: const InputDecoration(
-                        labelText: 'Message',
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      fromMailbox == 'noreply@festivalbuddy.live'
-                          ? 'Replies from recipients will go to support@festivalbuddy.live.'
-                          : 'Sent & signed directly from festivalbuddy.live via Postfix + OpenDKIM.',
-                      style: TextStyle(fontSize: 11.5, color: secondaryText),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: sending ? null : () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF7C3AED),
-                  foregroundColor: Colors.white,
+              actions: [
+                TextButton(
+                  onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(
+                      color: isDark
+                          ? Colors.white70
+                          : const Color(0xFF475569),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-                icon: sending
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.send_rounded, size: 17),
-                label: Text(sending ? 'Sending...' : 'Send Email'),
-                onPressed: sending
-                    ? null
-                    : () async {
-                        if (toCtrl.text.trim().isEmpty ||
-                            subjectCtrl.text.trim().isEmpty ||
-                            bodyCtrl.text.trim().isEmpty) {
-                          setDialogState(() {
-                            dialogError =
-                                'Recipient, Subject, and Message are required.';
-                          });
-                          return;
-                        }
-                        setDialogState(() {
-                          sending = true;
-                          dialogError = null;
-                        });
-                        final res = await ApiService.sendAdminEmail(
-                          fromMailbox: fromMailbox,
-                          to: toCtrl.text,
-                          subject: subjectCtrl.text,
-                          body: bodyCtrl.text,
-                          inReplyTo: inReplyTo,
-                        );
-                        if (!ctx.mounted) return;
-                        if (!res.ok) {
-                          setDialogState(() {
-                            sending = false;
-                            dialogError = res.error ?? 'Failed to send email.';
-                          });
-                          return;
-                        }
-                        Navigator.of(ctx).pop();
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Email sent from $fromMailbox to ${toCtrl.text.trim()}!',
-                              ),
-                              backgroundColor: const Color(0xFF10B981),
-                            ),
-                          );
-                          await _loadAdminEmails();
-                          if (res.email?['id'] != null) {
-                            setState(() {
-                              _selectedEmailId = res.email!['id'] as String;
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF7C3AED),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: sending
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded, size: 17),
+                  label: Text(sending ? 'Sending...' : 'Send Email'),
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          if (toCtrl.text.trim().isEmpty ||
+                              subjectCtrl.text.trim().isEmpty ||
+                              bodyCtrl.text.trim().isEmpty) {
+                            setDialogState(() {
+                              dialogError =
+                                  'Recipient, Subject, and Message are required.';
                             });
+                            return;
                           }
-                        }
-                      },
-              ),
-            ],
+                          setDialogState(() {
+                            sending = true;
+                            dialogError = null;
+                          });
+                          final res = await ApiService.sendAdminEmail(
+                            fromMailbox: fromMailbox,
+                            to: toCtrl.text,
+                            subject: subjectCtrl.text,
+                            body: bodyCtrl.text,
+                            inReplyTo: inReplyTo,
+                          );
+                          if (!ctx.mounted) return;
+                          if (!res.ok) {
+                            setDialogState(() {
+                              sending = false;
+                              dialogError =
+                                  res.error ?? 'Failed to send email.';
+                            });
+                            return;
+                          }
+                          Navigator.of(ctx).pop();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Email sent from $fromMailbox to ${toCtrl.text.trim()}!',
+                                ),
+                                backgroundColor: const Color(0xFF10B981),
+                              ),
+                            );
+                            await _loadAdminEmails();
+                            if (res.email?['id'] != null) {
+                              setState(() {
+                                _selectedEmailId = res.email!['id'] as String;
+                              });
+                            }
+                          }
+                        },
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -3908,11 +3986,14 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
+      builder: (ctx) => Theme(
+        data: _buildAdminTheme(isDark),
+        child: AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
         title: Row(
           children: [
             Icon(
@@ -3975,12 +4056,13 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
             ],
           ),
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
       ),
     );
   }

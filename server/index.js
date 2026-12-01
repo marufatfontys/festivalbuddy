@@ -193,6 +193,20 @@ if (fs.existsSync(publicWebDir)) {
     });
   });
 
+  app.get('/assets/FontManifest.json', (req, res, next) => {
+    const manifestPath = path.join(publicWebDir, 'assets', 'FontManifest.json');
+    if (!fs.existsSync(manifestPath)) return next();
+    setNoStoreHeaders(res);
+    res.type('application/json; charset=utf-8');
+    const manifest = fs
+      .readFileSync(manifestPath, 'utf8')
+      .replace(
+        '"fonts/MaterialIcons-Regular.otf"',
+        `"fonts/MaterialIcons-Regular.otf?v=${webBuildHash}"`
+      );
+    return res.send(manifest);
+  });
+
   app.use(express.static(publicWebDir, {
     maxAge: '7d',
     setHeaders: (res, filePath) => {
@@ -200,6 +214,8 @@ if (fs.existsSync(publicWebDir)) {
           filePath.endsWith('flutter_bootstrap.js') ||
           filePath.endsWith('flutter_service_worker.js') ||
           filePath.endsWith('main.dart.js') ||
+          filePath.endsWith('FontManifest.json') ||
+          filePath.endsWith('MaterialIcons-Regular.otf') ||
           filePath.endsWith('version.json')) {
         setNoStoreHeaders(res);
       } else {
