@@ -168,7 +168,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: const BorderSide(
-                color: Color(0xFF0284C7),
+                color: Color(0xFFB45309),
                 width: 1.8,
               ),
             ),

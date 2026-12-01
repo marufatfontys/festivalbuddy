@@ -255,7 +255,7 @@ class _RetroPixelWeatherPainter extends CustomPainter {
     const sunGold = Color(0xFFF59E0B);
     final cloudFill = isDark ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1);
     final cloudShade = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final rainCyan = isDark ? const Color(0xFF00F0FF) : const Color(0xFF0284C7);
+    final rainCyan = isDark ? const Color(0xFF00F0FF) : ArcadeStyle.daylightYellow;
     const lightning = Color(0xFFFFE600);
 
     void drawPixelCloud(int ox, int oy) {

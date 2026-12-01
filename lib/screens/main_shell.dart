@@ -670,12 +670,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 fallbackWidget: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: ArcadeStyle.cyan,
+                    color: ArcadeStyle.adaptiveCyan(context),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.smart_toy_rounded,
-                    color: Colors.black,
+                    color: isDark ? Colors.black : Colors.white,
                     size: 20,
                   ),
                 ),
@@ -1092,8 +1092,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: ArcadeStyle.cyan),
-                        foregroundColor: ArcadeStyle.cyan,
+                        side: BorderSide(
+                          color: ArcadeStyle.adaptiveCyan(context),
+                        ),
+                        foregroundColor: ArcadeStyle.adaptiveCyan(context),
                       ),
                       onPressed: () async {
                         await appState.refreshFromBackend();
@@ -1129,7 +1131,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
           const SizedBox(height: 10),
           if (pending.isEmpty)
             PixelCard(
-              strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
+              strokeColor:
+                  Theme.of(context).brightness == Brightness.dark
+                      ? ArcadeStyle.cyan.withValues(alpha: 0.4)
+                      : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
               strokeWidth: 1.2,
               fillColor: const Color(0xFF0D0B18),
               padding: const EdgeInsets.all(16),
@@ -1482,7 +1487,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Reset Filters',
                   style: ArcadeStyle.pixel(
                     fontSize: 10.5,
-                    color: ArcadeStyle.cyan,
+                    color: ArcadeStyle.adaptiveCyan(context),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1547,19 +1552,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         if (filteredFestivals.isEmpty)
           Card(
-            color: ArcadeStyle.background,
+            color: ArcadeStyle.adaptiveCard(context),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: ArcadeStyle.magenta, width: 1.5),
+              side: BorderSide(
+                color: ArcadeStyle.adaptiveMagenta(context),
+                width: 1.5,
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.tune_rounded,
                     size: 40,
-                    color: ArcadeStyle.cyan,
+                    color: ArcadeStyle.adaptiveCyan(context),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -1946,7 +1954,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         'Lineup Match: ${matchingArtists.join(", ")}',
                         style: ArcadeStyle.pixel(
                           fontSize: 11,
-                          color: ArcadeStyle.cyanLight,
+                          color: isDark
+                              ? ArcadeStyle.cyanLight
+                              : ArcadeStyle.daylightCyan,
                         ),
                       ),
                     ),
@@ -1991,7 +2001,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
         const SizedBox(height: 12),
         if (myTickets.isEmpty)
           PixelCard(
-            strokeColor: ArcadeStyle.cyan,
+            strokeColor: isDark
+                ? ArcadeStyle.cyan
+                : ArcadeStyle.daylightTicketYellow,
             strokeWidth: 2.0,
             fillColor: Colors.transparent,
             padding: const EdgeInsets.all(20),
@@ -2110,7 +2122,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
         const SizedBox(height: 12),
         if (pastTickets.isEmpty)
           PixelCard(
-            strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.4),
+            strokeColor: isDark
+                ? ArcadeStyle.cyan.withValues(alpha: 0.4)
+                : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.85),
             strokeWidth: 1.5,
             fillColor: Colors.transparent,
             padding: const EdgeInsets.all(16),
@@ -2135,7 +2149,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 resetVersion: _ticketSwipeResetCounter,
                 onDelete: () => appState.deletePastTicket(tkt.ticketId),
                 child: PixelCard(
-                  strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
+                  strokeColor: isDark
+                      ? ArcadeStyle.cyan.withValues(alpha: 0.6)
+                      : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
                   strokeWidth: 1.8,
                   fillColor: Colors.transparent,
                   padding: const EdgeInsets.all(12),

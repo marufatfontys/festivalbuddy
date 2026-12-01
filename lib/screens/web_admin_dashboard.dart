@@ -20,12 +20,16 @@ class WebAdminDashboardScreen extends StatefulWidget {
   State<WebAdminDashboardScreen> createState() => _WebAdminDashboardScreenState();
 }
 
-class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs
+class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
+    with SingleTickerProviderStateMixin {
+  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs, 6: My Profile
   String _festivalSearchQuery = '';
   String _organizerFilter = 'All';
   bool _isDarkMode = false; // Default: clean, professional enterprise light theme
+
+  // Animated Mobile Side Menu Controller
+  late final AnimationController _mobileMenuController;
+  bool _isMobileMenuOpen = false;
 
   // Admin Login / Forgot Password & Welcome Greeting State
   bool _isCheckingSession = true;
@@ -49,11 +53,16 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _mobileMenuController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
     _bootstrapAdminSession();
   }
 
   @override
   void dispose() {
+    _mobileMenuController.dispose();
     _loginIdentifierCtrl.dispose();
     _loginPasswordCtrl.dispose();
     _forgotIdentifierCtrl.dispose();
@@ -61,6 +70,27 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
     _forgotNewPasswordCtrl.dispose();
     _forgotConfirmPasswordCtrl.dispose();
     super.dispose();
+  }
+
+  void _openMobileMenu() {
+    if (_isMobileMenuOpen) return;
+    setState(() => _isMobileMenuOpen = true);
+    _mobileMenuController.forward();
+  }
+
+  void _closeMobileMenu() {
+    if (!_isMobileMenuOpen && _mobileMenuController.isDismissed) return;
+    _mobileMenuController.reverse().whenComplete(() {
+      if (mounted) setState(() => _isMobileMenuOpen = false);
+    });
+  }
+
+  void _toggleMobileMenu() {
+    if (_isMobileMenuOpen) {
+      _closeMobileMenu();
+    } else {
+      _openMobileMenu();
+    }
   }
 
   Future<void> _bootstrapAdminSession() async {
@@ -133,7 +163,9 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   }
 
   Future<void> _handleAdminLogout() async {
+    _mobileMenuController.reset();
     setState(() {
+      _isMobileMenuOpen = false;
       _welcomeGreetingName = null;
       _isForgotPasswordMode = false;
       _forgotCodeSent = false;
@@ -151,6 +183,10 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
     final isMobile = screenWidth < 768;
     final isDesktop = screenWidth >= 1024;
     final isWide = screenWidth >= 900;
+    if (!isMobile && _isMobileMenuOpen) {
+      _isMobileMenuOpen = false;
+      _mobileMenuController.value = 0.0;
+    }
 
     return Theme(
       data: isDark
@@ -261,18 +297,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               adminDisplayName.isNotEmpty ? adminDisplayName[0].toUpperCase() : 'A';
 
           return Scaffold(
-            key: _scaffoldKey,
             backgroundColor: bgColor,
-            drawer: isMobile
-                ? _buildMobileSideDrawer(
-                    ctx,
-                    isDark: isDark,
-                    adminDisplayName: adminDisplayName,
-                    adminUsername: adminUsername,
-                    adminEmail: adminEmail,
-                    avatarInitial: avatarInitial,
-                  )
-                : null,
             body: SafeArea(
               child: Stack(
                 children: [
@@ -419,7 +444,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                       Expanded(
                         child: Column(
                           children: [
-                            // Top Admin App Bar (Responsive with Hamburger Menu, Clickable Profile & Visible Logout)
+                            // Top Admin App Bar (Mobile: 3-line Animated Hamburger + Festival Buddy Home Logo; Desktop: Section Title)
                             Container(
                               padding: EdgeInsets.symmetric(
                                 horizontal: isMobile ? 12 : 24,
@@ -440,38 +465,110 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                               child: Row(
                                 children: [
                                   if (isMobile) ...[
-                                    IconButton(
-                                      tooltip: 'Open Menu',
-                                      icon: const Icon(Icons.menu_rounded),
-                                      onPressed: () =>
-                                          _scaffoldKey.currentState?.openDrawer(),
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Expanded(
-                                    child: Text(
-                                      isMobile
-                                          ? _getMobileSectionTitle(
-                                              _selectedNavIndex)
-                                          : _getSectionTitle(_selectedNavIndex),
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: isMobile ? 16 : 18,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark
-                                            ? Colors.white
-                                            : const Color(0xFF0F172A),
+                                    _buildAnimatedHamburgerButton(isDark),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Tooltip(
+                                        message: 'Go to Overview',
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            onTap: () {
+                                              setState(
+                                                  () => _selectedNavIndex = 0);
+                                              _closeMobileMenu();
+                                            },
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 4),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SizedBox(
+                                                    width: 30,
+                                                    height: 30,
+                                                    child:
+                                                        buildFestivalBannerImage(
+                                                      FigmaAssets
+                                                          .buddyLogoDataUri,
+                                                      fit: BoxFit.contain,
+                                                      fallbackWidget: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(5),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          gradient:
+                                                              const LinearGradient(
+                                                            colors: [
+                                                              Color(0xFF7C3AED),
+                                                              Color(0xFFFF2E93)
+                                                            ],
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(8),
+                                                        ),
+                                                        child: const Icon(
+                                                          Icons.shield_rounded,
+                                                          color: Colors.white,
+                                                          size: 18,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Flexible(
+                                                    child: Text(
+                                                      'Festival Buddy',
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 15,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: isDark
+                                                            ? Colors.white
+                                                            : const Color(
+                                                                0xFF0F172A),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ] else
+                                    Expanded(
+                                      child: Text(
+                                        _getSectionTitle(_selectedNavIndex),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? Colors.white
+                                              : const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                    ),
                                   // Top-Right Clickable Logged-In User Profile Badge
                                   Tooltip(
                                     message: 'View & edit your admin profile',
                                     child: Material(
                                       color: Colors.transparent,
                                       child: InkWell(
-                                        onTap: () => setState(
-                                            () => _selectedNavIndex = 6),
+                                        onTap: () {
+                                          setState(() => _selectedNavIndex = 6);
+                                          if (isMobile) _closeMobileMenu();
+                                        },
                                         borderRadius: BorderRadius.circular(24),
                                         child: Container(
                                           padding: EdgeInsets.symmetric(
@@ -626,6 +723,18 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                     ],
                   ),
 
+                  // Animated Slide-Out Mobile Menu Bar Overlay
+                  if (isMobile &&
+                      (_isMobileMenuOpen ||
+                          !_mobileMenuController.isDismissed))
+                    _buildAnimatedMobileMenuOverlay(
+                      ctx,
+                      isDark: isDark,
+                      adminDisplayName: adminDisplayName,
+                      adminUsername: adminUsername,
+                      avatarInitial: avatarInitial,
+                    ),
+
                   // Floating AI Buddy Welcome Greeting (appears on login, disappears after waving)
                   if (_welcomeGreetingName != null)
                     Positioned(
@@ -657,12 +766,88 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
     );
   }
 
-  Widget _buildMobileSideDrawer(
+  Widget _buildAnimatedHamburgerButton(bool isDark) {
+    final barColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final bgColor = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+
+    return Tooltip(
+      message: _isMobileMenuOpen ? 'Close Menu' : 'Open Menu',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _toggleMobileMenu,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: _isMobileMenuOpen
+                  ? const Color(0xFF7C3AED).withValues(alpha: 0.14)
+                  : bgColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _isMobileMenuOpen
+                    ? const Color(0xFF7C3AED)
+                    : borderColor,
+                width: 1.4,
+              ),
+            ),
+            child: AnimatedBuilder(
+              animation: _mobileMenuController,
+              builder: (context, _) {
+                final t = Curves.easeOutCubic.transform(
+                    _mobileMenuController.value);
+                final topShift = 6.0 * (1.0 - t);
+                final bottomShift = -6.0 * (1.0 - t);
+                final angle = t * 0.785398; // pi / 4
+                final middleScale = (1.0 - t * 1.4).clamp(0.0, 1.0);
+
+                Widget bar({double width = 20}) => Container(
+                      width: width,
+                      height: 2.5,
+                      decoration: BoxDecoration(
+                        color: _isMobileMenuOpen
+                            ? const Color(0xFF7C3AED)
+                            : barColor,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    );
+
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Transform.translate(
+                      offset: Offset(0, -topShift),
+                      child: Transform.rotate(angle: angle, child: bar()),
+                    ),
+                    Opacity(
+                      opacity: middleScale,
+                      child: Transform.scale(
+                        scaleX: middleScale,
+                        child: bar(width: 16),
+                      ),
+                    ),
+                    Transform.translate(
+                      offset: Offset(0, -bottomShift),
+                      child: Transform.rotate(angle: -angle, child: bar()),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAnimatedMobileMenuOverlay(
     BuildContext context, {
     required bool isDark,
     required String adminDisplayName,
     required String adminUsername,
-    required String adminEmail,
     required String avatarInitial,
   }) {
     final pendingFestivals = widget.appState.pendingFestivals.length;
@@ -722,263 +907,333 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
       ),
     ];
 
-    return Drawer(
-      backgroundColor: drawerBg,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Drawer Brand Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 16, 16),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 38,
-                    height: 38,
-                    child: buildFestivalBannerImage(
-                      FigmaAssets.buddyLogoDataUri,
-                      fit: BoxFit.contain,
-                      fallbackWidget: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.shield_rounded,
-                            color: Colors.white, size: 22),
-                      ),
-                    ),
+    final curvedAnim = CurvedAnimation(
+      parent: _mobileMenuController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          // Dim scrim backdrop
+          GestureDetector(
+            onTap: _closeMobileMenu,
+            child: FadeTransition(
+              opacity: curvedAnim,
+              child: Container(
+                color: Colors.black.withValues(alpha: 0.48),
+              ),
+            ),
+          ),
+
+          // Sliding Menu Panel
+          SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(-1.0, 0.0),
+              end: Offset.zero,
+            ).animate(curvedAnim),
+            child: Container(
+              width: 286,
+              height: double.infinity,
+              decoration: BoxDecoration(
+                color: drawerBg,
+                borderRadius: const BorderRadius.horizontal(
+                  right: Radius.circular(22),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    blurRadius: 28,
+                    offset: const Offset(6, 0),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ],
+              ),
+              child: Column(
+                children: [
+                  // Menu Header
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
+                    child: Row(
                       children: [
-                        Text(
-                          'Festival Buddy',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 16,
-                            color: primaryText,
+                        SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: buildFestivalBannerImage(
+                            FigmaAssets.buddyLogoDataUri,
+                            fit: BoxFit.contain,
+                            fallbackWidget: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF7C3AED),
+                                    Color(0xFFFF2E93)
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(Icons.shield_rounded,
+                                  color: Colors.white, size: 22),
+                            ),
                           ),
                         ),
-                        const Text(
-                          'Enterprise Admin Console',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF7C3AED),
-                            fontWeight: FontWeight.bold,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Festival Buddy',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                  color: primaryText,
+                                ),
+                              ),
+                              const Text(
+                                'Enterprise Admin Console',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF7C3AED),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Close Menu',
+                          icon: Icon(Icons.close_rounded, color: secondaryText),
+                          onPressed: _closeMobileMenu,
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close Menu',
-                    icon: Icon(Icons.close_rounded, color: secondaryText),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: dividerColor),
+                  Divider(height: 1, color: dividerColor),
 
-            // Navigation Items
-            Expanded(
-              child: ListView.builder(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                itemCount: items.length,
-                itemBuilder: (context, idx) {
-                  final item = items[idx];
-                  final selected = _selectedNavIndex == idx;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Material(
-                      color: selected
-                          ? const Color(0xFF7C3AED)
-                              .withValues(alpha: isDark ? 0.24 : 0.12)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          setState(() => _selectedNavIndex = idx);
-                          Navigator.of(context).pop();
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 12),
-                          child: Row(
-                            children: [
-                              Icon(
-                                selected ? item.selectedIcon : item.icon,
-                                size: 21,
+                  // Staggered Animated Menu Items
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 12),
+                      itemCount: items.length,
+                      itemBuilder: (context, idx) {
+                        final item = items[idx];
+                        final selected = _selectedNavIndex == idx;
+                        final itemStart = (idx * 0.06).clamp(0.0, 0.5);
+                        final itemCurve = CurvedAnimation(
+                          parent: _mobileMenuController,
+                          curve: Interval(itemStart, 1.0,
+                              curve: Curves.easeOutCubic),
+                        );
+
+                        return FadeTransition(
+                          opacity: itemCurve,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(-0.18, 0),
+                              end: Offset.zero,
+                            ).animate(itemCurve),
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Material(
                                 color: selected
                                     ? const Color(0xFF7C3AED)
-                                    : secondaryText,
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  item.label,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: selected
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                    color: selected
-                                        ? const Color(0xFF7C3AED)
-                                        : primaryText,
-                                  ),
-                                ),
-                              ),
-                              if (item.badge > 0)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.amber.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '${item.badge}',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.amber,
+                                        .withValues(alpha: isDark ? 0.24 : 0.12)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () {
+                                    setState(() => _selectedNavIndex = idx);
+                                    _closeMobileMenu();
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 12),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          selected
+                                              ? item.selectedIcon
+                                              : item.icon,
+                                          size: 21,
+                                          color: selected
+                                              ? const Color(0xFF7C3AED)
+                                              : secondaryText,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Text(
+                                            item.label,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: selected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: selected
+                                                  ? const Color(0xFF7C3AED)
+                                                  : primaryText,
+                                            ),
+                                          ),
+                                        ),
+                                        if (item.badge > 0)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Colors.amber
+                                                  .withValues(alpha: 0.2),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              '${item.badge}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.amber,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            Divider(height: 1, color: dividerColor),
-
-            // Drawer Footer: Clickable Logged-in Admin Profile, Theme Switch, & Logout
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        setState(() => _selectedNavIndex = 6);
-                        Navigator.of(context).pop();
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 6),
-                        child: Row(
-                          children: [
-                            _buildSmallAdminAvatar(
-                              initial: avatarInitial,
-                              avatarBase64: widget.appState.adminAvatarBase64,
-                              radius: 18,
-                              isDark: isDark,
+                              ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+
+                  Divider(height: 1, color: dividerColor),
+
+                  // Menu Footer: Clickable Admin Profile, Theme Switch, & Logout
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              setState(() => _selectedNavIndex = 6);
+                              _closeMobileMenu();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 6),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    adminDisplayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13.5,
-                                      color: primaryText,
+                                  _buildSmallAdminAvatar(
+                                    initial: avatarInitial,
+                                    avatarBase64:
+                                        widget.appState.adminAvatarBase64,
+                                    radius: 18,
+                                    isDark: isDark,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          adminDisplayName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            color: primaryText,
+                                          ),
+                                        ),
+                                        Text(
+                                          '@$adminUsername • Tap to view profile',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: secondaryText,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  Text(
-                                    '@$adminUsername • Tap to view profile',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: secondaryText,
-                                    ),
-                                  ),
+                                  Icon(Icons.chevron_right_rounded,
+                                      size: 18, color: secondaryText),
                                 ],
                               ),
                             ),
-                            Icon(Icons.chevron_right_rounded,
-                                size: 18, color: secondaryText),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () =>
+                                    setState(() => _isDarkMode = !_isDarkMode),
+                                style: OutlinedButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 11),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon: Icon(
+                                  isDark
+                                      ? Icons.light_mode_rounded
+                                      : Icons.dark_mode_rounded,
+                                  size: 17,
+                                  color: isDark ? Colors.amber : secondaryText,
+                                ),
+                                label: Text(
+                                  isDark ? 'Light Mode' : 'Dark Mode',
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton.tonalIcon(
+                                onPressed: () {
+                                  _closeMobileMenu();
+                                  _handleAdminLogout();
+                                },
+                                style: FilledButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 11),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon:
+                                    const Icon(Icons.logout_rounded, size: 17),
+                                label: const Text(
+                                  'Log Out',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
-                      ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () =>
-                              setState(() => _isDarkMode = !_isDarkMode),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 11),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: Icon(
-                            isDark
-                                ? Icons.light_mode_rounded
-                                : Icons.dark_mode_rounded,
-                            size: 17,
-                            color: isDark ? Colors.amber : secondaryText,
-                          ),
-                          label: Text(
-                            isDark ? 'Light Mode' : 'Dark Mode',
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            _handleAdminLogout();
-                          },
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 11),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(Icons.logout_rounded, size: 17),
-                          label: const Text(
-                            'Log Out',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1663,18 +1918,6 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
       4 => 'SDG Anti-Greenwashing & Safety Reports',
       5 => 'Security & Compliance Audit Logs',
       _ => 'Administrator Profile',
-    };
-  }
-
-  String _getMobileSectionTitle(int index) {
-    return switch (index) {
-      0 => 'Admin Overview',
-      1 => 'Festival Control',
-      2 => 'Organizer Queue',
-      3 => 'Announcements',
-      4 => 'Visitor Reports',
-      5 => 'Audit Logs',
-      _ => 'My Profile',
     };
   }
 

@@ -140,14 +140,47 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           : appState.visitorAddress,
     );
 
+    final isDarkSheet = Theme.of(context).brightness == Brightness.dark;
+    final sheetAccent = ArcadeStyle.adaptiveCyan(context);
+    final sheetText = ArcadeStyle.adaptiveText(context);
+    final sheetHint = ArcadeStyle.adaptiveTextSecondary(context);
+
+    Widget buildSheetField(
+      TextEditingController ctrl,
+      String label,
+      IconData icon,
+    ) =>
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: sheetAccent.withValues(alpha: 0.5),
+              width: 1.2,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          child: TextField(
+            controller: ctrl,
+            style: ArcadeStyle.body(color: sheetText, fontSize: 13),
+            decoration: InputDecoration(
+              labelText: label,
+              labelStyle: ArcadeStyle.body(color: sheetHint, fontSize: 11),
+              prefixIcon: Icon(icon, color: sheetAccent, size: 18),
+              border: InputBorder.none,
+              isDense: true,
+            ),
+          ),
+        );
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: ArcadeStyle.background,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: ArcadeStyle.cyan, width: 2),
+      backgroundColor: ArcadeStyle.adaptiveBackground(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: sheetAccent, width: 2),
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
@@ -167,96 +200,28 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   'EDIT PERSONAL DETAILS',
                   style: ArcadeStyle.pixel(
                     fontSize: 12,
-                    color: ArcadeStyle.yellow,
+                    color: ArcadeStyle.adaptiveYellow(context),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  icon: Icon(Icons.close_rounded, color: sheetHint),
                   onPressed: () => Navigator.pop(ctx),
                 ),
               ],
             ),
             const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: TextField(
-                controller: nameCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'Full Name / Business Name',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
-                  prefixIcon: const Icon(Icons.person_outline_rounded, color: ArcadeStyle.cyan, size: 18),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-              ),
+            buildSheetField(
+              nameCtrl,
+              'Full Name / Business Name',
+              Icons.person_outline_rounded,
             ),
             const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: TextField(
-                controller: emailCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'Email Address',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
-                  prefixIcon: const Icon(Icons.email_outlined, color: ArcadeStyle.cyan, size: 18),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-              ),
-            ),
+            buildSheetField(emailCtrl, 'Email Address', Icons.email_outlined),
             const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: TextField(
-                controller: phoneCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'Phone Number',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
-                  prefixIcon: const Icon(Icons.phone_outlined, color: ArcadeStyle.cyan, size: 18),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-              ),
-            ),
+            buildSheetField(phoneCtrl, 'Phone Number', Icons.phone_outlined),
             const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: TextField(
-                controller: addressCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'Address',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
-                  prefixIcon: const Icon(Icons.home_outlined, color: ArcadeStyle.cyan, size: 18),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-              ),
-            ),
+            buildSheetField(addressCtrl, 'Address', Icons.home_outlined),
             const SizedBox(height: 16),
             InkWell(
               onTap: () {
@@ -274,11 +239,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(
-                  color: ArcadeStyle.cyan,
+                  color: sheetAccent,
                   borderRadius: BorderRadius.circular(8),
                   boxShadow: [
                     BoxShadow(
-                      color: ArcadeStyle.cyan.withValues(alpha: 0.4),
+                      color: sheetAccent.withValues(alpha: 0.4),
                       blurRadius: 8,
                     ),
                   ],
@@ -288,7 +253,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   'SAVE CHANGES',
                   style: ArcadeStyle.pixel(
                     fontSize: 10,
-                    color: Colors.black,
+                    color: isDarkSheet ? Colors.black : Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -789,125 +754,149 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       children: [
         // 2-Option Toggle: Visitor | Organizer (ONLY visible when signed out as Guest)
         if (!isLoggedIn) ...[
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.4), width: 1.5),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _isOrganizerView = false;
-                        _authMode = _AuthViewMode.login;
-                        _authError = null;
-                        _authSuccessMessage = null;
-                        _awaitingSignupEmailCode = false;
-                        _forgotCodeSent = false;
-                      });
-                      appState.setProfileViewingOrganizer(false);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: !_isOrganizerView ? ArcadeStyle.cyan : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: !_isOrganizerView
-                            ? [
-                                BoxShadow(
-                                  color: ArcadeStyle.cyan.withValues(alpha: 0.4),
-                                  blurRadius: 8,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.person_rounded,
-                            size: 16,
+          Builder(
+            builder: (context) {
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              final visitorColor =
+                  isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
+              final organizerColor =
+                  isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta;
+              final inactiveColor = isDark
+                  ? Colors.white60
+                  : ArcadeStyle.daylightTextSecondary;
+
+              return Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: (isDark
+                            ? ArcadeStyle.cyan
+                            : ArcadeStyle.daylightYellow)
+                        .withValues(alpha: isDark ? 0.4 : 0.75),
+                    width: 1.5,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _isOrganizerView = false;
+                            _authMode = _AuthViewMode.login;
+                            _authError = null;
+                            _authSuccessMessage = null;
+                            _awaitingSignupEmailCode = false;
+                            _forgotCodeSent = false;
+                          });
+                          appState.setProfileViewingOrganizer(false);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
                             color: !_isOrganizerView
-                                ? Colors.black
-                                : (Theme.of(context).brightness == Brightness.dark
-                                    ? Colors.white60
-                                    : ArcadeStyle.daylightTextSecondary),
+                                ? visitorColor
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: !_isOrganizerView
+                                ? [
+                                    BoxShadow(
+                                      color: visitorColor.withValues(alpha: 0.35),
+                                      blurRadius: 8,
+                                    ),
+                                  ]
+                                : null,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'VISITOR',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: !_isOrganizerView
-                                  ? Colors.black
-                                  : (Theme.of(context).brightness == Brightness.dark
-                                      ? Colors.white60
-                                      : ArcadeStyle.daylightTextSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _isOrganizerView = true;
-                        _authMode = _AuthViewMode.login;
-                        _authError = null;
-                        _authSuccessMessage = null;
-                        _awaitingSignupEmailCode = false;
-                        _forgotCodeSent = false;
-                      });
-                      appState.setProfileViewingOrganizer(true);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _isOrganizerView ? ArcadeStyle.magenta : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: _isOrganizerView
-                            ? [
-                                BoxShadow(
-                                  color: ArcadeStyle.magenta.withValues(alpha: 0.4),
-                                  blurRadius: 8,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.person_rounded,
+                                size: 16,
+                                color: !_isOrganizerView
+                                    ? (isDark ? Colors.black : Colors.white)
+                                    : inactiveColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'VISITOR',
+                                style: ArcadeStyle.pixel(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: !_isOrganizerView
+                                      ? (isDark ? Colors.black : Colors.white)
+                                      : inactiveColor,
                                 ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.stadium_rounded,
-                            size: 16,
-                            color: _isOrganizerView ? Colors.white : Colors.white60,
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'ORGANIZER',
-                            style: ArcadeStyle.pixel(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: _isOrganizerView ? Colors.white : Colors.white60,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _isOrganizerView = true;
+                            _authMode = _AuthViewMode.login;
+                            _authError = null;
+                            _authSuccessMessage = null;
+                            _awaitingSignupEmailCode = false;
+                            _forgotCodeSent = false;
+                          });
+                          appState.setProfileViewingOrganizer(true);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: _isOrganizerView
+                                ? organizerColor
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: _isOrganizerView
+                                ? [
+                                    BoxShadow(
+                                      color:
+                                          organizerColor.withValues(alpha: 0.35),
+                                      blurRadius: 8,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.stadium_rounded,
+                                size: 16,
+                                color: _isOrganizerView
+                                    ? Colors.white
+                                    : inactiveColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'ORGANIZER',
+                                style: ArcadeStyle.pixel(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: _isOrganizerView
+                                      ? Colors.white
+                                      : inactiveColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
           const SizedBox(height: 18),
         ],
@@ -946,7 +935,8 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       return const SizedBox.shrink();
     }
     final isError = _authError != null;
-    final borderColor = isError ? Colors.redAccent : ArcadeStyle.cyan;
+    final borderColor =
+        isError ? Colors.redAccent : ArcadeStyle.adaptiveCyan(context);
     final text = _authError ?? _authSuccessMessage!;
     return Container(
       width: double.infinity,
@@ -1114,8 +1104,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   }
 
   Widget _buildUnifiedLoginCard(BuildContext context, AppState appState) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isOrg = _isOrganizerView;
-    final accent = isOrg ? ArcadeStyle.magenta : ArcadeStyle.cyan;
+    final accent = isOrg
+        ? (isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta)
+        : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan);
     final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
 
     return PixelCard(
@@ -1271,7 +1264,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 _authLoading ? 'LOGGING IN...' : 'LOG IN',
                 style: ArcadeStyle.pixel(
                   fontSize: 10,
-                  color: isOrg ? Colors.white : Colors.black,
+                  color: (isOrg || !isDark) ? Colors.white : Colors.black,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1357,8 +1350,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   }
 
   Widget _buildForgotPasswordCard(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isOrg = _isOrganizerView;
-    final accent = isOrg ? ArcadeStyle.magenta : ArcadeStyle.cyan;
+    final accent = isOrg
+        ? (isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta)
+        : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan);
     final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
 
     return PixelCard(
@@ -1462,7 +1458,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   _authLoading ? 'CHECKING EMAIL...' : 'SEND RESET LINK',
                   style: ArcadeStyle.pixel(
                     fontSize: 9.5,
-                    color: isOrg ? Colors.white : Colors.black,
+                    color: (isOrg || !isDark) ? Colors.white : Colors.black,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1564,7 +1560,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   _authLoading ? 'RESETTING...' : 'RESET PASSWORD',
                   style: ArcadeStyle.pixel(
                     fontSize: 9.5,
-                    color: isOrg ? Colors.white : Colors.black,
+                    color: (isOrg || !isDark) ? Colors.white : Colors.black,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1577,7 +1573,8 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   }
 
   Widget _buildVisitorCreateAccountCard(BuildContext context, AppState appState) {
-    final accent = ArcadeStyle.cyan;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
     final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
 
     return PixelCard(
@@ -1746,7 +1743,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   _authLoading ? 'CHECKING EMAIL...' : 'CREATE ACCOUNT',
                   style: ArcadeStyle.pixel(
                     fontSize: 9.5,
-                    color: Colors.black,
+                    color: isDark ? Colors.black : Colors.white,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1857,6 +1854,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     }
 
     // Authenticated Visitor Profile View
+    final isDarkVisitor = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1865,7 +1863,8 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           subtitle:
               '${appState.visitorEmail} • Signed in via ${appState.visitorAuthMethod}',
           icon: Icons.person_rounded,
-          glowColor: ArcadeStyle.cyan,
+          glowColor:
+              isDarkVisitor ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
           avatarBase64: appState.visitorAvatarBase64,
           onTapAvatar: _pickProfileAvatar,
         ),
@@ -2056,9 +2055,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         return _buildUnifiedLoginCard(context, appState);
       }
 
+      final isDarkOrg = Theme.of(context).brightness == Brightness.dark;
+      final step1Accent = isDarkOrg ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
+      final orgAccent =
+          isDarkOrg ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta;
+      final fieldTextColor = ArcadeStyle.adaptiveText(context);
       final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
       return PixelCard(
-        strokeColor: ArcadeStyle.magenta,
+        strokeColor: orgAccent,
         strokeWidth: 2,
         fillColor: Colors.transparent,
         padding: const EdgeInsets.all(18),
@@ -2074,17 +2078,17 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.arrow_back_rounded,
                     size: 16,
-                    color: ArcadeStyle.magenta,
+                    color: orgAccent,
                   ),
                   const SizedBox(width: 6),
                   Text(
                     'Back to Log in',
                     style: ArcadeStyle.pixel(
                       fontSize: 8.5,
-                      color: ArcadeStyle.magenta,
+                      color: orgAccent,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -2097,15 +2101,15 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: ArcadeStyle.magenta.withValues(alpha: 0.15),
+                    color: orgAccent.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: ArcadeStyle.magenta.withValues(alpha: 0.6),
+                      color: orgAccent.withValues(alpha: 0.6),
                     ),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.verified_user_rounded,
-                    color: ArcadeStyle.magenta,
+                    color: orgAccent,
                     size: 20,
                   ),
                 ),
@@ -2136,7 +2140,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               'STEP 1: ACCOUNT CREDENTIALS *',
               style: ArcadeStyle.pixel(
                 fontSize: 9,
-                color: ArcadeStyle.cyan,
+                color: step1Accent,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -2145,7 +2149,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               controller: _orgAuthEmailCtrl,
               hint: 'Business Email Address',
               icon: Icons.email_outlined,
-              accent: ArcadeStyle.cyan,
+              accent: step1Accent,
               keyboardType: TextInputType.emailAddress,
             ),
             const SizedBox(height: 8),
@@ -2153,7 +2157,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               controller: _signupPasswordCtrl,
               hint: 'Choose Password (9+ chars, A-z & symbol)',
               icon: Icons.lock_outline_rounded,
-              accent: ArcadeStyle.cyan,
+              accent: step1Accent,
               obscureText: _obscureSignupPassword,
               suffixIcon: IconButton(
                 icon: Icon(
@@ -2173,7 +2177,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               controller: _signupRepeatPasswordCtrl,
               hint: 'Repeat Password',
               icon: Icons.lock_outline_rounded,
-              accent: ArcadeStyle.cyan,
+              accent: step1Accent,
               obscureText: _obscureSignupRepeatPassword,
               suffixIcon: IconButton(
                 icon: Icon(
@@ -2197,7 +2201,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     controller: _orgOtpCtrl,
                     hint: 'Email Code (0000)',
                     icon: Icons.pin_rounded,
-                    accent: ArcadeStyle.magenta,
+                    accent: orgAccent,
                     keyboardType: TextInputType.number,
                   ),
                 ),
@@ -2248,14 +2252,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       vertical: 11,
                     ),
                     decoration: BoxDecoration(
-                      color: ArcadeStyle.cyan,
+                      color: step1Accent,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       _authLoading ? 'CHECKING...' : 'SEND CODE',
                       style: ArcadeStyle.pixel(
                         fontSize: 8,
-                        color: Colors.black,
+                        color: isDarkOrg ? Colors.black : Colors.white,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -2287,7 +2291,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     decoration: BoxDecoration(
                       color: _organizerEmailCodeVerified
                           ? Colors.greenAccent
-                          : ArcadeStyle.magenta,
+                          : orgAccent,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -2311,7 +2315,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   'Enter 0000 and tap VERIFY to confirm email.',
                   style: ArcadeStyle.pixel(
                     fontSize: 8,
-                    color: ArcadeStyle.cyanLight,
+                    color: step1Accent,
                   ),
                 ),
               ),
@@ -2321,23 +2325,23 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             // Step 2: Business & KVK Details
             Text(
               'STEP 2: BUSINESS & KVK REGISTRATION *',
-              style: ArcadeStyle.pixel(fontSize: 9, color: ArcadeStyle.cyan, fontWeight: FontWeight.bold),
+              style: ArcadeStyle.pixel(fontSize: 9, color: step1Accent, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
+                border: Border.all(color: step1Accent.withValues(alpha: 0.5), width: 1.2),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               child: TextField(
                 controller: _companyNameCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.business_rounded, color: ArcadeStyle.cyan, size: 18),
+                  prefixIcon: Icon(Icons.business_rounded, color: step1Accent, size: 18),
                   labelText: 'Company / Brand Name',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
+                  labelStyle: ArcadeStyle.body(color: secondaryText, fontSize: 11),
                   border: InputBorder.none,
                   isDense: true,
                 ),
@@ -2351,15 +2355,15 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     decoration: BoxDecoration(
                       color: Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
+                      border: Border.all(color: step1Accent.withValues(alpha: 0.5), width: 1.2),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                     child: TextField(
                       controller: _kvkNumberCtrl,
-                      style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                      style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                       decoration: InputDecoration(
                         labelText: 'KVK Number (8 digits)',
-                        labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 10),
+                        labelStyle: ArcadeStyle.body(color: secondaryText, fontSize: 10),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -2372,15 +2376,15 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     decoration: BoxDecoration(
                       color: Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
+                      border: Border.all(color: step1Accent.withValues(alpha: 0.5), width: 1.2),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                     child: TextField(
                       controller: _vatNumberCtrl,
-                      style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                      style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                       decoration: InputDecoration(
                         labelText: 'VAT / BTW Number',
-                        labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 10),
+                        labelStyle: ArcadeStyle.body(color: secondaryText, fontSize: 10),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -2394,16 +2398,16 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
+                border: Border.all(color: step1Accent.withValues(alpha: 0.5), width: 1.2),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               child: TextField(
                 controller: _orgPhoneCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.phone_outlined, color: ArcadeStyle.cyan, size: 18),
+                  prefixIcon: Icon(Icons.phone_outlined, color: step1Accent, size: 18),
                   labelText: 'Business Phone Number',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
+                  labelStyle: ArcadeStyle.body(color: secondaryText, fontSize: 11),
                   border: InputBorder.none,
                   isDense: true,
                 ),
@@ -2414,16 +2418,16 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.5), width: 1.2),
+                border: Border.all(color: step1Accent.withValues(alpha: 0.5), width: 1.2),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               child: TextField(
                 controller: _orgAddressCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.location_on_outlined, color: ArcadeStyle.cyan, size: 18),
+                  prefixIcon: Icon(Icons.location_on_outlined, color: step1Accent, size: 18),
                   labelText: 'Registered Business Address',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
+                  labelStyle: ArcadeStyle.body(color: secondaryText, fontSize: 11),
                   border: InputBorder.none,
                   isDense: true,
                 ),
@@ -2435,20 +2439,20 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             // Step 3: Official Govt. ID Verification
             Text(
               'STEP 3: OFFICIAL GOVT. ID VERIFICATION *',
-              style: ArcadeStyle.pixel(fontSize: 9, color: ArcadeStyle.cyan, fontWeight: FontWeight.bold),
+              style: ArcadeStyle.pixel(fontSize: 9, color: step1Accent, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.5), width: 1.2),
+                border: Border.all(color: orgAccent.withValues(alpha: 0.5), width: 1.2),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: DropdownButtonFormField<String>(
                 initialValue: _selectedGovIdType,
-                dropdownColor: const Color(0xFF0D0A1E),
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                dropdownColor: isDarkOrg ? const Color(0xFF0D0A1E) : Colors.white,
+                style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                 decoration: const InputDecoration(border: InputBorder.none, isDense: true),
                 items: const [
                   DropdownMenuItem(value: 'Dutch / EU Passport', child: Text('Dutch / EU Passport')),
@@ -2465,16 +2469,16 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ArcadeStyle.magenta.withValues(alpha: 0.5), width: 1.2),
+                border: Border.all(color: orgAccent.withValues(alpha: 0.5), width: 1.2),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               child: TextField(
                 controller: _govIdNumberCtrl,
-                style: ArcadeStyle.body(color: Colors.white, fontSize: 12),
+                style: ArcadeStyle.body(color: fieldTextColor, fontSize: 12),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.badge_rounded, color: ArcadeStyle.magenta, size: 18),
+                  prefixIcon: Icon(Icons.badge_rounded, color: orgAccent, size: 18),
                   labelText: 'Document / Passport Number',
-                  labelStyle: ArcadeStyle.body(color: Colors.white60, fontSize: 11),
+                  labelStyle: ArcadeStyle.body(color: secondaryText, fontSize: 11),
                   border: InputBorder.none,
                   isDense: true,
                 ),
@@ -2491,10 +2495,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0D0A1E),
+                  color: isDarkOrg ? const Color(0xFF0D0A1E) : Colors.white,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: _uploadedGovIdFileName != null ? Colors.greenAccent : ArcadeStyle.magenta,
+                    color: _uploadedGovIdFileName != null ? ArcadeStyle.adaptiveGreen(context) : orgAccent,
                     width: 1.5,
                   ),
                 ),
@@ -2503,18 +2507,23 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   children: [
                     Icon(
                       _uploadedGovIdFileName != null ? Icons.check_circle_rounded : Icons.upload_file_rounded,
-                      color: _uploadedGovIdFileName != null ? Colors.greenAccent : ArcadeStyle.magenta,
+                      color: _uploadedGovIdFileName != null ? ArcadeStyle.adaptiveGreen(context) : orgAccent,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      _uploadedGovIdFileName != null
-                          ? 'ID UPLOADED: $_uploadedGovIdFileName'
-                          : 'UPLOAD OFFICIAL GOVT. ID SCAN *',
-                      style: ArcadeStyle.pixel(
-                        fontSize: 8,
-                        color: _uploadedGovIdFileName != null ? Colors.greenAccent : Colors.white,
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        _uploadedGovIdFileName != null
+                            ? 'ID UPLOADED: $_uploadedGovIdFileName'
+                            : 'UPLOAD OFFICIAL GOVT. ID SCAN *',
+                        overflow: TextOverflow.ellipsis,
+                        style: ArcadeStyle.pixel(
+                          fontSize: 8,
+                          color: _uploadedGovIdFileName != null
+                              ? ArcadeStyle.adaptiveGreen(context)
+                              : fieldTextColor,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
@@ -2689,6 +2698,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     }
 
     // Signed-in Organizer Profile & Publish Event View
+    final isDarkOrgProfile = Theme.of(context).brightness == Brightness.dark;
+    final orgCyanAccent = ArcadeStyle.adaptiveCyan(context);
+    final orgMagentaAccent = ArcadeStyle.adaptiveMagenta(context);
+    final orgDividerColor =
+        isDarkOrgProfile ? Colors.white12 : const Color(0xFFCBD5E1);
     final kvk = appState.organizerKvkVerification;
     final isAccountApproved = appState.isCurrentOrganizerApproved;
 
@@ -2702,7 +2716,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               : 'KVK: ${kvk?.kvkNumber ?? "84920174"} • Awaiting Admin Verification',
           badge: isAccountApproved ? 'VERIFIED ORGANIZER' : '⏳ PENDING ADMIN APPROVAL',
           icon: isAccountApproved ? Icons.stadium_rounded : Icons.hourglass_top_rounded,
-          glowColor: isAccountApproved ? ArcadeStyle.cyan : Colors.amber,
+          glowColor: isAccountApproved ? orgCyanAccent : Colors.amber,
         ),
         const SizedBox(height: 16),
 
@@ -2742,7 +2756,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Your organizer application is in the Admin Panel approval queue. You can explore the app, but publishing festivals unlocks once approved.',
-                  style: ArcadeStyle.body(fontSize: 11, color: Colors.white70),
+                  style: ArcadeStyle.body(
+                    fontSize: 11,
+                    color: ArcadeStyle.adaptiveTextSecondary(context),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 InkWell(
@@ -2827,7 +2844,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               'BUSINESS & IDENTITY DETAILS',
               style: ArcadeStyle.pixel(
                 fontSize: 10,
-                color: ArcadeStyle.yellow,
+                color: ArcadeStyle.adaptiveYellow(context),
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -2837,15 +2854,15 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: ArcadeStyle.cyan.withValues(alpha: 0.6)),
+                  border: Border.all(color: orgCyanAccent.withValues(alpha: 0.6)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.edit_outlined, size: 12, color: ArcadeStyle.cyan),
+                    Icon(Icons.edit_outlined, size: 12, color: orgCyanAccent),
                     const SizedBox(width: 4),
                     Text(
                       'EDIT',
-                      style: ArcadeStyle.pixel(fontSize: 8, color: ArcadeStyle.cyan),
+                      style: ArcadeStyle.pixel(fontSize: 8, color: orgCyanAccent),
                     ),
                   ],
                 ),
@@ -2855,7 +2872,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         ),
         const SizedBox(height: 10),
         PixelCard(
-          strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.6),
+          strokeColor: orgMagentaAccent.withValues(alpha: 0.6),
           strokeWidth: 1.5,
           fillColor: Colors.transparent,
           padding: const EdgeInsets.all(12),
@@ -2865,42 +2882,44 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 icon: Icons.business_rounded,
                 label: 'Business Name',
                 value: appState.organizerName,
-                iconColor: ArcadeStyle.cyan,
+                iconColor: orgCyanAccent,
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(color: orgDividerColor, height: 1),
               _buildDetailTile(
                 icon: Icons.numbers_rounded,
                 label: 'KVK & VAT Number',
                 value: 'KVK: ${kvk?.kvkNumber ?? "84920174"} • VAT: ${kvk?.vatNumber ?? "NL863421098B01"}',
-                iconColor: ArcadeStyle.yellow,
+                iconColor: ArcadeStyle.adaptiveYellow(context),
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(color: orgDividerColor, height: 1),
               _buildDetailTile(
                 icon: Icons.verified_user_outlined,
                 label: 'Govt. ID Verification',
                 value: '${kvk?.govIdType ?? "Passport"} (${kvk?.govIdDocumentNumber ?? "NW8492017"}) • ${isAccountApproved ? "Approved ✓" : "Pending Admin Review"}',
-                iconColor: isAccountApproved ? Colors.greenAccent : Colors.amber,
+                iconColor: isAccountApproved
+                    ? ArcadeStyle.adaptiveGreen(context)
+                    : Colors.amber,
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(color: orgDividerColor, height: 1),
               _buildDetailTile(
                 icon: Icons.email_outlined,
                 label: 'Business Email',
                 value: appState.organizerEmail,
-                iconColor: ArcadeStyle.magenta,
+                iconColor: orgMagentaAccent,
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(color: orgDividerColor, height: 1),
               _buildDetailTile(
                 icon: Icons.phone_outlined,
                 label: 'Phone Number',
                 value: appState.organizerPhone,
-                iconColor: ArcadeStyle.cyan,
+                iconColor: orgCyanAccent,
               ),
-              const Divider(color: Colors.white12, height: 1),
+              Divider(color: orgDividerColor, height: 1),
               _buildDetailTile(
                 icon: Icons.location_on_outlined,
                 label: 'Business Address',
                 value: appState.organizerAddress,
-                iconColor: ArcadeStyle.magenta,
+                iconColor: orgMagentaAccent,
               ),
             ],
           ),

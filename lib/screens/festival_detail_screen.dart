@@ -930,10 +930,13 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.15),
+                  color: ArcadeStyle.adaptiveCyan(context).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.directions_rounded, color: Colors.blue),
+                child: Icon(
+                  Icons.directions_rounded,
+                  color: ArcadeStyle.adaptiveCyan(context),
+                ),
               ),
               title: const Text(
                 'Open in Google Maps',

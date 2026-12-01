@@ -78,7 +78,8 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(
-                    color: ArcadeStyle.cyan.withValues(alpha: 0.4),
+                    color: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightYellow)
+                        .withValues(alpha: isDark ? 0.4 : 0.65),
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
@@ -230,7 +231,9 @@ class SettingsPersonalizeSheet extends StatelessWidget {
 
               // 3. Font Selector
               PixelCard(
-                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.6),
+                strokeColor: isDark
+                    ? ArcadeStyle.cyan.withValues(alpha: 0.6)
+                    : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
                 strokeWidth: 1.5,
                 fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(14),
@@ -282,7 +285,9 @@ class SettingsPersonalizeSheet extends StatelessWidget {
 
               // 4. About Us Section
               PixelCard(
-                strokeColor: ArcadeStyle.cyan.withValues(alpha: 0.7),
+                strokeColor: isDark
+                    ? ArcadeStyle.cyan.withValues(alpha: 0.7)
+                    : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
                 strokeWidth: 1.8,
                 fillColor: Colors.transparent,
                 padding: const EdgeInsets.all(16),
@@ -436,9 +441,11 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                         _buildSocialIconTile(
                           child: CustomPaint(
                             size: const Size(22, 22),
-                            painter: const _TikTokIconPainter(),
+                            painter: _TikTokIconPainter(isDark: isDark),
                           ),
-                          glowColor: ArcadeStyle.cyan,
+                          glowColor: isDark
+                              ? ArcadeStyle.cyan
+                              : ArcadeStyle.daylightYellow,
                           onTap: () async {
                             final uri = Uri.parse('https://www.tiktok.com');
                             await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -618,12 +625,14 @@ class _FacebookIconPainter extends CustomPainter {
 }
 
 class _TikTokIconPainter extends CustomPainter {
-  const _TikTokIconPainter();
+  const _TikTokIconPainter({required this.isDark});
+
+  final bool isDark;
 
   @override
   void paint(Canvas canvas, Size size) {
     final cyanPaint = Paint()
-      ..color = ArcadeStyle.cyan
+      ..color = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightYellow
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round
