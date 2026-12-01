@@ -846,7 +846,10 @@ class FriendGroup {
     this.isDirect = false,
     this.otherUserEmail,
     this.lastMessageText,
+    this.lastMessageSender,
+    this.lastMessageIsMe = false,
     this.lastMessageAt,
+    this.unreadCount = 0,
   });
 
   final String id;
@@ -856,7 +859,10 @@ class FriendGroup {
   final bool isDirect;
   final String? otherUserEmail;
   final String? lastMessageText;
+  final String? lastMessageSender;
+  final bool lastMessageIsMe;
   final DateTime? lastMessageAt;
+  int unreadCount;
 
   factory FriendGroup.fromJson(
     Map<String, dynamic> json, {
@@ -873,9 +879,12 @@ class FriendGroup {
       isDirect: json['isDirect'] == true || json['isDirect'] == 1,
       otherUserEmail: json['otherUserEmail'] as String?,
       lastMessageText: json['lastMessageText'] as String?,
+      lastMessageSender: json['lastMessageSender'] as String?,
+      lastMessageIsMe: json['lastMessageIsMe'] == true,
       lastMessageAt: json['lastMessageAt'] != null
           ? DateTime.tryParse(json['lastMessageAt'] as String)
           : null,
+      unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

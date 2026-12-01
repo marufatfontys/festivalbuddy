@@ -3133,6 +3133,28 @@ class AppState extends ChangeNotifier {
       _friendGroups.where((g) => !g.isDirect).toList();
   List<FriendGroup> get allChatThreads => List.unmodifiable(_friendGroups);
 
+  int get totalUnreadChatCount =>
+      _friendGroups.fold<int>(0, (sum, g) => sum + g.unreadCount);
+
+  FriendGroup? directChatForFriend(String friendEmail) {
+    final lower = friendEmail.trim().toLowerCase();
+    return _friendGroups
+        .where((g) => g.isDirect && g.otherUserEmail?.toLowerCase() == lower)
+        .firstOrNull;
+  }
+
+  final Map<String, String> _lastNotifiedGroupMessageKey = {};
+  bool _hasSeededChatNotificationBaseline = false;
+
+  Future<void> markGroupAsRead(String groupId) async {
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group != null && group.unreadCount > 0) {
+      group.unreadCount = 0;
+      notifyListeners();
+    }
+    await ApiService.markGroupRead(groupId);
+  }
+
   Future<void> refreshSocialState() async {
     if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
       return;
@@ -3156,6 +3178,36 @@ class AppState extends ChangeNotifier {
         ..addAll(fetchedFriends);
     }
     if (fetchedGroups != null) {
+      if (_hasSeededChatNotificationBaseline) {
+        for (final g in fetchedGroups) {
+          final msgKey = '${g.lastMessageAt?.toIso8601String() ?? ""}|${g.lastMessageText ?? ""}';
+          final prevKey = _lastNotifiedGroupMessageKey[g.id];
+          if (g.unreadCount > 0 &&
+              !g.lastMessageIsMe &&
+              g.lastMessageText != null &&
+              g.lastMessageText!.isNotEmpty &&
+              prevKey != msgKey) {
+            _lastNotifiedGroupMessageKey[g.id] = msgKey;
+            final title = g.isDirect
+                ? g.name
+                : '${g.name} • ${g.lastMessageSender ?? "New message"}';
+            LocalNotificationService.instance.showNotification(
+              id: ('chat_${g.id}_$msgKey').hashCode & 0x7fffffff,
+              title: title,
+              body: g.lastMessageText!,
+            );
+          } else if (prevKey == null) {
+            _lastNotifiedGroupMessageKey[g.id] = msgKey;
+          }
+        }
+      } else {
+        for (final g in fetchedGroups) {
+          _lastNotifiedGroupMessageKey[g.id] =
+              '${g.lastMessageAt?.toIso8601String() ?? ""}|${g.lastMessageText ?? ""}';
+        }
+        _hasSeededChatNotificationBaseline = true;
+      }
+
       _friendGroups
         ..clear()
         ..addAll(fetchedGroups);

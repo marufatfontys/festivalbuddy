@@ -944,11 +944,41 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               if (showCommunity)
                                 LiquidGlassNavItem(
                                   tooltip: 'Community',
-                                  iconBuilder: (sel, color) => CustomPaint(
-                                    size: const Size(26, 22),
-                                    painter: PixelCommunityPainter(
-                                      color: color,
-                                    ),
+                                  iconBuilder: (sel, color) => Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      CustomPaint(
+                                        size: const Size(26, 22),
+                                        painter: PixelCommunityPainter(
+                                          color: color,
+                                        ),
+                                      ),
+                                      if (appState.totalUnreadChatCount > 0)
+                                        Positioned(
+                                          right: -4,
+                                          top: -3,
+                                          child: Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              color: isDark
+                                                  ? ArcadeStyle.magentaHot
+                                                  : ArcadeStyle.daylightMagenta,
+                                              shape: BoxShape.circle,
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: (isDark
+                                                          ? ArcadeStyle.magentaHot
+                                                          : ArcadeStyle.daylightMagenta)
+                                                      .withValues(alpha: 0.85),
+                                                  blurRadius: 8,
+                                                  spreadRadius: 1.5,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   onTap: () => _onTabSelected(2),
                                 ),

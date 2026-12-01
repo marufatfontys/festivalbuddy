@@ -1125,6 +1125,20 @@ User question: $message
     return null;
   }
 
+  static Future<bool> markGroupRead(String groupId) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/read',
+      );
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> leaveChatGroup(String groupId) async {
     try {
       final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/leave');

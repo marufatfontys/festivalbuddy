@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../widgets/live_location_map_page.dart';
 
 class FriendsChatScreen extends StatefulWidget {
   const FriendsChatScreen({
@@ -208,10 +208,11 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
       );
       return;
     }
-    _openChatRoom(dm);
+    _openChatRoom(dm, friend: friend);
   }
 
-  void _openChatRoom(FriendGroup group) {
+  void _openChatRoom(FriendGroup group, {BuddyFriend? friend}) {
+    widget.appState.markGroupAsRead(group.id);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -222,6 +223,7 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
         groupId: group.id,
         initialTitle: group.name,
         isDirect: group.isDirect,
+        directFriend: friend,
       ),
     );
   }
@@ -500,76 +502,136 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                     ),
                   )
                 else
-                  ...friends.map(
-                    (friend) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                  ...friends.map((friend) {
+                    final dm = appState.directChatForFriend(friend.email);
+                    final unread = dm?.unreadCount ?? 0;
+                    final rawLast = dm?.lastMessageText?.trim() ?? '';
+                    final lastPreview = rawLast.isNotEmpty
+                        ? (dm!.lastMessageIsMe ? 'You: $rawLast' : rawLast)
+                        : 'Tap to start chatting';
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: PixelCard(
                         strokeColor: friend.isLocationLive
                             ? ArcadeStyle.green
                             : ArcadeStyle.magenta,
                         strokeWidth: 1.8,
                         fillColor: Colors.transparent,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 16,
+                        ),
                         onTap: () => _openDirectChat(friend),
                         child: Row(
                           children: [
                             _buildAvatar(friend),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
                                     friend.name,
                                     style: ArcadeStyle.pixel(
-                                      fontSize: 12,
-                                      color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                      fontSize: 13.5,
+                                      color: isDark
+                                          ? Colors.white
+                                          : ArcadeStyle.daylightText,
                                       fontWeight: FontWeight.bold,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
+                                  const SizedBox(height: 5),
                                   Text(
-                                    friend.username,
+                                    lastPreview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: isDark
-                                          ? ArcadeStyle.cyanLight
-                                          : ArcadeStyle.daylightCyan,
+                                      fontSize: 12.5,
+                                      fontWeight: unread > 0
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                      color: unread > 0
+                                          ? (isDark
+                                              ? Colors.white
+                                              : ArcadeStyle.daylightText)
+                                          : (isDark
+                                              ? Colors.white60
+                                              : ArcadeStyle.daylightTextSecondary),
                                     ),
                                   ),
-                                  if (friend.isLocationLive)
-                                    const Text(
-                                      '📍 Sharing live GPS on map',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: ArcadeStyle.green,
-                                        fontWeight: FontWeight.w700,
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Chat',
+                              onPressed: () => _openDirectChat(friend),
+                              icon: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    color: isDark
+                                        ? ArcadeStyle.yellow
+                                        : ArcadeStyle.daylightYellow,
+                                    size: 25,
+                                  ),
+                                  if (unread > 0)
+                                    Positioned(
+                                      right: -6,
+                                      top: -6,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 18,
+                                          minHeight: 18,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFF2E93),
+                                          borderRadius: BorderRadius.circular(10),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: const Color(0xFFFF2E93)
+                                                  .withValues(alpha: 0.7),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            unread > 99 ? '99+' : '$unread',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                 ],
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Chat',
-                              icon: Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                              ),
-                              onPressed: () => _openDirectChat(friend),
-                            ),
-                            IconButton(
                               tooltip: 'Unfriend',
                               icon: const Icon(
                                 Icons.person_remove_outlined,
                                 color: Colors.redAccent,
-                                size: 20,
+                                size: 21,
                               ),
                               onPressed: () => _confirmUnfriend(friend),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
               ] else ...[
                 Align(
                   alignment: Alignment.centerRight,
@@ -615,48 +677,128 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                     ),
                   )
                 else
-                  ...groups.map(
-                    (group) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                  ...groups.map((group) {
+                    final unread = group.unreadCount;
+                    final rawLast = group.lastMessageText?.trim() ?? '';
+                    final lastPreview = rawLast.isNotEmpty
+                        ? (group.lastMessageIsMe
+                            ? 'You: $rawLast'
+                            : (group.lastMessageSender != null
+                                ? '${group.lastMessageSender}: $rawLast'
+                                : rawLast))
+                        : '${group.memberIds.length} members';
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: PixelCard(
                         strokeColor: ArcadeStyle.cyan,
                         strokeWidth: 1.8,
                         fillColor: Colors.transparent,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 16,
+                        ),
                         onTap: () => _openChatRoom(group),
                         child: Row(
                           children: [
                             CircleAvatar(
                               radius: 22,
-                              backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.2),
-                              child: const Icon(Icons.groups_rounded, color: Color(0xFF7C3AED)),
+                              backgroundColor:
+                                  const Color(0xFF7C3AED).withValues(alpha: 0.2),
+                              child: const Icon(
+                                Icons.groups_rounded,
+                                color: Color(0xFF7C3AED),
+                              ),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
                                     group.name,
                                     style: ArcadeStyle.pixel(
-                                      fontSize: 12,
-                                      color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                      fontSize: 13.5,
+                                      color: isDark
+                                          ? Colors.white
+                                          : ArcadeStyle.daylightText,
                                       fontWeight: FontWeight.bold,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
+                                  const SizedBox(height: 5),
                                   Text(
-                                    group.lastMessageText?.isNotEmpty == true
-                                        ? group.lastMessageText!
-                                        : '${group.memberIds.length} members',
+                                    lastPreview,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: isDark
-                                          ? Colors.white70
-                                          : ArcadeStyle.daylightTextSecondary,
+                                      fontSize: 12.5,
+                                      fontWeight: unread > 0
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                      color: unread > 0
+                                          ? (isDark
+                                              ? Colors.white
+                                              : ArcadeStyle.daylightText)
+                                          : (isDark
+                                              ? Colors.white60
+                                              : ArcadeStyle.daylightTextSecondary),
                                     ),
                                   ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Open group chat',
+                              onPressed: () => _openChatRoom(group),
+                              icon: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    color: isDark
+                                        ? ArcadeStyle.yellow
+                                        : ArcadeStyle.daylightYellow,
+                                    size: 25,
+                                  ),
+                                  if (unread > 0)
+                                    Positioned(
+                                      right: -6,
+                                      top: -6,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 18,
+                                          minHeight: 18,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFF2E93),
+                                          borderRadius: BorderRadius.circular(10),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: const Color(0xFFFF2E93)
+                                                  .withValues(alpha: 0.7),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            unread > 99 ? '99+' : '$unread',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -665,15 +807,15 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                               icon: const Icon(
                                 Icons.exit_to_app_rounded,
                                 color: Colors.redAccent,
-                                size: 20,
+                                size: 21,
                               ),
                               onPressed: () => _confirmLeaveGroup(group),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
               ],
             ],
           ),
@@ -740,12 +882,14 @@ class _ChatRoomSheet extends StatefulWidget {
     required this.groupId,
     required this.initialTitle,
     required this.isDirect,
+    this.directFriend,
   });
 
   final AppState appState;
   final String groupId;
   final String initialTitle;
   final bool isDirect;
+  final BuddyFriend? directFriend;
 
   @override
   State<_ChatRoomSheet> createState() => _ChatRoomSheetState();
@@ -761,10 +905,14 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
   @override
   void initState() {
     super.initState();
-    widget.appState.refreshGroupMessages(widget.groupId);
+    widget.appState.refreshGroupMessages(widget.groupId).then((_) {
+      widget.appState.markGroupAsRead(widget.groupId);
+    });
     _pollTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
       if (mounted) {
-        widget.appState.refreshGroupMessages(widget.groupId);
+        widget.appState.refreshGroupMessages(widget.groupId).then((_) {
+          widget.appState.markGroupAsRead(widget.groupId);
+        });
       }
     });
   }
@@ -793,9 +941,65 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
   }
 
   Future<Position?> _getCurrentPosition() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Location Services Off'),
+            content: const Text(
+              'Please turn on Location Services in your phone settings to share your live location.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Geolocator.openLocationSettings();
+                },
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+      }
+      return null;
+    }
+
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) {
       perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.deniedForever) {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Allow Location Permission'),
+            content: const Text(
+              'Location permission is currently disabled for Festival Buddy. Open Settings to allow location access.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Geolocator.openAppSettings();
+                },
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+      }
+      return null;
     }
     if (perm != LocationPermission.whileInUse &&
         perm != LocationPermission.always) {
@@ -809,7 +1013,7 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
     return Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 8),
+        timeLimit: Duration(seconds: 10),
       ),
     );
   }
@@ -1154,17 +1358,24 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
 
   Future<void> _openPinInMaps(ChatMessage msg) async {
     if (msg.latitude == null || msg.longitude == null) return;
-    final appleUrl = Uri.parse(
-      'https://maps.apple.com/?ll=${msg.latitude},${msg.longitude}&q=${Uri.encodeComponent(msg.senderName)}',
+    final liveActive = msg.isCurrentlyLive;
+    final subtitle = msg.isLiveLocation
+        ? (liveActive
+            ? (msg.liveExpiresAt == null
+                ? 'Live until stopped'
+                : 'Live for ${msg.liveDurationLabel ?? "active"}')
+            : 'Live location ended')
+        : 'Shared location pin';
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LiveLocationMapPage(
+          title: msg.isMe ? 'My Location' : msg.senderName,
+          subtitle: subtitle,
+          targetLat: msg.latitude!,
+          targetLng: msg.longitude!,
+        ),
+      ),
     );
-    final googleUrl = Uri.parse(
-      'https://www.google.com/maps/search/?api=1&query=${msg.latitude},${msg.longitude}',
-    );
-    if (await canLaunchUrl(appleUrl)) {
-      await launchUrl(appleUrl, mode: LaunchMode.externalApplication);
-    } else if (await canLaunchUrl(googleUrl)) {
-      await launchUrl(googleUrl, mode: LaunchMode.externalApplication);
-    }
   }
 
   void _scrollToBottom() {
@@ -1190,6 +1401,23 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
             .firstOrNull;
         final messages = group?.messages ?? const <ChatMessage>[];
         final title = group?.name ?? widget.initialTitle;
+        final resolvedFriend = widget.directFriend ??
+            (group?.otherUserEmail != null
+                ? widget.appState.myFriends
+                    .where((f) =>
+                        f.email.toLowerCase() ==
+                        group!.otherUserEmail!.toLowerCase())
+                    .firstOrNull
+                : null);
+
+        ImageProvider? headerAvatarImg;
+        if (resolvedFriend?.avatarBase64 != null &&
+            resolvedFriend!.avatarBase64!.isNotEmpty) {
+          try {
+            headerAvatarImg =
+                MemoryImage(base64Decode(resolvedFriend.avatarBase64!));
+          } catch (_) {}
+        }
 
         return Container(
           height: MediaQuery.of(context).size.height * 0.88,
@@ -1203,20 +1431,63 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                 padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
                 child: Row(
                   children: [
-                    Icon(
-                      widget.isDirect ? Icons.person_rounded : Icons.groups_rounded,
-                      color: const Color(0xFFFF2E93),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: ArcadeStyle.pixel(
-                          fontSize: 13,
-                          color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                          fontWeight: FontWeight.bold,
+                    if (widget.isDirect)
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundColor:
+                            (resolvedFriend?.avatarColor ?? const Color(0xFFFF2E93))
+                                .withValues(alpha: 0.2),
+                        backgroundImage: headerAvatarImg,
+                        child: headerAvatarImg == null
+                            ? Text(
+                                title.isNotEmpty ? title[0].toUpperCase() : '?',
+                                style: TextStyle(
+                                  color: resolvedFriend?.avatarColor ??
+                                      const Color(0xFFFF2E93),
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                ),
+                              )
+                            : null,
+                      )
+                    else
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundColor:
+                            const Color(0xFF7C3AED).withValues(alpha: 0.2),
+                        child: const Icon(
+                          Icons.groups_rounded,
+                          color: Color(0xFF7C3AED),
                         ),
-                        overflow: TextOverflow.ellipsis,
+                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: ArcadeStyle.pixel(
+                              fontSize: 13.5,
+                              color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (widget.isDirect &&
+                              resolvedFriend != null &&
+                              resolvedFriend.username.isNotEmpty)
+                            Text(
+                              resolvedFriend.username,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? ArcadeStyle.cyanLight
+                                    : ArcadeStyle.daylightCyan,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
                     ),
                     IconButton(

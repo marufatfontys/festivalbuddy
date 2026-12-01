@@ -599,9 +599,13 @@ async function ensureDbInitialized() {
           groupId TEXT NOT NULL,
           userEmail TEXT NOT NULL,
           joinedAt TEXT NOT NULL,
+          lastReadAt TEXT,
           PRIMARY KEY (groupId, userEmail)
         )
       `);
+      try {
+        await dbRun('ALTER TABLE chat_group_members ADD COLUMN lastReadAt TEXT');
+      } catch (_) {}
       await dbRun(`
         CREATE TABLE IF NOT EXISTS chat_messages (
           id TEXT PRIMARY KEY,
@@ -1734,7 +1738,7 @@ app.get('/api/social/groups', async (req, res) => {
     }
     const myEmail = String(user.email).trim().toLowerCase();
     const groups = await dbAll(
-      `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt
+      `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt, m.lastReadAt
        FROM chat_groups g
        INNER JOIN chat_group_members m ON m.groupId = g.id
        WHERE LOWER(m.userEmail) = ?
@@ -1767,9 +1771,21 @@ app.get('/api/social/groups', async (req, res) => {
       }
 
       const lastMsg = await dbGet(
-        'SELECT text, sharedLocationLabel, createdAt FROM chat_messages WHERE groupId = ? ORDER BY createdAt DESC LIMIT 1',
+        'SELECT text, sharedLocationLabel, senderEmail, senderName, createdAt FROM chat_messages WHERE groupId = ? ORDER BY createdAt DESC LIMIT 1',
         [g.id]
       );
+
+      const unreadRow = g.lastReadAt
+        ? await dbGet(
+            `SELECT COUNT(*) AS count FROM chat_messages
+             WHERE groupId = ? AND LOWER(senderEmail) != ? AND createdAt > ?`,
+            [g.id, myEmail, g.lastReadAt]
+          )
+        : await dbGet(
+            `SELECT COUNT(*) AS count FROM chat_messages
+             WHERE groupId = ? AND LOWER(senderEmail) != ?`,
+            [g.id, myEmail]
+          );
 
       out.push({
         id: g.id,
@@ -1778,7 +1794,10 @@ app.get('/api/social/groups', async (req, res) => {
         otherUserEmail,
         memberIds: memberEmails,
         lastMessageText: lastMsg ? (lastMsg.text || lastMsg.sharedLocationLabel || '') : null,
+        lastMessageSender: lastMsg ? lastMsg.senderName : null,
+        lastMessageIsMe: lastMsg ? String(lastMsg.senderEmail).toLowerCase() === myEmail : false,
         lastMessageAt: lastMsg ? lastMsg.createdAt : g.createdAt,
+        unreadCount: unreadRow ? Number(unreadRow.count) : 0,
       });
     }
 
@@ -1881,6 +1900,26 @@ app.post('/api/social/groups', async (req, res) => {
       lastMessageText: null,
       lastMessageAt: nowIso,
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Mark a group or DM as read for the current user
+app.post('/api/social/groups/:groupId/read', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      'UPDATE chat_group_members SET lastReadAt = ? WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [nowIso, groupId, myEmail]
+    );
+    res.json({ ok: true, groupId, lastReadAt: nowIso });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
