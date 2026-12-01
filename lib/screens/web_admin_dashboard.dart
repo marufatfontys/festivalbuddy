@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
+import '../services/api_service.dart';
 import '../services/app_state.dart';
 import '../widgets/ai_buddy_avatar.dart';
 import '../widgets/festival_banner_image.dart';
@@ -23,10 +24,21 @@ class WebAdminDashboardScreen extends StatefulWidget {
 
 class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     with SingleTickerProviderStateMixin {
-  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs, 6: My Profile
+  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs, 6: Mail, 7: My Profile
   String _festivalSearchQuery = '';
   String _organizerFilter = 'All';
   bool _isDarkMode = false; // Default: clean, professional enterprise light theme
+
+  // WebMail State (support@ & noreply@festivalbuddy.live)
+  List<Map<String, dynamic>> _adminEmails = [];
+  bool _mailLoading = false;
+  String? _mailError;
+  String _mailFolder = 'all'; // 'all', 'inbox', 'sent'
+  String _mailSearchQuery = '';
+  String? _selectedEmailId;
+  int _unreadMailCount = 0;
+  bool _inboundMailConfigured = false;
+  final _mailSearchCtrl = TextEditingController();
 
   // Animated Mobile Side Menu Controller
   late final AnimationController _mobileMenuController;
@@ -64,6 +76,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
   @override
   void dispose() {
     _mobileMenuController.dispose();
+    _mailSearchCtrl.dispose();
     _loginIdentifierCtrl.dispose();
     _loginPasswordCtrl.dispose();
     _forgotIdentifierCtrl.dispose();
@@ -100,7 +113,38 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     setState(() => _isCheckingSession = false);
     if (restored) {
       await widget.appState.refreshFromBackend();
+      await _loadAdminEmails();
     }
+  }
+
+  Future<void> _loadAdminEmails({bool silent = false}) async {
+    if (!mounted) return;
+    if (!silent) {
+      setState(() {
+        _mailLoading = true;
+        _mailError = null;
+      });
+    }
+    final res = await ApiService.fetchAdminEmails(
+      folder: _mailFolder,
+      query: _mailSearchQuery,
+    );
+    if (!mounted) return;
+    setState(() {
+      _mailLoading = false;
+      if (res.ok) {
+        _adminEmails = res.emails;
+        _unreadMailCount = res.unreadCount;
+        _inboundMailConfigured = res.inboundConfigured;
+        _mailError = null;
+        if (_selectedEmailId != null &&
+            !_adminEmails.any((e) => e['id'] == _selectedEmailId)) {
+          _selectedEmailId = null;
+        }
+      } else if (!silent) {
+        _mailError = res.error ?? 'Could not load mailbox.';
+      }
+    });
   }
 
   String? _validateStrongPassword(String password) {
@@ -162,6 +206,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       _welcomeGreetingName =
           widget.appState.adminName ?? widget.appState.adminUsername ?? 'Admin';
     });
+    _loadAdminEmails(silent: true);
   }
 
   Future<void> _handleAdminLogout() async {
@@ -173,6 +218,9 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       _forgotCodeSent = false;
       _authError = null;
       _authSuccessMessage = null;
+      _adminEmails = [];
+      _unreadMailCount = 0;
+      _selectedEmailId = null;
       _loginPasswordCtrl.clear();
     });
     await widget.appState.logoutAdmin();
@@ -312,8 +360,12 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                               isDark ? const Color(0xFF1E293B) : Colors.white,
                           extended: isDesktop,
                           selectedIndex: _selectedNavIndex,
-                          onDestinationSelected: (idx) =>
-                              setState(() => _selectedNavIndex = idx),
+                          onDestinationSelected: (idx) {
+                            setState(() => _selectedNavIndex = idx);
+                            if (idx == 6) {
+                              _loadAdminEmails();
+                            }
+                          },
                           leading: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 20),
                             child: Row(
@@ -395,38 +447,50 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                               ),
                             ),
                           ),
-                          destinations: const [
-                            NavigationRailDestination(
+                          destinations: [
+                            const NavigationRailDestination(
                               icon: Icon(Icons.dashboard_outlined),
                               selectedIcon: Icon(Icons.dashboard_rounded),
                               label: Text('Overview'),
                             ),
-                            NavigationRailDestination(
+                            const NavigationRailDestination(
                               icon: Icon(Icons.festival_outlined),
                               selectedIcon: Icon(Icons.festival_rounded),
                               label: Text('Festival Control'),
                             ),
-                            NavigationRailDestination(
+                            const NavigationRailDestination(
                               icon: Icon(Icons.verified_user_outlined),
                               selectedIcon: Icon(Icons.verified_user_rounded),
                               label: Text('Organizer Queue'),
                             ),
-                            NavigationRailDestination(
+                            const NavigationRailDestination(
                               icon: Icon(Icons.campaign_outlined),
                               selectedIcon: Icon(Icons.campaign_rounded),
                               label: Text('Announcements'),
                             ),
-                            NavigationRailDestination(
+                            const NavigationRailDestination(
                               icon: Icon(Icons.report_problem_outlined),
                               selectedIcon: Icon(Icons.report_problem_rounded),
                               label: Text('Visitor Reports'),
                             ),
-                            NavigationRailDestination(
+                            const NavigationRailDestination(
                               icon: Icon(Icons.lock_clock_outlined),
                               selectedIcon: Icon(Icons.lock_clock_rounded),
                               label: Text('Audit Logs'),
                             ),
                             NavigationRailDestination(
+                              icon: _unreadMailCount > 0
+                                  ? Badge.count(
+                                      count: _unreadMailCount,
+                                      child: const Icon(
+                                        Icons.mail_outline_rounded,
+                                      ),
+                                    )
+                                  : const Icon(Icons.mail_outline_rounded),
+                              selectedIcon: const Icon(Icons.mail_rounded),
+                              label: const Text('Mail'),
+                            ),
+                            const NavigationRailDestination(
                               icon: Icon(Icons.person_outline_rounded),
                               selectedIcon: Icon(Icons.person_rounded),
                               label: Text('My Profile'),
@@ -568,7 +632,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                                       color: Colors.transparent,
                                       child: InkWell(
                                         onTap: () {
-                                          setState(() => _selectedNavIndex = 6);
+                                          setState(() => _selectedNavIndex = 7);
                                           if (isMobile) _closeMobileMenu();
                                         },
                                         borderRadius: BorderRadius.circular(24),
@@ -581,7 +645,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                                             color: currentTheme
                                                 .colorScheme.primary
                                                 .withValues(
-                                                    alpha: _selectedNavIndex == 6
+                                                    alpha: _selectedNavIndex == 7
                                                         ? (isDark ? 0.30 : 0.16)
                                                         : (isDark
                                                             ? 0.18
@@ -593,10 +657,10 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                                                   .colorScheme.primary
                                                   .withValues(
                                                       alpha:
-                                                          _selectedNavIndex == 6
+                                                          _selectedNavIndex == 7
                                                               ? 0.85
                                                               : 0.35),
-                                              width: _selectedNavIndex == 6
+                                              width: _selectedNavIndex == 7
                                                   ? 1.6
                                                   : 1.0,
                                             ),
@@ -715,6 +779,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                                   3 => _buildAnnouncementsSection(ctx, isMobile),
                                   4 => _buildReportsSection(ctx, isMobile),
                                   5 => _buildAuditLogsSection(ctx, isMobile),
+                                  6 => _buildMailSection(ctx, isMobile),
                                   _ => _buildAdminProfileSection(ctx, isMobile),
                                 },
                               ),
@@ -902,6 +967,12 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
         badge: 0,
       ),
       (
+        icon: Icons.mail_outline_rounded,
+        selectedIcon: Icons.mail_rounded,
+        label: 'Mail',
+        badge: _unreadMailCount,
+      ),
+      (
         icon: Icons.person_outline_rounded,
         selectedIcon: Icons.person_rounded,
         label: 'My Profile',
@@ -1049,6 +1120,9 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                                   borderRadius: BorderRadius.circular(12),
                                   onTap: () {
                                     setState(() => _selectedNavIndex = idx);
+                                    if (idx == 6) {
+                                      _loadAdminEmails();
+                                    }
                                     _closeMobileMenu();
                                   },
                                   child: Padding(
@@ -1124,7 +1198,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                           child: InkWell(
                             borderRadius: BorderRadius.circular(12),
                             onTap: () {
-                              setState(() => _selectedNavIndex = 6);
+                              setState(() => _selectedNavIndex = 7);
                               _closeMobileMenu();
                             },
                             child: Padding(
@@ -1967,6 +2041,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       3 => 'Global System Announcements & In-App Popups',
       4 => 'SDG Anti-Greenwashing & Safety Reports',
       5 => 'Security & Compliance Audit Logs',
+      6 => 'Support & Outbound Mail (festivalbuddy.live)',
       _ => 'Administrator Profile',
     };
   }
@@ -3605,6 +3680,877 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
           );
         },
       ),
+    );
+  }
+
+  Future<void> _showComposeEmailDialog({
+    String initialFrom = 'support@festivalbuddy.live',
+    String initialTo = '',
+    String initialSubject = '',
+    String initialBody = '',
+    String? inReplyTo,
+  }) async {
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    String fromMailbox = initialFrom;
+    final toCtrl = TextEditingController(text: initialTo);
+    final subjectCtrl = TextEditingController(text: initialSubject);
+    final bodyCtrl = TextEditingController(text: initialBody);
+    bool sending = false;
+    String? dialogError;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: !sending,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            title: Row(
+              children: [
+                const Icon(
+                  Icons.send_rounded,
+                  color: Color(0xFF7C3AED),
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  inReplyTo != null ? 'Reply via WebMail' : 'Compose Email',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: primaryText,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.red.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    DropdownButtonFormField<String>(
+                      initialValue: fromMailbox,
+                      decoration: const InputDecoration(
+                        labelText: 'From Address',
+                        prefixIcon: Icon(Icons.alternate_email_rounded),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'support@festivalbuddy.live',
+                          child: Text('support@festivalbuddy.live (Support)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'noreply@festivalbuddy.live',
+                          child: Text('noreply@festivalbuddy.live (No-Reply)'),
+                        ),
+                      ],
+                      onChanged: sending
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setDialogState(() => fromMailbox = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: toCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      enabled: !sending,
+                      decoration: const InputDecoration(
+                        labelText: 'To (comma-separated for multiple)',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: subjectCtrl,
+                      enabled: !sending,
+                      decoration: const InputDecoration(
+                        labelText: 'Subject',
+                        prefixIcon: Icon(Icons.subject_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: bodyCtrl,
+                      enabled: !sending,
+                      minLines: 6,
+                      maxLines: 12,
+                      decoration: const InputDecoration(
+                        labelText: 'Message',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      fromMailbox == 'noreply@festivalbuddy.live'
+                          ? 'Replies from recipients will go to support@festivalbuddy.live.'
+                          : 'Sent & signed directly from festivalbuddy.live via Postfix + OpenDKIM.',
+                      style: TextStyle(fontSize: 11.5, color: secondaryText),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                ),
+                icon: sending
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send_rounded, size: 17),
+                label: Text(sending ? 'Sending...' : 'Send Email'),
+                onPressed: sending
+                    ? null
+                    : () async {
+                        if (toCtrl.text.trim().isEmpty ||
+                            subjectCtrl.text.trim().isEmpty ||
+                            bodyCtrl.text.trim().isEmpty) {
+                          setDialogState(() {
+                            dialogError =
+                                'Recipient, Subject, and Message are required.';
+                          });
+                          return;
+                        }
+                        setDialogState(() {
+                          sending = true;
+                          dialogError = null;
+                        });
+                        final res = await ApiService.sendAdminEmail(
+                          fromMailbox: fromMailbox,
+                          to: toCtrl.text,
+                          subject: subjectCtrl.text,
+                          body: bodyCtrl.text,
+                          inReplyTo: inReplyTo,
+                        );
+                        if (!ctx.mounted) return;
+                        if (!res.ok) {
+                          setDialogState(() {
+                            sending = false;
+                            dialogError = res.error ?? 'Failed to send email.';
+                          });
+                          return;
+                        }
+                        Navigator.of(ctx).pop();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Email sent from $fromMailbox to ${toCtrl.text.trim()}!',
+                              ),
+                              backgroundColor: const Color(0xFF10B981),
+                            ),
+                          );
+                          await _loadAdminEmails();
+                          if (res.email?['id'] != null) {
+                            setState(() {
+                              _selectedEmailId = res.email!['id'] as String;
+                            });
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showInboundMailSetupDialog() {
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              _inboundMailConfigured
+                  ? Icons.mark_email_read_rounded
+                  : Icons.settings_input_antenna_rounded,
+              color: _inboundMailConfigured
+                  ? const Color(0xFF10B981)
+                  : const Color(0xFF7C3AED),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Receiving Email at support@festivalbuddy.live',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: primaryText,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _inboundMailConfigured
+                    ? 'Webhook Status: Active on backend. Connect your Cloudflare Email Worker to forward incoming messages for support@festivalbuddy.live into this inbox:'
+                    : 'Set MAIL_WEBHOOK_SECRET in server/.env and connect a Cloudflare Email Worker to this endpoint:',
+                style: TextStyle(fontSize: 13, color: secondaryText, height: 1.45),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SelectableText(
+                  'POST https://festivalbuddy.live/api/mail/inbound\nHeader: x-mail-webhook-secret',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: primaryText,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'In Cloudflare → Email → Email Routing → Email Workers, bind support@festivalbuddy.live to the worker so incoming emails appear in Inbox right here (and optionally still forward to your Fontys inbox).',
+                style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.45),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatMailTimestamp(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return iso;
+    final y = parsed.year;
+    final m = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final mm = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  Widget _buildMailSection(BuildContext context, bool isMobile) {
+    final isDark = _isDarkMode;
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final surfaceBg =
+        isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    const accent = Color(0xFF7C3AED);
+
+    final selectedEmail = _adminEmails.cast<Map<String, dynamic>?>().firstWhere(
+          (e) => e?['id'] == _selectedEmailId,
+          orElse: () => null,
+        );
+
+    Widget buildFolderChip(String id, String label) {
+      final active = _mailFolder == id;
+      return ChoiceChip(
+        label: Text(label),
+        selected: active,
+        selectedColor: accent.withValues(alpha: isDark ? 0.35 : 0.16),
+        labelStyle: TextStyle(
+          fontSize: 12.5,
+          fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+          color: active ? accent : secondaryText,
+        ),
+        onSelected: (_) {
+          setState(() {
+            _mailFolder = id;
+            _selectedEmailId = null;
+          });
+          _loadAdminEmails();
+        },
+      );
+    }
+
+    Widget buildEmailListPane() {
+      if (_mailLoading && _adminEmails.isEmpty) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (_mailError != null && _adminEmails.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    color: Colors.redAccent, size: 36),
+                const SizedBox(height: 10),
+                Text(
+                  _mailError!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: secondaryText),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _loadAdminEmails,
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      if (_adminEmails.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.mark_email_unread_outlined,
+                    size: 46, color: secondaryText.withValues(alpha: 0.6)),
+                const SizedBox(height: 12),
+                Text(
+                  _mailFolder == 'inbox'
+                      ? 'No received messages yet'
+                      : _mailFolder == 'sent'
+                          ? 'No sent messages yet'
+                          : 'Your WebMail inbox is empty',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: primaryText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Send a message from support@festivalbuddy.live or noreply@festivalbuddy.live using Compose.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: secondaryText),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return ListView.separated(
+        itemCount: _adminEmails.length,
+        separatorBuilder: (_, _) => Divider(height: 1, color: borderColor),
+        itemBuilder: (ctx, i) {
+          final mail = _adminEmails[i];
+          final id = mail['id'] as String? ?? '';
+          final isInbound = mail['direction'] == 'inbound';
+          final isUnread = isInbound && (mail['is_read'] == 0);
+          final isSelected = id == _selectedEmailId;
+          final mailbox = (mail['mailbox'] as String?) ?? 'support@festivalbuddy.live';
+          final peer = isInbound
+              ? (mail['from_address'] as String? ?? 'Unknown sender')
+              : (mail['to_address'] as String? ?? 'Unknown recipient');
+          final subject = (mail['subject'] as String?) ?? '(No Subject)';
+          final preview = ((mail['text_body'] as String?) ?? '')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+
+          return Material(
+            color: isSelected
+                ? accent.withValues(alpha: isDark ? 0.22 : 0.10)
+                : isUnread
+                    ? accent.withValues(alpha: isDark ? 0.09 : 0.04)
+                    : Colors.transparent,
+            child: InkWell(
+              onTap: () async {
+                setState(() => _selectedEmailId = id);
+                if (isUnread) {
+                  setState(() {
+                    mail['is_read'] = 1;
+                    if (_unreadMailCount > 0) _unreadMailCount--;
+                  });
+                  await ApiService.setAdminEmailRead(id, isRead: true);
+                }
+              },
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          isInbound
+                              ? Icons.call_received_rounded
+                              : Icons.call_made_rounded,
+                          size: 14,
+                          color: isInbound
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFF7C3AED),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            peer,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight:
+                                  isUnread ? FontWeight.w800 : FontWeight.w600,
+                              color: primaryText,
+                            ),
+                          ),
+                        ),
+                        if (isUnread)
+                          Container(
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(left: 6),
+                            decoration: const BoxDecoration(
+                              color: accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subject,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight:
+                            isUnread ? FontWeight.w800 : FontWeight.w700,
+                        color: primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: mailbox.startsWith('noreply@')
+                                ? Colors.amber.withValues(alpha: 0.16)
+                                : accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            mailbox.startsWith('noreply@')
+                                ? 'noreply@'
+                                : 'support@',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: mailbox.startsWith('noreply@')
+                                  ? Colors.amber.shade700
+                                  : accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            preview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: secondaryText),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _formatMailTimestamp(mail['created_at'] as String?),
+                          style: TextStyle(fontSize: 10.5, color: secondaryText),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    Widget buildDetailPane(Map<String, dynamic>? mail) {
+      if (mail == null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.mail_outline_rounded,
+                  size: 48, color: secondaryText.withValues(alpha: 0.45)),
+              const SizedBox(height: 12),
+              Text(
+                'Select a message to read or reply',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: secondaryText,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      final id = mail['id'] as String? ?? '';
+      final isInbound = mail['direction'] == 'inbound';
+      final isRead = mail['is_read'] != 0;
+      final fromAddr = (mail['from_address'] as String?) ?? '';
+      final toAddr = (mail['to_address'] as String?) ?? '';
+      final subject = (mail['subject'] as String?) ?? '(No Subject)';
+      final body = (mail['text_body'] as String?) ?? '';
+      final mailbox = (mail['mailbox'] as String?) ?? 'support@festivalbuddy.live';
+      final sentBy = mail['sent_by_admin'] as String?;
+      final msgId = mail['message_id'] as String?;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              border: Border(bottom: BorderSide(color: borderColor)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (isMobile)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => setState(() => _selectedEmailId = null),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text('Back to messages'),
+                    ),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        subject,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: primaryText,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        if (isInbound)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: accent,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.reply_rounded, size: 16),
+                            label: const Text('Reply'),
+                            onPressed: () {
+                              final replySubj = subject
+                                      .toLowerCase()
+                                      .startsWith('re:')
+                                  ? subject
+                                  : 'Re: $subject';
+                              final emailMatch = RegExp(
+                                      r'([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})')
+                                  .firstMatch(fromAddr);
+                              final replyAddr =
+                                  emailMatch?.group(1) ?? fromAddr;
+                              _showComposeEmailDialog(
+                                initialFrom: 'support@festivalbuddy.live',
+                                initialTo: replyAddr,
+                                initialSubject: replySubj,
+                                initialBody: '\n\n--- Original Message ---\nFrom: $fromAddr\nDate: ${_formatMailTimestamp(mail['created_at'] as String?)}\n\n$body',
+                                inReplyTo: msgId,
+                              );
+                            },
+                          ),
+                        if (isInbound)
+                          IconButton(
+                            tooltip:
+                                isRead ? 'Mark as unread' : 'Mark as read',
+                            icon: Icon(
+                              isRead
+                                  ? Icons.mark_email_unread_outlined
+                                  : Icons.mark_email_read_outlined,
+                              color: secondaryText,
+                            ),
+                            onPressed: () async {
+                              final nextRead = !isRead;
+                              final ok = await ApiService.setAdminEmailRead(id,
+                                  isRead: nextRead);
+                              if (ok && mounted) {
+                                setState(() {
+                                  mail['is_read'] = nextRead ? 1 : 0;
+                                  _unreadMailCount = (_unreadMailCount +
+                                          (nextRead ? -1 : 1))
+                                      .clamp(0, 9999);
+                                });
+                              }
+                            },
+                          ),
+                        IconButton(
+                          tooltip: 'Delete message',
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              color: Colors.redAccent),
+                          onPressed: () async {
+                            final ok = await ApiService.deleteAdminEmail(id);
+                            if (ok && mounted) {
+                              setState(() {
+                                if (isInbound && !isRead && _unreadMailCount > 0) {
+                                  _unreadMailCount--;
+                                }
+                                _adminEmails.removeWhere((e) => e['id'] == id);
+                                _selectedEmailId = null;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Text(
+                      'From: $fromAddr',
+                      style: TextStyle(fontSize: 12.5, color: primaryText),
+                    ),
+                    Text(
+                      'To: $toAddr',
+                      style: TextStyle(fontSize: 12.5, color: secondaryText),
+                    ),
+                    Text(
+                      _formatMailTimestamp(mail['created_at'] as String?),
+                      style: TextStyle(fontSize: 12, color: secondaryText),
+                    ),
+                    if (sentBy != null && sentBy.isNotEmpty)
+                      Text(
+                        'Sent by: $sentBy ($mailbox)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: SelectableText(
+                body.isNotEmpty ? body : '(No plain-text message body)',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
+                  color: primaryText,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Mail Toolbar
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                buildFolderChip('inbox', 'Inbox${_unreadMailCount > 0 ? " ($_unreadMailCount)" : ""}'),
+                buildFolderChip('sent', 'Sent'),
+                buildFolderChip('all', 'All'),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: isMobile ? 200 : 250,
+                  height: 40,
+                  child: TextField(
+                    controller: _mailSearchCtrl,
+                    onSubmitted: (val) {
+                      setState(() => _mailSearchQuery = val.trim());
+                      _loadAdminEmails();
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Search mail...',
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      suffixIcon: _mailSearchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              onPressed: () {
+                                _mailSearchCtrl.clear();
+                                setState(() => _mailSearchQuery = '');
+                                _loadAdminEmails();
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh mailbox',
+                  onPressed: _loadAdminEmails,
+                  icon: _mailLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showInboundMailSetupDialog,
+                  icon: Icon(
+                    _inboundMailConfigured
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.settings_outlined,
+                    size: 17,
+                    color: _inboundMailConfigured
+                        ? const Color(0xFF10B981)
+                        : accent,
+                  ),
+                  label: Text(isMobile ? 'Setup' : 'Inbound Setup'),
+                ),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => _showComposeEmailDialog(),
+                  icon: const Icon(Icons.edit_rounded, size: 17),
+                  label: const Text('Compose'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // Master-Detail Mail Box Container
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: isMobile
+                ? (selectedEmail == null
+                    ? buildEmailListPane()
+                    : buildDetailPane(selectedEmail))
+                : Row(
+                    children: [
+                      SizedBox(width: 350, child: buildEmailListPane()),
+                      VerticalDivider(width: 1, color: borderColor),
+                      Expanded(child: buildDetailPane(selectedEmail)),
+                    ],
+                  ),
+          ),
+        ),
+      ],
     );
   }
 

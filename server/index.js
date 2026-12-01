@@ -2,6 +2,7 @@ const express = require('express');
 const session = require('express-session');
 const argon2 = require('argon2');
 const nodemailer = require('nodemailer');
+const { simpleParser } = require('mailparser');
 const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
@@ -492,6 +493,26 @@ async function ensureDbInitialized() {
           verified_at INTEGER,
           used INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL
+        )
+      `);
+
+      // 11. Web Admin Inbox & Outbound Mail Table (support@ & noreply@festivalbuddy.live)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS admin_emails (
+          id TEXT PRIMARY KEY,
+          direction TEXT NOT NULL CHECK (direction IN ('inbound', 'outbound')),
+          mailbox TEXT NOT NULL DEFAULT 'support@festivalbuddy.live',
+          from_address TEXT NOT NULL,
+          to_address TEXT NOT NULL,
+          reply_to TEXT,
+          subject TEXT NOT NULL DEFAULT '(No Subject)',
+          text_body TEXT NOT NULL DEFAULT '',
+          html_body TEXT,
+          message_id TEXT,
+          in_reply_to TEXT,
+          sent_by_admin TEXT,
+          is_read INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `);
 
@@ -2264,6 +2285,319 @@ app.post('/api/auth/reset-password', async (req, res) => {
   } catch (error) {
     console.error('Reset password failed:', error.code || error.message || 'UNKNOWN');
     return res.status(500).json({ error: 'Could not reset password.' });
+  }
+});
+
+// ============================================================================
+// 6B. WEB ADMIN MAILBOX ROUTES (`/api/admin/mail/*` & `/api/mail/inbound`)
+// Receive via support@festivalbuddy.live & send from support@ or noreply@
+// ============================================================================
+const ALLOWED_ADMIN_MAILBOXES = {
+  'support@festivalbuddy.live': {
+    from: 'Festival Buddy Support <support@festivalbuddy.live>',
+    replyTo: 'support@festivalbuddy.live',
+  },
+  'noreply@festivalbuddy.live': {
+    from: 'Festival Buddy <noreply@festivalbuddy.live>',
+    replyTo: 'support@festivalbuddy.live',
+  },
+};
+
+function escapeHtmlText(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function secretsMatchConstantTime(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) {
+    return false;
+  }
+  const bufA = Buffer.from(provided, 'utf8');
+  const bufB = Buffer.from(expected, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+// List inbox / sent / all emails for Web Admin Panel
+app.get('/api/admin/mail', requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const folder = String(req.query.folder || 'all').toLowerCase();
+    const query = String(req.query.q || '').trim().toLowerCase();
+
+    const conditions = [];
+    const params = [];
+
+    if (folder === 'inbox') {
+      conditions.push(`direction = 'inbound'`);
+    } else if (folder === 'sent') {
+      conditions.push(`direction = 'outbound'`);
+    }
+
+    if (query) {
+      const like = `%${query}%`;
+      conditions.push(
+        `(LOWER(from_address) LIKE ? OR LOWER(to_address) LIKE ? OR LOWER(subject) LIKE ? OR LOWER(text_body) LIKE ?)`
+      );
+      params.push(like, like, like, like);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const emails = await dbAll(
+      `SELECT id, direction, mailbox, from_address, to_address, reply_to, subject,
+              text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at
+       FROM admin_emails
+       ${whereClause}
+       ORDER BY created_at DESC, rowid DESC
+       LIMIT 150`,
+      params
+    );
+
+    const unreadRow = await dbGet(
+      `SELECT COUNT(*) AS count FROM admin_emails WHERE direction = 'inbound' AND is_read = 0`
+    );
+
+    return res.status(200).json({
+      emails,
+      unreadCount: Number(unreadRow?.count || 0),
+      inboundConfigured: Boolean(process.env.MAIL_WEBHOOK_SECRET),
+    });
+  } catch (error) {
+    console.error('Fetch admin mail failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not load mailbox.' });
+  }
+});
+
+// Send outbound email from support@festivalbuddy.live or noreply@festivalbuddy.live
+app.post('/api/admin/mail/send', requireRole('admin'), async (req, res) => {
+  const { fromMailbox, to, subject, body, inReplyTo } = req.body || {};
+
+  const cleanMailbox = String(fromMailbox || 'support@festivalbuddy.live')
+    .trim()
+    .toLowerCase();
+  const senderConfig = ALLOWED_ADMIN_MAILBOXES[cleanMailbox];
+  if (!senderConfig) {
+    return res.status(400).json({
+      error: 'Sender must be support@festivalbuddy.live or noreply@festivalbuddy.live.',
+    });
+  }
+
+  if (typeof to !== 'string' || !to.trim()) {
+    return res.status(400).json({ error: 'Recipient email address is required.' });
+  }
+
+  const recipients = to
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (recipients.length === 0 || recipients.length > 10) {
+    return res.status(400).json({ error: 'Enter 1 to 10 valid recipient email addresses.' });
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  for (const addr of recipients) {
+    if (addr.length > 254 || !emailRegex.test(addr)) {
+      return res.status(400).json({ error: `Invalid recipient email address: ${addr}` });
+    }
+  }
+
+  const cleanSubject = typeof subject === 'string' ? subject.trim() : '';
+  const cleanBody = typeof body === 'string' ? body.trim() : '';
+  if (!cleanSubject || cleanSubject.length > 200) {
+    return res.status(400).json({ error: 'Subject is required (max 200 characters).' });
+  }
+  if (!cleanBody || cleanBody.length > 20000) {
+    return res.status(400).json({ error: 'Email message body is required (max 20,000 characters).' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const htmlBody = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #0f172a; line-height: 1.6;">
+        <div style="border-bottom: 2px solid #7c3aed; padding-bottom: 12px; margin-bottom: 18px;">
+          <strong style="font-size: 16px; color: #7c3aed;">Festival Buddy</strong>
+        </div>
+        <div style="white-space: pre-wrap; font-size: 14px;">${escapeHtmlText(cleanBody)}</div>
+        <div style="margin-top: 28px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+          Sent via ${cleanMailbox} • festivalbuddy.live
+        </div>
+      </div>
+    `.trim();
+
+    const mailOptions = {
+      from: senderConfig.from,
+      replyTo: senderConfig.replyTo,
+      to: recipients.join(', '),
+      subject: cleanSubject,
+      text: cleanBody,
+      html: htmlBody,
+    };
+    if (typeof inReplyTo === 'string' && inReplyTo.trim()) {
+      mailOptions.inReplyTo = inReplyTo.trim();
+      mailOptions.references = inReplyTo.trim();
+    }
+
+    const info = await mailTransporter.sendMail(mailOptions);
+    const id = randomUUID();
+    const adminActor =
+      req.authUser?.name || req.authUser?.username || 'Admin';
+    const createdAt = new Date().toISOString();
+
+    await dbRun(
+      `INSERT INTO admin_emails
+       (id, direction, mailbox, from_address, to_address, reply_to, subject,
+        text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at)
+       VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [
+        id,
+        cleanMailbox,
+        senderConfig.from,
+        recipients.join(', '),
+        senderConfig.replyTo,
+        cleanSubject,
+        cleanBody,
+        htmlBody,
+        info?.messageId || null,
+        typeof inReplyTo === 'string' && inReplyTo.trim() ? inReplyTo.trim() : null,
+        adminActor,
+        createdAt,
+      ]
+    );
+
+    const savedEmail = await dbGet(
+      `SELECT id, direction, mailbox, from_address, to_address, reply_to, subject,
+              text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at
+       FROM admin_emails WHERE id = ?`,
+      [id]
+    );
+
+    logSecurityEvent('admin_email_sent', req.authUser?.id || null);
+    return res.status(201).json({
+      ok: true,
+      message: `Email sent from ${cleanMailbox} to ${recipients.join(', ')}.`,
+      email: savedEmail,
+    });
+  } catch (error) {
+    console.error('Send admin email failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(502).json({
+      error: 'Could not deliver email right now. Please check server mail logs.',
+    });
+  }
+});
+
+// Mark email read/unread
+app.patch('/api/admin/mail/:id/read', requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const isRead = req.body?.isRead === false ? 0 : 1;
+    await dbRun(`UPDATE admin_emails SET is_read = ? WHERE id = ?`, [
+      isRead,
+      req.params.id,
+    ]);
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not update read state.' });
+  }
+});
+
+// Delete email
+app.delete('/api/admin/mail/:id', requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    await dbRun(`DELETE FROM admin_emails WHERE id = ?`, [req.params.id]);
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not delete email.' });
+  }
+});
+
+// Cloudflare Email Worker inbound webhook for support@festivalbuddy.live
+app.post('/api/mail/inbound', async (req, res) => {
+  const configuredSecret = process.env.MAIL_WEBHOOK_SECRET || '';
+  if (!configuredSecret) {
+    return res.status(503).json({
+      error: 'Inbound mail webhook is not configured yet on server.',
+    });
+  }
+
+  const providedSecret = req.headers['x-mail-webhook-secret'];
+  if (!secretsMatchConstantTime(String(providedSecret || ''), configuredSecret)) {
+    return res.status(401).json({ error: 'Invalid webhook secret.' });
+  }
+
+  try {
+    await ensureDbInitialized();
+    const body = req.body || {};
+    let fromAddr = typeof body.from === 'string' ? body.from.trim() : '';
+    let toAddr = typeof body.to === 'string' ? body.to.trim() : '';
+    let replyToAddr = null;
+    let subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+    let textBody = typeof body.text === 'string' ? body.text : '';
+    let htmlBody = typeof body.html === 'string' ? body.html : null;
+    let messageId = typeof body.messageId === 'string' ? body.messageId : null;
+    let inReplyTo = typeof body.inReplyTo === 'string' ? body.inReplyTo : null;
+
+    if (typeof body.raw === 'string' && body.raw.trim()) {
+      const parsed = await simpleParser(body.raw);
+      fromAddr = parsed.from?.text || fromAddr;
+      toAddr = parsed.to?.text || toAddr;
+      replyToAddr = parsed.replyTo?.text || null;
+      subject = (parsed.subject || subject || '(No Subject)').trim();
+      textBody =
+        (parsed.text && parsed.text.trim()) ||
+        (typeof parsed.html === 'string'
+          ? parsed.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+          : '');
+      htmlBody = typeof parsed.html === 'string' ? parsed.html : null;
+      messageId = parsed.messageId || messageId;
+      inReplyTo =
+        (typeof parsed.inReplyTo === 'string' ? parsed.inReplyTo : null) ||
+        inReplyTo;
+    }
+
+    if (!fromAddr) fromAddr = 'unknown@sender';
+    if (!toAddr) toAddr = 'support@festivalbuddy.live';
+    if (!subject) subject = '(No Subject)';
+    if (!textBody && htmlBody) {
+      textBody = htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    const mailbox = toAddr.toLowerCase().includes('noreply@festivalbuddy.live')
+      ? 'noreply@festivalbuddy.live'
+      : 'support@festivalbuddy.live';
+
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+    await dbRun(
+      `INSERT INTO admin_emails
+       (id, direction, mailbox, from_address, to_address, reply_to, subject,
+        text_body, html_body, message_id, in_reply_to, sent_by_admin, is_read, created_at)
+       VALUES (?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
+      [
+        id,
+        mailbox,
+        fromAddr.slice(0, 320),
+        toAddr.slice(0, 320),
+        replyToAddr ? replyToAddr.slice(0, 320) : null,
+        subject.slice(0, 300),
+        textBody.slice(0, 50000),
+        htmlBody ? htmlBody.slice(0, 100000) : null,
+        messageId,
+        inReplyTo,
+        createdAt,
+      ]
+    );
+
+    logSecurityEvent('inbound_email_received');
+    return res.status(201).json({ ok: true, id });
+  } catch (error) {
+    console.error('Inbound mail webhook failed:', error.code || error.message || 'UNKNOWN');
+    return res.status(500).json({ error: 'Could not process inbound email.' });
   }
 });
 

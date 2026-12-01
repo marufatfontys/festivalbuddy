@@ -743,4 +743,134 @@ User question: $message
       );
     }
   }
+
+  static Future<
+      ({
+        bool ok,
+        List<Map<String, dynamic>> emails,
+        int unreadCount,
+        bool inboundConfigured,
+        String? error,
+      })> fetchAdminEmails({
+    String folder = 'all',
+    String query = '',
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail').replace(
+        queryParameters: {
+          'folder': folder,
+          if (query.trim().isNotEmpty) 'q': query.trim(),
+        },
+      );
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map<String, dynamic>) {
+        final rawList = (decoded['emails'] as List<dynamic>? ?? []);
+        final emails = rawList
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        return (
+          ok: true,
+          emails: emails,
+          unreadCount: (decoded['unreadCount'] as num?)?.toInt() ?? 0,
+          inboundConfigured: decoded['inboundConfigured'] == true,
+          error: null,
+        );
+      }
+      final errMsg = decoded is Map<String, dynamic>
+          ? (decoded['error'] as String?) ?? 'Could not load mailbox.'
+          : 'Could not load mailbox.';
+      return (
+        ok: false,
+        emails: <Map<String, dynamic>>[],
+        unreadCount: 0,
+        inboundConfigured: false,
+        error: errMsg,
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        emails: <Map<String, dynamic>>[],
+        unreadCount: 0,
+        inboundConfigured: false,
+        error: 'Could not reach server. Please check your connection.',
+      );
+    }
+  }
+
+  static Future<({bool ok, String? error, Map<String, dynamic>? email})>
+      sendAdminEmail({
+    required String fromMailbox,
+    required String to,
+    required String subject,
+    required String body,
+    String? inReplyTo,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail/send');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'fromMailbox': fromMailbox.trim(),
+              'to': to.trim(),
+              'subject': subject.trim(),
+              'body': body.trim(),
+              if (inReplyTo != null && inReplyTo.trim().isNotEmpty)
+                'inReplyTo': inReplyTo.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final decoded = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          decoded is Map<String, dynamic>) {
+        final emailMap = decoded['email'] is Map
+            ? Map<String, dynamic>.from(decoded['email'] as Map)
+            : null;
+        return (ok: true, error: null, email: emailMap);
+      }
+      final errMsg = decoded is Map<String, dynamic>
+          ? (decoded['error'] as String?) ?? 'Could not send email.'
+          : 'Could not send email.';
+      return (ok: false, error: errMsg, email: null);
+    } catch (_) {
+      return (
+        ok: false,
+        error: 'Could not reach server. Please check your connection.',
+        email: null,
+      );
+    }
+  }
+
+  static Future<bool> setAdminEmailRead(String id, {bool isRead = true}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail/$id/read');
+      final response = await http
+          .patch(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'isRead': isRead}),
+          )
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteAdminEmail(String id) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/admin/mail/$id');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 }
