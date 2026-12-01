@@ -60,7 +60,17 @@ class ArcadeStyle {
     return Theme.of(context).brightness == Brightness.dark ? green : daylightGreen;
   }
 
-  /// App Typography Style using 'AtkinsonHyperlegible' across the entire app
+  static String activeFontFamily = 'Jersey10';
+
+  /// Maps 'Futura' to the bundled 'Jost' geometric font so iOS, Android, and
+  /// Web render identically instead of iOS substituting Apple's system Futura.
+  static String get resolvedFontFamily =>
+      activeFontFamily == 'Futura' ? 'Jost' : activeFontFamily;
+
+  static List<String> get activeFontFallback =>
+      const ['Helvetica Neue', 'Arial', 'sans-serif'];
+
+  /// App Typography Style using the active user-selected font across the entire app
   static TextStyle pixel({
     double fontSize = 12.0,
     Color color = Colors.white,
@@ -69,10 +79,10 @@ class ArcadeStyle {
     double? height,
     List<Shadow>? shadows,
   }) {
-    final adjustedSize = fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0;
+    final adjustedSize = (fontSize <= 9.0 ? fontSize + 1.5 : fontSize + 1.0) + 4.0;
     return TextStyle(
-      fontFamily: 'AtkinsonHyperlegible',
-      fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
+      fontFamily: resolvedFontFamily,
+      fontFamilyFallback: activeFontFallback,
       fontSize: adjustedSize,
       color: color,
       fontWeight: fontWeight == FontWeight.normal ? FontWeight.w600 : fontWeight,
@@ -82,7 +92,7 @@ class ArcadeStyle {
     );
   }
 
-  /// Clean, readable body text style using 'AtkinsonHyperlegible'
+  /// Clean, readable body text style using the active font (+4 base size boost)
   static TextStyle body({
     double fontSize = 13.0,
     Color color = Colors.white,
@@ -90,9 +100,9 @@ class ArcadeStyle {
     double? height,
   }) {
     return TextStyle(
-      fontFamily: 'AtkinsonHyperlegible',
-      fontFamilyFallback: const ['Helvetica Neue', 'Arial', 'sans-serif'],
-      fontSize: fontSize,
+      fontFamily: resolvedFontFamily,
+      fontFamilyFallback: activeFontFallback,
+      fontSize: fontSize + 4.0,
       color: color,
       fontWeight: fontWeight,
       height: height ?? 1.45,

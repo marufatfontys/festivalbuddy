@@ -5,6 +5,23 @@ import 'package:flutter/material.dart';
 
 final Map<String, Uint8List> _base64ImageCache = {};
 
+/// Decodes and caches base64 data URIs or raw base64 strings in memory so
+/// repeated widget rebuilds and animations never re-decode images on the UI thread.
+Uint8List? decodeBase64Cached(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final key = raw.trim();
+  final cached = _base64ImageCache[key];
+  if (cached != null) return cached;
+  try {
+    final base64String = key.contains(',') ? key.split(',').last : key;
+    final bytes = base64Decode(base64String);
+    _base64ImageCache[key] = bytes;
+    return bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Robust universal widget for displaying festival banner images.
 /// Safely handles:
 /// - Base64 Data URIs (`data:image/...;base64,...` and `data:application/octet-stream;base64,...`)

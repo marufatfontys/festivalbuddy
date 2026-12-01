@@ -1,7 +1,12 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
 import '../services/api_service.dart';
 import '../services/app_state.dart';
+import '../widgets/ai_buddy_avatar.dart';
 import '../widgets/festival_banner_image.dart';
 import '../theme/figma_assets.dart';
 
@@ -17,39 +22,221 @@ class WebAdminDashboardScreen extends StatefulWidget {
   State<WebAdminDashboardScreen> createState() => _WebAdminDashboardScreenState();
 }
 
-class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
-  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs
+class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
+    with SingleTickerProviderStateMixin {
+  int _selectedNavIndex = 0; // 0: Overview, 1: Festivals, 2: Organizers, 3: Announcements, 4: Reports, 5: Audit Logs, 6: Mail, 7: My Profile
   String _festivalSearchQuery = '';
   String _organizerFilter = 'All';
   bool _isDarkMode = false; // Default: clean, professional enterprise light theme
 
+  // WebMail State (support@ & noreply@festivalbuddy.live)
+  List<Map<String, dynamic>> _adminEmails = [];
+  bool _mailLoading = false;
+  String? _mailError;
+  String _mailFolder = 'all'; // 'all', 'inbox', 'sent'
+  String _mailSearchQuery = '';
+  String? _selectedEmailId;
+  int _unreadMailCount = 0;
+  bool _inboundMailConfigured = false;
+  final _mailSearchCtrl = TextEditingController();
+
+  // Animated Mobile Side Menu Controller
+  late final AnimationController _mobileMenuController;
+  bool _isMobileMenuOpen = false;
+
+  // Admin Login / Forgot Password & Welcome Greeting State
+  bool _isCheckingSession = true;
+  bool _isForgotPasswordMode = false;
+  bool _forgotCodeSent = false;
+  bool _authLoading = false;
+  String? _authError;
+  String? _authSuccessMessage;
+  bool _obscurePassword = true;
+  bool _obscureNewPassword = true;
+  bool _obscureConfirmPassword = true;
+  String? _welcomeGreetingName;
+
+  final _loginIdentifierCtrl = TextEditingController();
+  final _loginPasswordCtrl = TextEditingController();
+  final _forgotIdentifierCtrl = TextEditingController();
+  final _forgotCodeCtrl = TextEditingController();
+  final _forgotNewPasswordCtrl = TextEditingController();
+  final _forgotConfirmPasswordCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
-    _refreshBackendData();
+    _mobileMenuController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
+    _bootstrapAdminSession();
   }
 
-  void _refreshBackendData() async {
-    // Sync backend festivals & organizers
-    await ApiService.fetchFestivals();
-    final remoteOrganizers = await ApiService.fetchOrganizers();
-    if (mounted && remoteOrganizers.isNotEmpty) {
-      for (final org in remoteOrganizers) {
-        final email = org['email'] as String?;
-        final isApproved = org['isApproved'] == true || org['isApproved'] == 1;
-        final status = org['status'] as String? ?? (isApproved ? 'Approved' : 'Pending Review');
-        if (email != null) {
-          widget.appState.setOrganizerApproval(email, approved: isApproved, note: status);
-        }
-      }
+  @override
+  void dispose() {
+    _mobileMenuController.dispose();
+    _mailSearchCtrl.dispose();
+    _loginIdentifierCtrl.dispose();
+    _loginPasswordCtrl.dispose();
+    _forgotIdentifierCtrl.dispose();
+    _forgotCodeCtrl.dispose();
+    _forgotNewPasswordCtrl.dispose();
+    _forgotConfirmPasswordCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openMobileMenu() {
+    if (_isMobileMenuOpen) return;
+    setState(() => _isMobileMenuOpen = true);
+    _mobileMenuController.forward();
+  }
+
+  void _closeMobileMenu() {
+    if (!_isMobileMenuOpen && _mobileMenuController.isDismissed) return;
+    _mobileMenuController.reverse().whenComplete(() {
+      if (mounted) setState(() => _isMobileMenuOpen = false);
+    });
+  }
+
+  void _toggleMobileMenu() {
+    if (_isMobileMenuOpen) {
+      _closeMobileMenu();
+    } else {
+      _openMobileMenu();
     }
+  }
+
+  Future<void> _bootstrapAdminSession() async {
+    final restored = await widget.appState.restoreAdminSession();
+    if (!mounted) return;
+    setState(() => _isCheckingSession = false);
+    if (restored) {
+      await widget.appState.refreshFromBackend();
+      await _loadAdminEmails();
+    }
+  }
+
+  Future<void> _loadAdminEmails({bool silent = false}) async {
+    if (!mounted) return;
+    if (!silent) {
+      setState(() {
+        _mailLoading = true;
+        _mailError = null;
+      });
+    }
+    final res = await ApiService.fetchAdminEmails(
+      folder: _mailFolder,
+      query: _mailSearchQuery,
+    );
+    if (!mounted) return;
+    setState(() {
+      _mailLoading = false;
+      if (res.ok) {
+        _adminEmails = res.emails;
+        _unreadMailCount = res.unreadCount;
+        _inboundMailConfigured = res.inboundConfigured;
+        _mailError = null;
+        if (_selectedEmailId != null &&
+            !_adminEmails.any((e) => e['id'] == _selectedEmailId)) {
+          _selectedEmailId = null;
+        }
+      } else if (!silent) {
+        _mailError = res.error ?? 'Could not load mailbox.';
+      }
+    });
+  }
+
+  String? _validateStrongPassword(String password) {
+    if (password.length < 9 ||
+        password.length > 128 ||
+        !RegExp(r'[A-Z]').hasMatch(password) ||
+        !RegExp(r'[a-z]').hasMatch(password) ||
+        !RegExp(r'[^A-Za-z0-9\s]').hasMatch(password)) {
+      return 'Password must be 9–128 characters with uppercase, lowercase, and a special character.';
+    }
+    return null;
+  }
+
+  Future<void> _handleAdminLogin() async {
+    final identifier = _loginIdentifierCtrl.text.trim();
+    final password = _loginPasswordCtrl.text;
+    if (identifier.isEmpty) {
+      setState(() {
+        _authError = 'Please enter your admin username or email.';
+        _authSuccessMessage = null;
+      });
+      return;
+    }
+    if (password.isEmpty) {
+      setState(() {
+        _authError = 'Please enter your password.';
+        _authSuccessMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _authLoading = true;
+      _authError = null;
+      _authSuccessMessage = null;
+    });
+
+    final err = await widget.appState.loginAdminWithBackend(
+      identifier: identifier,
+      password: password,
+    );
+    if (!mounted) return;
+
+    if (err != null) {
+      setState(() {
+        _authLoading = false;
+        _authError = err;
+      });
+      return;
+    }
+
+    TextInput.finishAutofillContext(shouldSave: true);
+    _loginPasswordCtrl.clear();
+    setState(() {
+      _authLoading = false;
+      _authError = null;
+      _authSuccessMessage = null;
+      _isForgotPasswordMode = false;
+      _welcomeGreetingName =
+          widget.appState.adminName ?? widget.appState.adminUsername ?? 'Admin';
+    });
+    _loadAdminEmails(silent: true);
+  }
+
+  Future<void> _handleAdminLogout() async {
+    _mobileMenuController.reset();
+    setState(() {
+      _isMobileMenuOpen = false;
+      _welcomeGreetingName = null;
+      _isForgotPasswordMode = false;
+      _forgotCodeSent = false;
+      _authError = null;
+      _authSuccessMessage = null;
+      _adminEmails = [];
+      _unreadMailCount = 0;
+      _selectedEmailId = null;
+      _loginPasswordCtrl.clear();
+    });
+    await widget.appState.logoutAdmin();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = _isDarkMode;
     final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 768;
+    final isDesktop = screenWidth >= 1024;
     final isWide = screenWidth >= 900;
+    if (!isMobile && _isMobileMenuOpen) {
+      _isMobileMenuOpen = false;
+      _mobileMenuController.value = 0.0;
+    }
 
     return Theme(
       data: isDark
@@ -57,9 +244,34 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               scaffoldBackgroundColor: const Color(0xFF0F172A),
               cardColor: const Color(0xFF1E293B),
               dividerColor: const Color(0xFF334155),
-              colorScheme: ColorScheme.dark(
-                primary: const Color(0xFF7C3AED),
-                surface: const Color(0xFF1E293B),
+              colorScheme: const ColorScheme.dark(
+                primary: Color(0xFF7C3AED),
+                secondary: Color(0xFFFF2E93),
+                surface: Color(0xFF1E293B),
+              ),
+              cardTheme: CardThemeData(
+                elevation: 0,
+                color: const Color(0xFF1E293B),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFF334155), width: 1.2),
+                ),
+              ),
+              inputDecorationTheme: InputDecorationTheme(
+                filled: true,
+                fillColor: const Color(0xFF0F172A),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF334155)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF334155)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 1.6),
+                ),
               ),
             )
           : ThemeData.light().copyWith(
@@ -68,30 +280,758 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               dividerColor: const Color(0xFFE2E8F0),
               colorScheme: const ColorScheme.light(
                 primary: Color(0xFF7C3AED),
+                secondary: Color(0xFFFF2E93),
                 surface: Colors.white,
+              ),
+              cardTheme: CardThemeData(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
+                ),
+              ),
+              inputDecorationTheme: InputDecorationTheme(
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 1.6),
+                ),
               ),
             ),
       child: Builder(
         builder: (ctx) {
           final currentTheme = Theme.of(ctx);
+          final bgColor =
+              isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+
+          if (_isCheckingSession) {
+            return Scaffold(
+              backgroundColor: bgColor,
+              body: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: Color(0xFF7C3AED)),
+                    SizedBox(height: 14),
+                    Text(
+                      'Verifying administrator session...',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          if (!widget.appState.isAdminAuthenticated) {
+            return _buildAdminAuthScreen(ctx, isDark, isMobile);
+          }
+
+          final adminDisplayName = widget.appState.adminName ??
+              widget.appState.adminUsername ??
+              'Admin';
+          final adminUsername = widget.appState.adminUsername ?? 'admin';
+          final adminEmail =
+              widget.appState.adminEmail ?? 'admin@festivalbuddy.live';
+          final avatarInitial =
+              adminDisplayName.isNotEmpty ? adminDisplayName[0].toUpperCase() : 'A';
+
           return Scaffold(
-            backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-            body: Row(
-              children: [
-                // Left Sidebar for Admin Navigation
-                NavigationRail(
-                  backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                  extended: isWide,
-                  selectedIndex: _selectedNavIndex,
-                  onDestinationSelected: (idx) => setState(() => _selectedNavIndex = idx),
-                  leading: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
+            backgroundColor: bgColor,
+            body: SafeArea(
+              child: Stack(
+                children: [
+                  Row(
+                    children: [
+                      if (!isMobile) ...[
+                        // Left Sidebar for Tablet / Desktop Navigation
+                        NavigationRail(
+                          backgroundColor:
+                              isDark ? const Color(0xFF1E293B) : Colors.white,
+                          extended: isDesktop,
+                          selectedIndex: _selectedNavIndex,
+                          onDestinationSelected: (idx) {
+                            setState(() => _selectedNavIndex = idx);
+                            if (idx == 6) {
+                              _loadAdminEmails();
+                            }
+                          },
+                          leading: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 36,
+                                  height: 36,
+                                  child: buildFestivalBannerImage(
+                                    FigmaAssets.buddyLogoDataUri,
+                                    fit: BoxFit.contain,
+                                    fallbackWidget: Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF7C3AED),
+                                            Color(0xFFFF2E93)
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: const Icon(Icons.shield_rounded,
+                                          color: Colors.white, size: 22),
+                                    ),
+                                  ),
+                                ),
+                                if (isDesktop) ...[
+                                  const SizedBox(width: 12),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Festival Buddy',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 16,
+                                          color: isDark
+                                              ? Colors.white
+                                              : const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                      Text(
+                                        'Enterprise Admin Console',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: currentTheme
+                                              .colorScheme.primary,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          trailing: Expanded(
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 20),
+                                child: IconButton(
+                                  tooltip: isDark
+                                      ? 'Switch to Light Theme'
+                                      : 'Switch to Dark Theme',
+                                  icon: Icon(
+                                    isDark
+                                        ? Icons.light_mode_rounded
+                                        : Icons.dark_mode_rounded,
+                                    color: isDark
+                                        ? Colors.amber
+                                        : const Color(0xFF475569),
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => _isDarkMode = !_isDarkMode),
+                                ),
+                              ),
+                            ),
+                          ),
+                          destinations: [
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.dashboard_outlined),
+                              selectedIcon: Icon(Icons.dashboard_rounded),
+                              label: Text('Overview'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.festival_outlined),
+                              selectedIcon: Icon(Icons.festival_rounded),
+                              label: Text('Festival Control'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.verified_user_outlined),
+                              selectedIcon: Icon(Icons.verified_user_rounded),
+                              label: Text('Organizer Queue'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.campaign_outlined),
+                              selectedIcon: Icon(Icons.campaign_rounded),
+                              label: Text('Announcements'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.report_problem_outlined),
+                              selectedIcon: Icon(Icons.report_problem_rounded),
+                              label: Text('Visitor Reports'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.lock_clock_outlined),
+                              selectedIcon: Icon(Icons.lock_clock_rounded),
+                              label: Text('Audit Logs'),
+                            ),
+                            NavigationRailDestination(
+                              icon: _unreadMailCount > 0
+                                  ? Badge.count(
+                                      count: _unreadMailCount,
+                                      child: const Icon(
+                                        Icons.mail_outline_rounded,
+                                      ),
+                                    )
+                                  : const Icon(Icons.mail_outline_rounded),
+                              selectedIcon: const Icon(Icons.mail_rounded),
+                              label: const Text('Mail'),
+                            ),
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.person_outline_rounded),
+                              selectedIcon: Icon(Icons.person_rounded),
+                              label: Text('My Profile'),
+                            ),
+                          ],
+                        ),
+                        VerticalDivider(
+                          thickness: 1,
+                          width: 1,
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ],
+
+                      // Main Admin Content Area
+                      Expanded(
+                        child: Column(
+                          children: [
+                            // Top Admin App Bar (Mobile: 3-line Animated Hamburger + Festival Buddy Home Logo; Desktop: Section Title)
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isMobile ? 12 : 24,
+                                vertical: isMobile ? 10 : 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF1E293B)
+                                    : Colors.white,
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: isDark
+                                        ? const Color(0xFF334155)
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  if (isMobile) ...[
+                                    _buildAnimatedHamburgerButton(isDark),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Tooltip(
+                                        message: 'Go to Overview',
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            onTap: () {
+                                              setState(
+                                                  () => _selectedNavIndex = 0);
+                                              _closeMobileMenu();
+                                            },
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 4),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SizedBox(
+                                                    width: 30,
+                                                    height: 30,
+                                                    child:
+                                                        buildFestivalBannerImage(
+                                                      FigmaAssets
+                                                          .buddyLogoDataUri,
+                                                      fit: BoxFit.contain,
+                                                      fallbackWidget: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(5),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          gradient:
+                                                              const LinearGradient(
+                                                            colors: [
+                                                              Color(0xFF7C3AED),
+                                                              Color(0xFFFF2E93)
+                                                            ],
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(8),
+                                                        ),
+                                                        child: const Icon(
+                                                          Icons.shield_rounded,
+                                                          color: Colors.white,
+                                                          size: 18,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Flexible(
+                                                    child: Text(
+                                                      'Festival Buddy',
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 15,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: isDark
+                                                            ? Colors.white
+                                                            : const Color(
+                                                                0xFF0F172A),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else
+                                    Expanded(
+                                      child: Text(
+                                        _getSectionTitle(_selectedNavIndex),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? Colors.white
+                                              : const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                    ),
+                                  // Top-Right Clickable Logged-In User Profile Badge
+                                  Tooltip(
+                                    message: 'View & edit your admin profile',
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () {
+                                          setState(() => _selectedNavIndex = 7);
+                                          if (isMobile) _closeMobileMenu();
+                                        },
+                                        borderRadius: BorderRadius.circular(24),
+                                        child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: isMobile ? 8 : 12,
+                                            vertical: isMobile ? 4 : 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: currentTheme
+                                                .colorScheme.primary
+                                                .withValues(
+                                                    alpha: _selectedNavIndex == 7
+                                                        ? (isDark ? 0.30 : 0.16)
+                                                        : (isDark
+                                                            ? 0.18
+                                                            : 0.08)),
+                                            borderRadius:
+                                                BorderRadius.circular(24),
+                                            border: Border.all(
+                                              color: currentTheme
+                                                  .colorScheme.primary
+                                                  .withValues(
+                                                      alpha:
+                                                          _selectedNavIndex == 7
+                                                              ? 0.85
+                                                              : 0.35),
+                                              width: _selectedNavIndex == 7
+                                                  ? 1.6
+                                                  : 1.0,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _buildSmallAdminAvatar(
+                                                initial: avatarInitial,
+                                                avatarBase64: widget
+                                                    .appState.adminAvatarBase64,
+                                                radius: isMobile ? 12 : 14,
+                                                isDark: isDark,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    adminDisplayName,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize:
+                                                          isMobile ? 11.5 : 12.5,
+                                                      color: isDark
+                                                          ? Colors.white
+                                                          : const Color(
+                                                              0xFF0F172A),
+                                                    ),
+                                                  ),
+                                                  if (!isMobile)
+                                                    Text(
+                                                      isWide
+                                                          ? '@$adminUsername • $adminEmail'
+                                                          : '@$adminUsername',
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        color: isDark
+                                                            ? const Color(
+                                                                0xFF94A3B8)
+                                                            : const Color(
+                                                                0xFF64748B),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                              if (!isMobile) ...[
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  Icons
+                                                      .keyboard_arrow_right_rounded,
+                                                  size: 16,
+                                                  color: isDark
+                                                      ? const Color(0xFF94A3B8)
+                                                      : const Color(0xFF64748B),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: isMobile ? 4 : 10),
+                                  if (isWide)
+                                    OutlinedButton.icon(
+                                      onPressed: _handleAdminLogout,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF0F172A),
+                                        side: BorderSide(
+                                          color: isDark
+                                              ? const Color(0xFF334155)
+                                              : const Color(0xFFCBD5E1),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 12),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                      ),
+                                      icon: const Icon(Icons.logout_rounded,
+                                          size: 16),
+                                      label: const Text(
+                                        'Log Out',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    IconButton(
+                                      tooltip: 'Log Out',
+                                      color: Colors.redAccent,
+                                      icon: const Icon(Icons.logout_rounded),
+                                      onPressed: _handleAdminLogout,
+                                    ),
+                                ],
+                              ),
+                            ),
+
+                            // Selected Tab View
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.all(isMobile ? 14 : 24),
+                                child: switch (_selectedNavIndex) {
+                                  0 => _buildOverviewSection(ctx, isMobile),
+                                  1 => _buildFestivalsSection(ctx, isMobile),
+                                  2 => _buildOrganizersSection(ctx, isMobile),
+                                  3 => _buildAnnouncementsSection(ctx, isMobile),
+                                  4 => _buildReportsSection(ctx, isMobile),
+                                  5 => _buildAuditLogsSection(ctx, isMobile),
+                                  6 => _buildMailSection(ctx, isMobile),
+                                  _ => _buildAdminProfileSection(ctx, isMobile),
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Animated Slide-Out Mobile Menu Bar Overlay
+                  if (isMobile &&
+                      (_isMobileMenuOpen ||
+                          !_mobileMenuController.isDismissed))
+                    _buildAnimatedMobileMenuOverlay(
+                      ctx,
+                      isDark: isDark,
+                      adminDisplayName: adminDisplayName,
+                      adminUsername: adminUsername,
+                      avatarInitial: avatarInitial,
+                    ),
+
+                  // Floating AI Buddy Welcome Greeting (appears on login, disappears after waving)
+                  if (_welcomeGreetingName != null)
+                    Positioned(
+                      left: isMobile ? 16 : null,
+                      right: isMobile ? 16 : 28,
+                      bottom: isMobile ? 16 : 28,
+                      child: Align(
+                        alignment: isMobile
+                            ? Alignment.bottomCenter
+                            : Alignment.bottomRight,
+                        child: AiBuddyWelcomeGreeting(
+                          key: ValueKey(_welcomeGreetingName),
+                          userName: _welcomeGreetingName!,
+                          isDark: isDark,
+                          onDismissed: () {
+                            if (mounted) {
+                              setState(() => _welcomeGreetingName = null);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAnimatedHamburgerButton(bool isDark) {
+    final barColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final bgColor = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+
+    return Tooltip(
+      message: _isMobileMenuOpen ? 'Close Menu' : 'Open Menu',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _toggleMobileMenu,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: _isMobileMenuOpen
+                  ? const Color(0xFF7C3AED).withValues(alpha: 0.14)
+                  : bgColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _isMobileMenuOpen
+                    ? const Color(0xFF7C3AED)
+                    : borderColor,
+                width: 1.4,
+              ),
+            ),
+            child: AnimatedBuilder(
+              animation: _mobileMenuController,
+              builder: (context, _) {
+                final t = Curves.easeOutCubic.transform(
+                    _mobileMenuController.value);
+                final topShift = 6.0 * (1.0 - t);
+                final bottomShift = -6.0 * (1.0 - t);
+                final angle = t * 0.785398; // pi / 4
+                final middleScale = (1.0 - t * 1.4).clamp(0.0, 1.0);
+
+                Widget bar({double width = 20}) => Container(
+                      width: width,
+                      height: 2.5,
+                      decoration: BoxDecoration(
+                        color: _isMobileMenuOpen
+                            ? const Color(0xFF7C3AED)
+                            : barColor,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    );
+
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Transform.translate(
+                      offset: Offset(0, -topShift),
+                      child: Transform.rotate(angle: angle, child: bar()),
+                    ),
+                    Opacity(
+                      opacity: middleScale,
+                      child: Transform.scale(
+                        scaleX: middleScale,
+                        child: bar(width: 16),
+                      ),
+                    ),
+                    Transform.translate(
+                      offset: Offset(0, -bottomShift),
+                      child: Transform.rotate(angle: -angle, child: bar()),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAnimatedMobileMenuOverlay(
+    BuildContext context, {
+    required bool isDark,
+    required String adminDisplayName,
+    required String adminUsername,
+    required String avatarInitial,
+  }) {
+    final pendingFestivals = widget.appState.pendingFestivals.length;
+    final pendingOrganizers = widget.appState.adminOrganizersQueue
+        .where((o) => o['isApproved'] != true)
+        .length;
+
+    final drawerBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final dividerColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+
+    final items = <({IconData icon, IconData selectedIcon, String label, int badge})>[
+      (
+        icon: Icons.dashboard_outlined,
+        selectedIcon: Icons.dashboard_rounded,
+        label: 'Overview',
+        badge: 0,
+      ),
+      (
+        icon: Icons.festival_outlined,
+        selectedIcon: Icons.festival_rounded,
+        label: 'Festival Control',
+        badge: pendingFestivals,
+      ),
+      (
+        icon: Icons.verified_user_outlined,
+        selectedIcon: Icons.verified_user_rounded,
+        label: 'Organizer Queue',
+        badge: pendingOrganizers,
+      ),
+      (
+        icon: Icons.campaign_outlined,
+        selectedIcon: Icons.campaign_rounded,
+        label: 'Announcements',
+        badge: 0,
+      ),
+      (
+        icon: Icons.report_problem_outlined,
+        selectedIcon: Icons.report_problem_rounded,
+        label: 'Visitor Reports',
+        badge: 0,
+      ),
+      (
+        icon: Icons.lock_clock_outlined,
+        selectedIcon: Icons.lock_clock_rounded,
+        label: 'Audit Logs',
+        badge: 0,
+      ),
+      (
+        icon: Icons.mail_outline_rounded,
+        selectedIcon: Icons.mail_rounded,
+        label: 'Mail',
+        badge: _unreadMailCount,
+      ),
+      (
+        icon: Icons.person_outline_rounded,
+        selectedIcon: Icons.person_rounded,
+        label: 'My Profile',
+        badge: 0,
+      ),
+    ];
+
+    final curvedAnim = CurvedAnimation(
+      parent: _mobileMenuController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          // Dim scrim backdrop
+          GestureDetector(
+            onTap: _closeMobileMenu,
+            child: FadeTransition(
+              opacity: curvedAnim,
+              child: Container(
+                color: Colors.black.withValues(alpha: 0.48),
+              ),
+            ),
+          ),
+
+          // Sliding Menu Panel
+          SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(-1.0, 0.0),
+              end: Offset.zero,
+            ).animate(curvedAnim),
+            child: Container(
+              width: 286,
+              height: double.infinity,
+              decoration: BoxDecoration(
+                color: drawerBg,
+                borderRadius: const BorderRadius.horizontal(
+                  right: Radius.circular(22),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    blurRadius: 28,
+                    offset: const Offset(6, 0),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  // Menu Header
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         SizedBox(
-                          width: 36,
-                          height: 36,
+                          width: 38,
+                          height: 38,
                           child: buildFestivalBannerImage(
                             FigmaAssets.buddyLogoDataUri,
                             fit: BoxFit.contain,
@@ -99,17 +1039,21 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(
-                                  colors: [Color(0xFF7C3AED), Color(0xFFFF2E93)],
+                                  colors: [
+                                    Color(0xFF7C3AED),
+                                    Color(0xFFFF2E93)
+                                  ],
                                 ),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Icon(Icons.shield_rounded, color: Colors.white, size: 22),
+                              child: const Icon(Icons.shield_rounded,
+                                  color: Colors.white, size: 22),
                             ),
                           ),
                         ),
-                        if (isWide) ...[
-                          const SizedBox(width: 12),
-                          Column(
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
@@ -117,155 +1061,974 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w900,
                                   fontSize: 16,
-                                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                  color: primaryText,
                                 ),
                               ),
-                              Text(
+                              const Text(
                                 'Enterprise Admin Console',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: currentTheme.colorScheme.primary,
+                                  color: Color(0xFF7C3AED),
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ],
                           ),
-                        ],
+                        ),
+                        IconButton(
+                          tooltip: 'Close Menu',
+                          icon: Icon(Icons.close_rounded, color: secondaryText),
+                          onPressed: _closeMobileMenu,
+                        ),
                       ],
                     ),
                   ),
-                  trailing: Expanded(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 20),
-                        child: IconButton(
-                          tooltip: isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme',
-                          icon: Icon(
-                            isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                            color: isDark ? Colors.amber : const Color(0xFF475569),
+                  Divider(height: 1, color: dividerColor),
+
+                  // Staggered Animated Menu Items
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 12),
+                      itemCount: items.length,
+                      itemBuilder: (context, idx) {
+                        final item = items[idx];
+                        final selected = _selectedNavIndex == idx;
+                        final itemStart = (idx * 0.06).clamp(0.0, 0.5);
+                        final itemCurve = CurvedAnimation(
+                          parent: _mobileMenuController,
+                          curve: Interval(itemStart, 1.0,
+                              curve: Curves.easeOutCubic),
+                        );
+
+                        return FadeTransition(
+                          opacity: itemCurve,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(-0.18, 0),
+                              end: Offset.zero,
+                            ).animate(itemCurve),
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Material(
+                                color: selected
+                                    ? const Color(0xFF7C3AED)
+                                        .withValues(alpha: isDark ? 0.24 : 0.12)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () {
+                                    setState(() => _selectedNavIndex = idx);
+                                    if (idx == 6) {
+                                      _loadAdminEmails();
+                                    }
+                                    _closeMobileMenu();
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 12),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          selected
+                                              ? item.selectedIcon
+                                              : item.icon,
+                                          size: 21,
+                                          color: selected
+                                              ? const Color(0xFF7C3AED)
+                                              : secondaryText,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Text(
+                                            item.label,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: selected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: selected
+                                                  ? const Color(0xFF7C3AED)
+                                                  : primaryText,
+                                            ),
+                                          ),
+                                        ),
+                                        if (item.badge > 0)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Colors.amber
+                                                  .withValues(alpha: 0.2),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              '${item.badge}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.amber,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                          onPressed: () => setState(() => _isDarkMode = !_isDarkMode),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
-                  destinations: const [
-                    NavigationRailDestination(
-                      icon: Icon(Icons.dashboard_outlined),
-                      selectedIcon: Icon(Icons.dashboard_rounded),
-                      label: Text('Overview'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.festival_outlined),
-                      selectedIcon: Icon(Icons.festival_rounded),
-                      label: Text('Festival Control'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.verified_user_outlined),
-                      selectedIcon: Icon(Icons.verified_user_rounded),
-                      label: Text('Organizer Queue'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.campaign_outlined),
-                      selectedIcon: Icon(Icons.campaign_rounded),
-                      label: Text('Announcements'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.report_problem_outlined),
-                      selectedIcon: Icon(Icons.report_problem_rounded),
-                      label: Text('Visitor Reports'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.lock_clock_outlined),
-                      selectedIcon: Icon(Icons.lock_clock_rounded),
-                      label: Text('Audit Logs'),
-                    ),
-                  ],
-                ),
-                VerticalDivider(
-                  thickness: 1,
-                  width: 1,
-                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                ),
 
-                // Main Admin Content Area
-                Expanded(
-                  child: Column(
-                    children: [
-                      // Top Admin App Bar
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                          border: Border(
-                            bottom: BorderSide(
-                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  Divider(height: 1, color: dividerColor),
+
+                  // Menu Footer: Clickable Admin Profile, Theme Switch, & Logout
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              setState(() => _selectedNavIndex = 7);
+                              _closeMobileMenu();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 6),
+                              child: Row(
+                                children: [
+                                  _buildSmallAdminAvatar(
+                                    initial: avatarInitial,
+                                    avatarBase64:
+                                        widget.appState.adminAvatarBase64,
+                                    radius: 18,
+                                    isDark: isDark,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          adminDisplayName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            color: primaryText,
+                                          ),
+                                        ),
+                                        Text(
+                                          '@$adminUsername • Tap to view profile',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: secondaryText,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(Icons.chevron_right_rounded,
+                                      size: 18, color: secondaryText),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                        child: Row(
+                        const SizedBox(height: 12),
+                        Row(
                           children: [
-                            Text(
-                              _getSectionTitle(_selectedNavIndex),
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF0F172A),
-                              ),
-                            ),
-                            const Spacer(),
-                            Chip(
-                              avatar: const CircleAvatar(
-                                backgroundColor: Color(0xFF10B981),
-                                radius: 5,
-                              ),
-                              label: const Text('Backend API: Online (Port 3000)', style: TextStyle(fontSize: 11.5)),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            const SizedBox(width: 12),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: currentTheme.colorScheme.primary.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.admin_panel_settings_rounded, size: 16, color: Color(0xFF7C3AED)),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    widget.appState.currentUserEmail ?? 'admin@festivalbuddy.nl',
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () =>
+                                    setState(() => _isDarkMode = !_isDarkMode),
+                                style: OutlinedButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 11),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
-                                ],
+                                ),
+                                icon: Icon(
+                                  isDark
+                                      ? Icons.light_mode_rounded
+                                      : Icons.dark_mode_rounded,
+                                  size: 17,
+                                  color: isDark ? Colors.amber : secondaryText,
+                                ),
+                                label: Text(
+                                  isDark ? 'Light Mode' : 'Dark Mode',
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton.tonalIcon(
+                                onPressed: () {
+                                  _closeMobileMenu();
+                                  _handleAdminLogout();
+                                },
+                                style: FilledButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 11),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon:
+                                    const Icon(Icons.logout_rounded, size: 17),
+                                label: const Text(
+                                  'Log Out',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-                      // Selected Tab View
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: switch (_selectedNavIndex) {
-                            0 => _buildOverviewSection(ctx),
-                            1 => _buildFestivalsSection(ctx),
-                            2 => _buildOrganizersSection(ctx),
-                            3 => _buildAnnouncementsSection(ctx),
-                            4 => _buildReportsSection(ctx),
-                            _ => _buildAuditLogsSection(ctx),
-                          },
-                        ),
+  Widget _buildAdminAuthScreen(
+    BuildContext context,
+    bool isDark,
+    bool isMobile,
+  ) {
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final cardBorder =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final bgColor =
+        isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+
+    return Scaffold(
+      backgroundColor: bgColor,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.45),
+            radius: 1.15,
+            colors: isDark
+                ? [
+                    const Color(0xFF7C3AED).withValues(alpha: 0.18),
+                    const Color(0xFF0F172A),
+                  ]
+                : [
+                    const Color(0xFF7C3AED).withValues(alpha: 0.08),
+                    const Color(0xFFF8FAFC),
+                  ],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Top Utility Row (never overlaps login card on mobile/landscape)
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 16 : 24,
+                  vertical: 12,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cardBorder),
                       ),
-                    ],
+                      child: IconButton(
+                        tooltip: isDark
+                            ? 'Switch to Light Theme'
+                            : 'Switch to Dark Theme',
+                        icon: Icon(
+                          isDark
+                              ? Icons.light_mode_rounded
+                              : Icons.dark_mode_rounded,
+                          color:
+                              isDark ? Colors.amber : const Color(0xFF475569),
+                        ),
+                        onPressed: () =>
+                            setState(() => _isDarkMode = !_isDarkMode),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Centered Scrollable Login / Reset Form
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 16 : 24,
+                      vertical: isMobile ? 12 : 24,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Branded Logo + Console Header
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: isMobile ? 40 : 44,
+                                height: isMobile ? 40 : 44,
+                                child: buildFestivalBannerImage(
+                                  FigmaAssets.buddyLogoDataUri,
+                                  fit: BoxFit.contain,
+                                  fallbackWidget: Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFF7C3AED),
+                                          Color(0xFFFF2E93)
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Icon(Icons.shield_rounded,
+                                        color: Colors.white, size: 24),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Festival Buddy',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: isMobile ? 20 : 22,
+                                      color: primaryText,
+                                    ),
+                                  ),
+                                  const Text(
+                                    'Enterprise Admin Console',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: Color(0xFF7C3AED),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: isMobile ? 18 : 24),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 260),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            child: KeyedSubtree(
+                              key: ValueKey('$_isForgotPasswordMode'),
+                              child: _isForgotPasswordMode
+                                  ? _buildAdminForgotPasswordCard(
+                                      context,
+                                      isDark: isDark,
+                                      isMobile: isMobile,
+                                      cardBg: cardBg,
+                                      cardBorder: cardBorder,
+                                      primaryText: primaryText,
+                                      secondaryText: secondaryText,
+                                    )
+                                  : _buildAdminLoginCard(
+                                      context,
+                                      isDark: isDark,
+                                      isMobile: isMobile,
+                                      cardBg: cardBg,
+                                      cardBorder: cardBorder,
+                                      primaryText: primaryText,
+                                      secondaryText: secondaryText,
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminAuthFeedbackBanner(bool isDark) {
+    if (_authError == null && _authSuccessMessage == null) {
+      return const SizedBox.shrink();
+    }
+    final isError = _authError != null;
+    final color = isError ? Colors.redAccent : const Color(0xFF10B981);
+    final message = _authError ?? _authSuccessMessage!;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.16 : 0.09),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.65)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isError
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline_rounded,
+            color: color,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: isError
+                    ? (isDark ? Colors.red[200] : Colors.red[800])
+                    : (isDark
+                        ? const Color(0xFF6EE7B7)
+                        : const Color(0xFF047857)),
+                fontWeight: FontWeight.w600,
+                fontSize: 12.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminLoginCard(
+    BuildContext context, {
+    required bool isDark,
+    required bool isMobile,
+    required Color cardBg,
+    required Color cardBorder,
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 20 : 28),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cardBorder, width: 1.4),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 24,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF7C3AED).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.admin_panel_settings_rounded,
+                  color: Color(0xFF7C3AED),
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Admin Log In',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: primaryText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Sign in with your administrator username or email and password.',
+            style: TextStyle(fontSize: 13, color: secondaryText, height: 1.4),
+          ),
+          const SizedBox(height: 18),
+          _buildAdminAuthFeedbackBanner(isDark),
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _loginIdentifierCtrl,
+                  textInputAction: TextInputAction.next,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                  ],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Username or Email',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _loginPasswordCtrl,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.password],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onSubmitted: (_) {
+                    if (!_authLoading) _handleAdminLogin();
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        size: 20,
+                      ),
+                      onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _forgotIdentifierCtrl.text =
+                            _loginIdentifierCtrl.text.trim();
+                        _forgotCodeSent = false;
+                        _authError = null;
+                        _authSuccessMessage = null;
+                        _isForgotPasswordMode = true;
+                      });
+                    },
+                    child: const Text(
+                      'Forgot password?',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF7C3AED),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF7C3AED),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _authLoading ? null : _handleAdminLogin,
+                    child: _authLoading
+                        ? const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Signing in...',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Text(
+                            'Log In',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                            ),
+                          ),
                   ),
                 ),
               ],
             ),
-          );
-        },
+          ),
+          const SizedBox(height: 18),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: const Color(0xFF7C3AED).withValues(alpha: isDark ? 0.14 : 0.06),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.verified_user_outlined,
+                    size: 15, color: Color(0xFF7C3AED)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Protected by Argon2id hashing & 5-attempt lockout',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: secondaryText,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminForgotPasswordCard(
+    BuildContext context, {
+    required bool isDark,
+    required bool isMobile,
+    required Color cardBg,
+    required Color cardBorder,
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 20 : 28),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cardBorder, width: 1.4),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 24,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () {
+              setState(() {
+                _authError = null;
+                _authSuccessMessage = null;
+                _forgotCodeSent = false;
+                _isForgotPasswordMode = false;
+              });
+            },
+            icon: const Icon(Icons.arrow_back_rounded, size: 17),
+            label: const Text(
+              'Back to Log in',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Reset Password',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: primaryText,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Enter your registered admin username or email to receive a 6-digit password reset code.',
+            style: TextStyle(fontSize: 13, color: secondaryText, height: 1.4),
+          ),
+          const SizedBox(height: 18),
+          _buildAdminAuthFeedbackBanner(isDark),
+          AutofillGroup(
+            onDisposeAction: AutofillContextAction.cancel,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _forgotIdentifierCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                  ],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Admin Username or Email',
+                    prefixIcon: Icon(Icons.email_outlined),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (!_forgotCodeSent)
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF7C3AED),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _authLoading
+                          ? null
+                          : () async {
+                              final identifier =
+                                  _forgotIdentifierCtrl.text.trim();
+                              if (identifier.isEmpty) {
+                                setState(() {
+                                  _authError =
+                                      'Please enter your admin username or email.';
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              setState(() {
+                                _authLoading = true;
+                                _authError = null;
+                                _authSuccessMessage = null;
+                              });
+                              final err = await widget.appState
+                                  .requestPasswordReset(identifier);
+                              if (!mounted) return;
+                              setState(() {
+                                _authLoading = false;
+                                if (err != null) {
+                                  _forgotCodeSent = false;
+                                  _authError = err;
+                                } else {
+                                  _forgotCodeSent = true;
+                                  _authSuccessMessage =
+                                      'A 6-digit reset code was sent for $identifier. Check your inbox (and spam folder).';
+                                }
+                              });
+                            },
+                      child: Text(
+                        _authLoading
+                            ? 'Sending reset code...'
+                            : 'Send Reset Code',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                    ),
+                  )
+                else ...[
+                  TextField(
+                    controller: _forgotCodeCtrl,
+                    keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    decoration: const InputDecoration(
+                      labelText: '6-Digit Reset Code',
+                      prefixIcon: Icon(Icons.pin_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _forgotNewPasswordCtrl,
+                    obscureText: _obscureNewPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'New Password (9+ chars, A-z & symbol)',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureNewPassword
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                          size: 19,
+                        ),
+                        onPressed: () => setState(
+                            () => _obscureNewPassword = !_obscureNewPassword),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _forgotConfirmPasswordCtrl,
+                    obscureText: _obscureConfirmPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'Repeat New Password',
+                      prefixIcon: const Icon(Icons.lock_reset_rounded),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureConfirmPassword
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                          size: 19,
+                        ),
+                        onPressed: () => setState(() =>
+                            _obscureConfirmPassword =
+                                !_obscureConfirmPassword),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF7C3AED),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _authLoading
+                          ? null
+                          : () async {
+                              final identifier =
+                                  _forgotIdentifierCtrl.text.trim();
+                              final code = _forgotCodeCtrl.text.trim();
+                              final newPass = _forgotNewPasswordCtrl.text;
+                              final confirmPass =
+                                  _forgotConfirmPasswordCtrl.text;
+                              if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+                                setState(() {
+                                  _authError =
+                                      'Please enter the 6-digit reset code sent to your email.';
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              if (newPass.isEmpty || newPass != confirmPass) {
+                                setState(() {
+                                  _authError = 'Passwords must match.';
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              final pwErr = _validateStrongPassword(newPass);
+                              if (pwErr != null) {
+                                setState(() {
+                                  _authError = pwErr;
+                                  _authSuccessMessage = null;
+                                });
+                                return;
+                              }
+                              setState(() {
+                                _authLoading = true;
+                                _authError = null;
+                                _authSuccessMessage = null;
+                              });
+                              final err =
+                                  await widget.appState.confirmPasswordReset(
+                                email: identifier,
+                                code: code,
+                                newPassword: newPass,
+                              );
+                              if (!mounted) return;
+                              if (err == null) {
+                                TextInput.finishAutofillContext(
+                                    shouldSave: true);
+                              }
+                              setState(() {
+                                _authLoading = false;
+                                if (err != null) {
+                                  _authError = err;
+                                } else {
+                                  _loginIdentifierCtrl.text = identifier;
+                                  _loginPasswordCtrl.clear();
+                                  _forgotCodeCtrl.clear();
+                                  _forgotNewPasswordCtrl.clear();
+                                  _forgotConfirmPasswordCtrl.clear();
+                                  _forgotCodeSent = false;
+                                  _isForgotPasswordMode = false;
+                                  _authSuccessMessage =
+                                      'Password updated! Log in below with your new password.';
+                                }
+                              });
+                            },
+                      child: Text(
+                        _authLoading
+                            ? 'Resetting password...'
+                            : 'Reset Password',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -277,176 +2040,269 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
       2 => 'Organizer Verification & Sign-up Queue',
       3 => 'Global System Announcements & In-App Popups',
       4 => 'SDG Anti-Greenwashing & Safety Reports',
-      _ => 'Security & Compliance Audit Logs',
+      5 => 'Security & Compliance Audit Logs',
+      6 => 'Support & Outbound Mail (festivalbuddy.live)',
+      _ => 'Administrator Profile',
     };
+  }
+
+  Widget _buildSmallAdminAvatar({
+    required String initial,
+    required String? avatarBase64,
+    required double radius,
+    required bool isDark,
+  }) {
+    final Uint8List? avatarBytes = decodeBase64Cached(avatarBase64);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        CircleAvatar(
+          radius: radius,
+          backgroundColor: const Color(0xFF7C3AED),
+          backgroundImage: avatarBytes != null ? MemoryImage(avatarBytes) : null,
+          child: avatarBytes == null
+              ? Text(
+                  initial,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: radius * 0.85,
+                  ),
+                )
+              : null,
+        ),
+        Positioned(
+          right: -1,
+          bottom: -1,
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   // ===========================================================================
   // SECTION 0: OVERVIEW METRICS
   // ===========================================================================
-  Widget _buildOverviewSection(BuildContext context) {
+  Widget _buildOverviewSection(BuildContext context, bool isMobile) {
     final state = widget.appState;
     final isDark = _isDarkMode;
     final totalFestivals = state.allFestivals.length;
     final approvedFestivals = state.approvedFestivals.length;
     final pendingFestivals = state.pendingFestivals.length;
     final totalOrganizers = state.adminOrganizersQueue.length;
-    final pendingOrganizers = state.adminOrganizersQueue.where((o) => o['isApproved'] != true).length;
+    final pendingOrganizers =
+        state.adminOrganizersQueue.where((o) => o['isApproved'] != true).length;
     final totalReports = state.reports.length;
+
+    Widget buildPendingOrgsCard() => Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color:
+                  isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(isMobile ? 16 : 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.notification_important_rounded,
+                        color: Colors.amber, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Pending Organizer Applications ($pendingOrganizers)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Dutch Chamber of Commerce (KVK) and government ID checks awaiting administrator decision.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton.tonalIcon(
+                  onPressed: () => setState(() => _selectedNavIndex = 2),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                  label: const Text('Review Organizer Queue'),
+                ),
+              ],
+            ),
+          ),
+        );
+
+    Widget buildPendingEventsCard() => Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color:
+                  isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(isMobile ? 16 : 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.verified_rounded,
+                        color: Color(0xFF10B981), size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Pending Event Approvals ($pendingFestivals)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Festivals ready for SDG verification, editing details, or administrative deletion.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton.tonalIcon(
+                  onPressed: () => setState(() => _selectedNavIndex = 1),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                  label: const Text('Manage Event Listings'),
+                ),
+              ],
+            ),
+          ),
+        );
 
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [
-              _metricCard(
-                title: 'Total Festivals',
-                value: '$totalFestivals',
-                subtitle: '$approvedFestivals Live • $pendingFestivals Pending',
-                icon: Icons.celebration_rounded,
-                color: const Color(0xFF7C3AED),
-                isDark: isDark,
-                onTap: () => setState(() => _selectedNavIndex = 1),
-              ),
-              _metricCard(
-                title: 'Organizer Sign-ups',
-                value: '$totalOrganizers',
-                subtitle: '$pendingOrganizers Pending KVK Verification',
-                icon: Icons.business_center_rounded,
-                color: const Color(0xFF0284C7),
-                isDark: isDark,
-                onTap: () => setState(() => _selectedNavIndex = 2),
-              ),
-              _metricCard(
-                title: 'Visitor Reports',
-                value: '$totalReports',
-                subtitle: 'Anti-Greenwashing & Water Audits',
-                icon: Icons.shield_outlined,
-                color: const Color(0xFFFF2E93),
-                isDark: isDark,
-                onTap: () => setState(() => _selectedNavIndex = 4),
-              ),
-              _metricCard(
-                title: 'Security Audits',
-                value: '${state.auditLogs.length}',
-                subtitle: '100% Immutable Log Record',
-                icon: Icons.policy_rounded,
-                color: const Color(0xFF10B981),
-                isDark: isDark,
-                onTap: () => setState(() => _selectedNavIndex = 5),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final maxW = constraints.maxWidth;
+              final spacing = isMobile ? 12.0 : 16.0;
+              final cols = maxW >= 960
+                  ? 4
+                  : maxW >= 540
+                      ? 2
+                      : maxW >= 320
+                          ? 2
+                          : 1;
+              final cardWidth = (maxW - spacing * (cols - 1)) / cols;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  _metricCard(
+                    width: cardWidth,
+                    compact: isMobile,
+                    title: 'Total Festivals',
+                    value: '$totalFestivals',
+                    subtitle: '$approvedFestivals Live • $pendingFestivals Pending',
+                    icon: Icons.celebration_rounded,
+                    color: const Color(0xFF7C3AED),
+                    isDark: isDark,
+                    onTap: () => setState(() => _selectedNavIndex = 1),
+                  ),
+                  _metricCard(
+                    width: cardWidth,
+                    compact: isMobile,
+                    title: 'Organizer Sign-ups',
+                    value: '$totalOrganizers',
+                    subtitle: '$pendingOrganizers Pending KVK',
+                    icon: Icons.business_center_rounded,
+                    color: const Color(0xFF0284C7),
+                    isDark: isDark,
+                    onTap: () => setState(() => _selectedNavIndex = 2),
+                  ),
+                  _metricCard(
+                    width: cardWidth,
+                    compact: isMobile,
+                    title: 'Visitor Reports',
+                    value: '$totalReports',
+                    subtitle: 'Greenwashing & Water Audits',
+                    icon: Icons.shield_outlined,
+                    color: const Color(0xFFFF2E93),
+                    isDark: isDark,
+                    onTap: () => setState(() => _selectedNavIndex = 4),
+                  ),
+                  _metricCard(
+                    width: cardWidth,
+                    compact: isMobile,
+                    title: 'Security Audits',
+                    value: '${state.auditLogs.length}',
+                    subtitle: '100% Immutable Log Record',
+                    icon: Icons.policy_rounded,
+                    color: const Color(0xFF10B981),
+                    isDark: isDark,
+                    onTap: () => setState(() => _selectedNavIndex = 5),
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
           Text(
             'Quick Action Control Center',
             style: TextStyle(
-              fontSize: 18,
+              fontSize: isMobile ? 16 : 18,
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : const Color(0xFF0F172A),
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.notification_important_rounded, color: Colors.amber, size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Pending Organizer Applications ($pendingOrganizers)',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Dutch Chamber of Commerce (KVK) and government ID checks awaiting administrator decision.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        FilledButton.tonalIcon(
-                          onPressed: () => setState(() => _selectedNavIndex = 2),
-                          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                          label: const Text('Review Organizer Queue'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.verified_rounded, color: Color(0xFF10B981), size: 20),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Pending Event Approvals ($pendingFestivals)',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Festivals ready for SDG verification, editing details, or administrative deletion.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        FilledButton.tonalIcon(
-                          onPressed: () => setState(() => _selectedNavIndex = 1),
-                          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                          label: const Text('Manage Event Listings'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          if (isMobile) ...[
+            buildPendingOrgsCard(),
+            const SizedBox(height: 12),
+            buildPendingEventsCard(),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: buildPendingOrgsCard()),
+                const SizedBox(width: 16),
+                Expanded(child: buildPendingEventsCard()),
+              ],
+            ),
         ],
       ),
     );
   }
 
   Widget _metricCard({
+    required double width,
+    required bool compact,
     required String title,
     required String value,
     required String subtitle,
@@ -462,8 +2318,8 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
         borderRadius: BorderRadius.circular(16),
         hoverColor: color.withValues(alpha: 0.05),
         child: Container(
-          width: 250,
-          padding: const EdgeInsets.all(20),
+          width: width,
+          padding: EdgeInsets.all(compact ? 14 : 20),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1E293B) : Colors.white,
             borderRadius: BorderRadius.circular(16),
@@ -487,29 +2343,36 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 12 : 13,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 6),
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    padding: EdgeInsets.all(compact ? 6 : 8),
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(icon, color: color, size: 18),
+                    child: Icon(icon, color: color, size: compact ? 16 : 18),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: compact ? 8 : 12),
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 28,
+                  fontSize: compact ? 24 : 28,
                   fontWeight: FontWeight.w900,
                   color: isDark ? Colors.white : const Color(0xFF0F172A),
                 ),
@@ -517,12 +2380,16 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               const SizedBox(height: 4),
               Text(
                 subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                  color: isDark
+                      ? const Color(0xFF94A3B8)
+                      : const Color(0xFF64748B),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Text(
@@ -547,7 +2414,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   // ===========================================================================
   // SECTION 1: FESTIVALS MANAGEMENT (EDIT, DELETE, APPROVE)
   // ===========================================================================
-  Widget _buildFestivalsSection(BuildContext context) {
+  Widget _buildFestivalsSection(BuildContext context, bool isMobile) {
     final festivals = widget.appState.allFestivals.where((f) {
       if (_festivalSearchQuery.isEmpty) return true;
       final q = _festivalSearchQuery.toLowerCase();
@@ -556,39 +2423,46 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
           f.organizerName.toLowerCase().contains(q);
     }).toList();
 
+    final searchField = TextField(
+      decoration: InputDecoration(
+        hintText: 'Search festival by name, city, or organizer...',
+        prefixIcon: const Icon(Icons.search_rounded),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      onChanged: (val) => setState(() => _festivalSearchQuery = val),
+    );
+
+    final addButton = FilledButton.icon(
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: () => _openFestivalEditor(context, null),
+      icon: const Icon(Icons.add_rounded),
+      label: const Text('Add Festival'),
+    );
+
     return Column(
       children: [
         // Search & Filter Toolbar
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                decoration: InputDecoration(
-                  hintText: 'Search festival by name, city, or organizer...',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                ),
-                onChanged: (val) => setState(() => _festivalSearchQuery = val),
-              ),
-            ),
-            const SizedBox(width: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              onPressed: () => _openFestivalEditor(context, null),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Festival'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
+        if (isMobile) ...[
+          searchField,
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: addButton),
+        ] else
+          Row(
+            children: [
+              Expanded(child: searchField),
+              const SizedBox(width: 16),
+              addButton,
+            ],
+          ),
+        SizedBox(height: isMobile ? 12 : 16),
 
-        // Festival Management Table
+        // Festival Management List
         Expanded(
           child: Card(
             child: festivals.isEmpty
@@ -598,66 +2472,158 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, idx) {
                       final fest = festivals[idx];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: fest.bannerImagePath != null
-                                ? buildFestivalBannerImage(
-                                    fest.bannerImagePath,
-                                    fallbackWidget: Container(
-                                      color: fest.primaryColor.withValues(alpha: 0.2),
-                                      child: Icon(fest.coverIcon, color: fest.primaryColor),
-                                    ),
-                                  )
-                                : Container(
+                      final thumb = ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: fest.bannerImagePath != null
+                              ? buildFestivalBannerImage(
+                                  fest.bannerImagePath,
+                                  fallbackWidget: Container(
                                     color: fest.primaryColor.withValues(alpha: 0.2),
                                     child: Icon(fest.coverIcon, color: fest.primaryColor),
                                   ),
+                                )
+                              : Container(
+                                  color: fest.primaryColor.withValues(alpha: 0.2),
+                                  child: Icon(fest.coverIcon, color: fest.primaryColor),
+                                ),
+                        ),
+                      );
+                      final statusBadge = Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (fest.isApprovedByAdmin
+                                  ? const Color(0xFF10B981)
+                                  : Colors.amber)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          fest.isApprovedByAdmin
+                              ? 'Live on Discovery'
+                              : 'Pending Approval',
+                          style: TextStyle(
+                            color: fest.isApprovedByAdmin
+                                ? const Color(0xFF10B981)
+                                : Colors.amber,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                        title: Row(
+                      );
+
+                      if (isMobile) {
+                        return Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  thumb,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              fest.name,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 15,
+                                              ),
+                                            ),
+                                            statusBadge,
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${fest.city} • ${fest.dates} • €${fest.priceEur.toStringAsFixed(0)}',
+                                          style: const TextStyle(fontSize: 12.5),
+                                        ),
+                                        Text(
+                                          'Organizer: ${fest.organizerName}',
+                                          style: const TextStyle(
+                                              fontSize: 12, color: Colors.grey),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (!fest.isApprovedByAdmin)
+                                    FilledButton.tonalIcon(
+                                      style: FilledButton.styleFrom(
+                                        foregroundColor: const Color(0xFF10B981),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      icon: const Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          size: 16),
+                                      label: const Text('Approve'),
+                                      onPressed: () {
+                                        widget.appState.approveFestival(fest.id);
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                'Approved "${fest.name}" for public listing!'),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    icon: const Icon(Icons.edit_outlined, size: 16),
+                                    label: const Text('Edit'),
+                                    onPressed: () =>
+                                        _openFestivalEditor(context, fest),
+                                  ),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.redAccent,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    icon: const Icon(Icons.delete_outline_rounded,
+                                        size: 16),
+                                    label: const Text('Delete'),
+                                    onPressed: () =>
+                                        _confirmDeleteFestival(context, fest),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                        leading: thumb,
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               fest.name,
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                             ),
-                            const SizedBox(width: 8),
-                            if (fest.isApprovedByAdmin)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Text(
-                                  'Live on Discovery',
-                                  style: TextStyle(
-                                    color: Color(0xFF10B981),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              )
-                            else
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.amber.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Text(
-                                  'Pending Approval',
-                                  style: TextStyle(
-                                    color: Colors.amber,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
+                            statusBadge,
                           ],
                         ),
                         subtitle: Text(
@@ -753,117 +2719,161 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(isNew ? 'Create New Festival Listing' : 'Edit Festival: ${festival.name}'),
-          content: SizedBox(
-            width: 580,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (festival?.bannerImagePath != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        height: 140,
-                        width: double.infinity,
-                        child: buildFestivalBannerImage(festival!.bannerImagePath),
+        builder: (ctx, setDialogState) {
+          final isNarrowDialog = MediaQuery.of(ctx).size.width < 600;
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isNarrowDialog ? 16 : 40,
+              vertical: 24,
+            ),
+            title: Text(isNew ? 'Create New Festival Listing' : 'Edit Festival: ${festival.name}'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (festival?.bannerImagePath != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          height: 140,
+                          width: double.infinity,
+                          child: buildFestivalBannerImage(festival!.bannerImagePath),
+                        ),
                       ),
+                      const SizedBox(height: 14),
+                    ],
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Festival Name *'),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: taglineCtrl,
+                      decoration: const InputDecoration(labelText: 'Tagline / Short Pitch'),
+                    ),
+                    const SizedBox(height: 12),
+                    if (isNarrowDialog) ...[
+                      TextField(
+                        controller: cityCtrl,
+                        decoration: const InputDecoration(labelText: 'City *'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: datesCtrl,
+                        decoration: const InputDecoration(labelText: 'Dates *'),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: cityCtrl,
+                              decoration: const InputDecoration(labelText: 'City *'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: datesCtrl,
+                              decoration: const InputDecoration(labelText: 'Dates *'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: venueCtrl,
+                      decoration: const InputDecoration(labelText: 'Venue Address'),
+                    ),
+                    const SizedBox(height: 12),
+                    if (isNarrowDialog) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: priceCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Price (€)'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: capacityCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Capacity'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: distanceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Distance (km)'),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: priceCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Ticket Price (€)'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: capacityCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Capacity'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: distanceCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Distance (km)'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 16),
+                    const Text('SDG Sustainability Commitments:', style: TextStyle(fontWeight: FontWeight.bold)),
+                    CheckboxListTile(
+                      dense: true,
+                      title: const Text('Free drinking water refill stations (SDG 3)'),
+                      value: water,
+                      onChanged: (v) => setDialogState(() => water = v ?? false),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      title: const Text('First Aid tents & Quiet zone (SDG 3)'),
+                      value: firstAid,
+                      onChanged: (v) => setDialogState(() => firstAid = v ?? false),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      title: const Text('100% Circular reusable cups (SDG 12)'),
+                      value: cups,
+                      onChanged: (v) => setDialogState(() => cups = v ?? false),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      title: const Text('Public transit discount / shuttle included (SDG 11)'),
+                      value: transit,
+                      onChanged: (v) => setDialogState(() => transit = v ?? false),
+                    ),
                   ],
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Festival Name *'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: taglineCtrl,
-                    decoration: const InputDecoration(labelText: 'Tagline / Short Pitch'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: cityCtrl,
-                          decoration: const InputDecoration(labelText: 'City *'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: datesCtrl,
-                          decoration: const InputDecoration(labelText: 'Dates *'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: venueCtrl,
-                    decoration: const InputDecoration(labelText: 'Venue Address'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: priceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Ticket Price (€)'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: capacityCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Capacity'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: distanceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Distance (km)'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('SDG Sustainability Commitments:', style: TextStyle(fontWeight: FontWeight.bold)),
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('Free drinking water refill stations (SDG 3)'),
-                    value: water,
-                    onChanged: (v) => setDialogState(() => water = v ?? false),
-                  ),
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('First Aid tents & Quiet zone (SDG 3)'),
-                    value: firstAid,
-                    onChanged: (v) => setDialogState(() => firstAid = v ?? false),
-                  ),
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('100% Circular reusable cups (SDG 12)'),
-                    value: cups,
-                    onChanged: (v) => setDialogState(() => cups = v ?? false),
-                  ),
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('Public transit discount / shuttle included (SDG 11)'),
-                    value: transit,
-                    onChanged: (v) => setDialogState(() => transit = v ?? false),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
+            actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Cancel'),
@@ -919,7 +2929,8 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               child: Text(isNew ? 'Create Festival' : 'Save Changes'),
             ),
           ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -927,7 +2938,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   // ===========================================================================
   // SECTION 2: ORGANIZER VERIFICATION & SIGN-UP QUEUE
   // ===========================================================================
-  Widget _buildOrganizersSection(BuildContext context) {
+  Widget _buildOrganizersSection(BuildContext context, bool isMobile) {
     final allOrganizers = widget.appState.adminOrganizersQueue;
     final filtered = allOrganizers.where((o) {
       if (_organizerFilter == 'Pending') return o['isApproved'] != true;
@@ -935,30 +2946,46 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
       return true;
     }).toList();
 
+    final filterControl = SegmentedButton<String>(
+      segments: [
+        ButtonSegment(
+          value: 'All',
+          label: Text(isMobile ? 'All' : 'All Organizers'),
+        ),
+        ButtonSegment(
+          value: 'Pending',
+          label: Text(isMobile ? 'Pending' : 'Pending Review'),
+        ),
+        const ButtonSegment(value: 'Approved', label: Text('Approved')),
+      ],
+      selected: {_organizerFilter},
+      onSelectionChanged: (val) => setState(() => _organizerFilter = val.first),
+    );
+
+    final countLabel = Text(
+      'Showing ${filtered.length} organizer accounts',
+      style: const TextStyle(fontSize: 13, color: Colors.grey),
+    );
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Filter Tabs
-        Row(
-          children: [
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'All', label: Text('All Organizers')),
-                ButtonSegment(value: 'Pending', label: Text('Pending Review')),
-                ButtonSegment(value: 'Approved', label: Text('Approved')),
-              ],
-              selected: {_organizerFilter},
-              onSelectionChanged: (val) => setState(() => _organizerFilter = val.first),
-            ),
-            const Spacer(),
-            Text(
-              'Showing ${filtered.length} organizer accounts',
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
+        if (isMobile) ...[
+          SizedBox(width: double.infinity, child: filterControl),
+          const SizedBox(height: 8),
+          countLabel,
+        ] else
+          Row(
+            children: [
+              filterControl,
+              const Spacer(),
+              countLabel,
+            ],
+          ),
+        SizedBox(height: isMobile ? 12 : 16),
 
-        // Organizers Table
+        // Organizers List
         Expanded(
           child: Card(
             child: filtered.isEmpty
@@ -976,94 +3003,136 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                       final docNum = org['govIdNumber'] as String? ?? 'DOC-XXXXXX';
                       final status = org['status'] as String? ?? (isApproved ? 'Approved' : 'Pending');
 
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        leading: CircleAvatar(
-                          backgroundColor: isApproved ? const Color(0xFF10B981) : Colors.amber,
-                          child: Icon(
-                            isApproved ? Icons.verified_user_rounded : Icons.pending_actions_rounded,
-                            color: Colors.white,
+                      final avatar = CircleAvatar(
+                        backgroundColor: isApproved ? const Color(0xFF10B981) : Colors.amber,
+                        child: Icon(
+                          isApproved ? Icons.verified_user_rounded : Icons.pending_actions_rounded,
+                          color: Colors.white,
+                        ),
+                      );
+                      final statusChip = Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (isApproved ? const Color(0xFF10B981) : Colors.amber).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          status,
+                          style: TextStyle(
+                            color: isApproved ? const Color(0xFF10B981) : Colors.amber,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                        title: Row(
+                      );
+                      final subtitleText = Text(
+                        'Email: $email\nKVK Registration: $kvk • ID: $govId ($docNum)\nAddress: ${org["businessAddress"] ?? "Netherlands"} • Phone: ${org["phone"] ?? "N/A"}',
+                        style: const TextStyle(fontSize: 12.5, height: 1.4),
+                      );
+                      final actionButtons = Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (!isApproved) ...[
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF10B981),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.check_rounded, size: 16),
+                              label: const Text('Approve'),
+                              onPressed: () {
+                                widget.appState.setOrganizerApproval(email, approved: true);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Approved organizer account for $company!')),
+                                );
+                              },
+                            ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.redAccent,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                              label: const Text('Reject & Delete'),
+                              onPressed: () {
+                                widget.appState.setOrganizerApproval(email, approved: false, note: 'Rejected and Deleted');
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Rejected and deleted application for $email.')),
+                                );
+                              },
+                            ),
+                          ] else
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.redAccent,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                              label: const Text('Delete Account'),
+                              onPressed: () {
+                                widget.appState.setOrganizerApproval(email, approved: false, note: 'Account Deleted by Admin');
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Deleted organizer account for $company.')),
+                                );
+                              },
+                            ),
+                        ],
+                      );
+
+                      if (isMobile) {
+                        return Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  avatar,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          company,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                        ),
+                                        statusChip,
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              subtitleText,
+                              const SizedBox(height: 10),
+                              actionButtons,
+                            ],
+                          ),
+                        );
+                      }
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        leading: avatar,
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(company, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: (isApproved ? const Color(0xFF10B981) : Colors.amber).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                status,
-                                style: TextStyle(
-                                  color: isApproved ? const Color(0xFF10B981) : Colors.amber,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                            statusChip,
                           ],
                         ),
                         subtitle: Padding(
                           padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Email: $email\nKVK Registration: $kvk • Identity Verification: $govId ($docNum)\nAddress: ${org["businessAddress"] ?? "Netherlands"} • Phone: ${org["phone"] ?? "N/A"}',
-                            style: const TextStyle(fontSize: 12.5, height: 1.4),
-                          ),
+                          child: subtitleText,
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (!isApproved) ...[
-                              FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xFF10B981),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                icon: const Icon(Icons.check_rounded, size: 16),
-                                label: const Text('Approve'),
-                                onPressed: () {
-                                  widget.appState.setOrganizerApproval(email, approved: true);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Approved organizer account for $company!')),
-                                  );
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.redAccent,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                                label: const Text('Reject & Delete'),
-                                onPressed: () {
-                                  widget.appState.setOrganizerApproval(email, approved: false, note: 'Rejected and Deleted');
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Rejected and deleted application for $email.')),
-                                  );
-                                },
-                              ),
-                            ] else ...[
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.redAccent,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                                label: const Text('Delete Account'),
-                                onPressed: () {
-                                  widget.appState.setOrganizerApproval(email, approved: false, note: 'Account Deleted by Admin');
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Deleted organizer account for $company.')),
-                                  );
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
+                        trailing: actionButtons,
                       );
                     },
                   ),
@@ -1076,63 +3145,75 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   // ===========================================================================
   // SECTION 3: SYSTEM ANNOUNCEMENTS (ONE-TIME IN-APP POPUP TO ALL USERS)
   // ===========================================================================
-  Widget _buildAnnouncementsSection(BuildContext context) {
+  Widget _buildAnnouncementsSection(BuildContext context, bool isMobile) {
     final announcements = widget.appState.systemAnnouncements;
+
+    const headerInfo = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'In-App Global Announcements & Popups',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        SizedBox(height: 4),
+        Text(
+          'Announcements published here trigger a 1-time modal popup when any visitor or organizer opens the app. Once closed by the user, it automatically dismisses.',
+          style: TextStyle(fontSize: 12.5, color: Colors.grey),
+        ),
+      ],
+    );
+
+    final postButton = FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: const Color(0xFFFF2E93),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: () => _openCreateAnnouncementDialog(context),
+      icon: const Icon(Icons.campaign_rounded),
+      label: const Text('Post New Announcement'),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'In-App Global Announcements & Popups',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Announcements published here trigger a 1-time modal popup when any visitor or organizer opens the app. Once closed by the user, it automatically dismisses.',
-                    style: TextStyle(fontSize: 12.5, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFFF2E93),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              onPressed: () => _openCreateAnnouncementDialog(context),
-              icon: const Icon(Icons.campaign_rounded),
-              label: const Text('Post New Announcement'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
+        if (isMobile) ...[
+          headerInfo,
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: postButton),
+        ] else
+          Row(
+            children: [
+              const Expanded(child: headerInfo),
+              const SizedBox(width: 16),
+              postButton,
+            ],
+          ),
+        SizedBox(height: isMobile ? 14 : 18),
         Expanded(
           child: Card(
             child: announcements.isEmpty
                 ? const Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.campaign_outlined, size: 48, color: Colors.grey),
-                        SizedBox(height: 12),
-                        Text(
-                          'No announcements currently active.',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Post an announcement above to broadcast updates or maintenance alerts to all users.',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.campaign_outlined, size: 48, color: Colors.grey),
+                          SizedBox(height: 12),
+                          Text(
+                            'No announcements currently active.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Post an announcement above to broadcast updates or maintenance alerts to all users.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 : ListView.separated(
@@ -1141,7 +3222,10 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                     itemBuilder: (context, idx) {
                       final ann = announcements[idx];
                       return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: isMobile ? 14 : 20,
+                          vertical: isMobile ? 10 : 14,
+                        ),
                         leading: Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
@@ -1150,10 +3234,12 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                           ),
                           child: const Icon(Icons.campaign_rounded, color: Color(0xFFFF2E93), size: 24),
                         ),
-                        title: Row(
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(ann.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
@@ -1205,79 +3291,89 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
-            children: [
-              Icon(Icons.campaign_rounded, color: Color(0xFFFF2E93)),
-              SizedBox(width: 8),
-              Text('Broadcast Announcement'),
-            ],
-          ),
-          content: SizedBox(
-            width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (ctx, setDialogState) {
+          final isNarrowDialog = MediaQuery.of(ctx).size.width < 600;
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isNarrowDialog ? 16 : 40,
+              vertical: 24,
+            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
               children: [
-                DropdownButtonFormField<String>(
-                  initialValue: category,
-                  decoration: const InputDecoration(labelText: 'Category *'),
-                  items: const [
-                    DropdownMenuItem(value: 'Maintenance Break', child: Text('Maintenance Break')),
-                    DropdownMenuItem(value: 'System Update', child: Text('System Update')),
-                    DropdownMenuItem(value: 'Festival Safety Alert', child: Text('Festival Safety Alert')),
-                    DropdownMenuItem(value: 'Important Notice', child: Text('Important Notice')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setDialogState(() => category = val);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Announcement Headline *',
-                    hintText: 'e.g. Scheduled Cloud Maintenance at 02:00',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: messageCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Broadcast Message *',
-                    hintText: 'Explain the details clearly. This will be shown once in a popup dialog to all active mobile users.',
-                  ),
-                ),
+                Icon(Icons.campaign_rounded, color: Color(0xFFFF2E93)),
+                SizedBox(width: 8),
+                Expanded(child: Text('Broadcast Announcement')),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: category,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Category *'),
+                      items: const [
+                        DropdownMenuItem(value: 'Maintenance Break', child: Text('Maintenance Break')),
+                        DropdownMenuItem(value: 'System Update', child: Text('System Update')),
+                        DropdownMenuItem(value: 'Festival Safety Alert', child: Text('Festival Safety Alert')),
+                        DropdownMenuItem(value: 'Important Notice', child: Text('Important Notice')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => category = val);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Announcement Headline *',
+                        hintText: 'e.g. Scheduled Cloud Maintenance at 02:00',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: messageCtrl,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText: 'Broadcast Message *',
+                        hintText: 'Explain the details clearly. This will be shown once in a popup dialog to all active mobile users.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF2E93)),
-              onPressed: () {
-                if (titleCtrl.text.trim().isEmpty || messageCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                widget.appState.publishAdminAnnouncement(
-                  title: titleCtrl.text.trim(),
-                  message: messageCtrl.text.trim(),
-                  category: category,
-                );
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Announcement published to all users!')),
-                );
-              },
-              child: const Text('Publish Announcement'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF2E93)),
+                onPressed: () {
+                  if (titleCtrl.text.trim().isEmpty || messageCtrl.text.trim().isEmpty) {
+                    return;
+                  }
+                  widget.appState.publishAdminAnnouncement(
+                    title: titleCtrl.text.trim(),
+                    message: messageCtrl.text.trim(),
+                    category: category,
+                  );
+                  Navigator.of(ctx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Announcement published to all users!')),
+                  );
+                },
+                child: const Text('Publish Announcement'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1285,7 +3381,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   // ===========================================================================
   // SECTION 4: VISITOR REPORTS (ANTI-GREENWASHING & SAFETY)
   // ===========================================================================
-  Widget _buildReportsSection(BuildContext context) {
+  Widget _buildReportsSection(BuildContext context, bool isMobile) {
     final reports = widget.appState.reports;
 
     return Card(
@@ -1296,49 +3392,80 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, idx) {
                 final rep = reports[idx];
+                const avatar = CircleAvatar(
+                  backgroundColor: Color(0xFFFF2E93),
+                  child: Icon(Icons.warning_amber_rounded, color: Colors.white),
+                );
+                final titleWrap = Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('${rep.festivalName} • ${rep.issueType}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Chip(
+                      label: Text(rep.status, style: const TextStyle(fontSize: 10.5)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                );
+                final subtitleText = Text(
+                  '${rep.description}\nReporter: ${rep.reporterEmail} • Submitted: ${rep.createdAt.toString().split(".")[0]}',
+                  style: const TextStyle(fontSize: 12.5),
+                );
+                final actionButtons = Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () {
+                        widget.appState.updateReportStatus(rep.id, 'Verified & Organizer Warned');
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Marked as Verified & Organizer Warned')),
+                        );
+                      },
+                      child: const Text('Flag Organizer', style: TextStyle(fontSize: 12)),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: () {
+                        widget.appState.updateReportStatus(rep.id, 'Resolved On-Site');
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Marked report as Resolved On-Site')),
+                        );
+                      },
+                      child: const Text('Resolve', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                );
+
+                if (isMobile) {
+                  return Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            avatar,
+                            const SizedBox(width: 12),
+                            Expanded(child: titleWrap),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        subtitleText,
+                        const SizedBox(height: 10),
+                        actionButtons,
+                      ],
+                    ),
+                  );
+                }
+
                 return ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFFF2E93),
-                    child: Icon(Icons.warning_amber_rounded, color: Colors.white),
-                  ),
-                  title: Row(
-                    children: [
-                      Text('${rep.festivalName} • ${rep.issueType}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      const SizedBox(width: 8),
-                      Chip(
-                        label: Text(rep.status, style: const TextStyle(fontSize: 10.5)),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
-                  ),
-                  subtitle: Text(
-                    '${rep.description}\nReporter: ${rep.reporterEmail} • Submitted: ${rep.createdAt.toString().split(".")[0]}',
-                    style: const TextStyle(fontSize: 12.5),
-                  ),
-                  trailing: Wrap(
-                    spacing: 8,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () {
-                          widget.appState.updateReportStatus(rep.id, 'Verified & Organizer Warned');
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Marked as Verified & Organizer Warned')),
-                          );
-                        },
-                        child: const Text('Flag Organizer', style: TextStyle(fontSize: 12)),
-                      ),
-                      FilledButton.tonal(
-                        onPressed: () {
-                          widget.appState.updateReportStatus(rep.id, 'Resolved On-Site');
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Marked report as Resolved On-Site')),
-                          );
-                        },
-                        child: const Text('Resolve', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
+                  leading: avatar,
+                  title: titleWrap,
+                  subtitle: subtitleText,
+                  trailing: actionButtons,
                 );
               },
             ),
@@ -1346,9 +3473,9 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
   }
 
   // ===========================================================================
-  // SECTION 4: AUDIT LOGS
+  // SECTION 5: AUDIT LOGS
   // ===========================================================================
-  Widget _buildAuditLogsSection(BuildContext context) {
+  Widget _buildAuditLogsSection(BuildContext context, bool isMobile) {
     final logs = widget.appState.auditLogs;
 
     return Card(
@@ -1367,6 +3494,10 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
 
                 return ListTile(
                   dense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: isMobile ? 12 : 16,
+                    vertical: isMobile ? 6 : 4,
+                  ),
                   leading: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
@@ -1386,6 +3517,1384 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen> {
                 );
               },
             ),
+    );
+  }
+
+  // ===========================================================================
+  // SECTION 6: ADMIN PROFILE PAGE (MATCHING APP PROFILE LAYOUT)
+  // ===========================================================================
+  Future<void> _pickAdminProfileAvatar() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 420,
+        maxHeight: 420,
+        imageQuality: 82,
+      );
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        await widget.appState.setAdminAvatar(base64Encode(bytes));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')),
+        );
+      }
+    }
+  }
+
+  void _openEditAdminProfileDialog(BuildContext context) {
+    final state = widget.appState;
+    final nameCtrl = TextEditingController(
+      text: state.adminName ?? state.adminUsername ?? '',
+    );
+    final phoneCtrl = TextEditingController(text: state.adminPhone);
+    final addressCtrl = TextEditingController(text: state.adminAddress);
+    bool saving = false;
+    String? dialogError;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final isNarrow = MediaQuery.of(ctx).size.width < 600;
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isNarrow ? 16 : 40,
+              vertical: 24,
+            ),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.edit_note_rounded, color: Color(0xFF7C3AED)),
+                SizedBox(width: 8),
+                Expanded(child: Text('Edit Personal Details')),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.redAccent),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name *',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone Number',
+                        prefixIcon: Icon(Icons.phone_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: addressCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Address / Campus Location',
+                        prefixIcon: Icon(Icons.location_on_outlined),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (nameCtrl.text.trim().isEmpty) {
+                          setDialogState(
+                              () => dialogError = 'Full Name cannot be empty.');
+                          return;
+                        }
+                        setDialogState(() {
+                          saving = true;
+                          dialogError = null;
+                        });
+                        final err = await state.updateAdminProfile(
+                          name: nameCtrl.text,
+                          phone: phoneCtrl.text,
+                          address: addressCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        if (err != null) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogError = err;
+                          });
+                          return;
+                        }
+                        Navigator.of(ctx).pop();
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Personal details updated!'),
+                              backgroundColor: Color(0xFF10B981),
+                            ),
+                          );
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Save Changes'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showComposeEmailDialog({
+    String initialFrom = 'support@festivalbuddy.live',
+    String initialTo = '',
+    String initialSubject = '',
+    String initialBody = '',
+    String? inReplyTo,
+  }) async {
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    String fromMailbox = initialFrom;
+    final toCtrl = TextEditingController(text: initialTo);
+    final subjectCtrl = TextEditingController(text: initialSubject);
+    final bodyCtrl = TextEditingController(text: initialBody);
+    bool sending = false;
+    String? dialogError;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: !sending,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            title: Row(
+              children: [
+                const Icon(
+                  Icons.send_rounded,
+                  color: Color(0xFF7C3AED),
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  inReplyTo != null ? 'Reply via WebMail' : 'Compose Email',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: primaryText,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.red.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    DropdownButtonFormField<String>(
+                      initialValue: fromMailbox,
+                      decoration: const InputDecoration(
+                        labelText: 'From Address',
+                        prefixIcon: Icon(Icons.alternate_email_rounded),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'support@festivalbuddy.live',
+                          child: Text('support@festivalbuddy.live (Support)'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'noreply@festivalbuddy.live',
+                          child: Text('noreply@festivalbuddy.live (No-Reply)'),
+                        ),
+                      ],
+                      onChanged: sending
+                          ? null
+                          : (val) {
+                              if (val != null) {
+                                setDialogState(() => fromMailbox = val);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: toCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      enabled: !sending,
+                      decoration: const InputDecoration(
+                        labelText: 'To (comma-separated for multiple)',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: subjectCtrl,
+                      enabled: !sending,
+                      decoration: const InputDecoration(
+                        labelText: 'Subject',
+                        prefixIcon: Icon(Icons.subject_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: bodyCtrl,
+                      enabled: !sending,
+                      minLines: 6,
+                      maxLines: 12,
+                      decoration: const InputDecoration(
+                        labelText: 'Message',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      fromMailbox == 'noreply@festivalbuddy.live'
+                          ? 'Replies from recipients will go to support@festivalbuddy.live.'
+                          : 'Sent & signed directly from festivalbuddy.live via Postfix + OpenDKIM.',
+                      style: TextStyle(fontSize: 11.5, color: secondaryText),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                ),
+                icon: sending
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send_rounded, size: 17),
+                label: Text(sending ? 'Sending...' : 'Send Email'),
+                onPressed: sending
+                    ? null
+                    : () async {
+                        if (toCtrl.text.trim().isEmpty ||
+                            subjectCtrl.text.trim().isEmpty ||
+                            bodyCtrl.text.trim().isEmpty) {
+                          setDialogState(() {
+                            dialogError =
+                                'Recipient, Subject, and Message are required.';
+                          });
+                          return;
+                        }
+                        setDialogState(() {
+                          sending = true;
+                          dialogError = null;
+                        });
+                        final res = await ApiService.sendAdminEmail(
+                          fromMailbox: fromMailbox,
+                          to: toCtrl.text,
+                          subject: subjectCtrl.text,
+                          body: bodyCtrl.text,
+                          inReplyTo: inReplyTo,
+                        );
+                        if (!ctx.mounted) return;
+                        if (!res.ok) {
+                          setDialogState(() {
+                            sending = false;
+                            dialogError = res.error ?? 'Failed to send email.';
+                          });
+                          return;
+                        }
+                        Navigator.of(ctx).pop();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Email sent from $fromMailbox to ${toCtrl.text.trim()}!',
+                              ),
+                              backgroundColor: const Color(0xFF10B981),
+                            ),
+                          );
+                          await _loadAdminEmails();
+                          if (res.email?['id'] != null) {
+                            setState(() {
+                              _selectedEmailId = res.email!['id'] as String;
+                            });
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showInboundMailSetupDialog() {
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              _inboundMailConfigured
+                  ? Icons.mark_email_read_rounded
+                  : Icons.settings_input_antenna_rounded,
+              color: _inboundMailConfigured
+                  ? const Color(0xFF10B981)
+                  : const Color(0xFF7C3AED),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Receiving Email at support@festivalbuddy.live',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: primaryText,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _inboundMailConfigured
+                    ? 'Webhook Status: Active on backend. Connect your Cloudflare Email Worker to forward incoming messages for support@festivalbuddy.live into this inbox:'
+                    : 'Set MAIL_WEBHOOK_SECRET in server/.env and connect a Cloudflare Email Worker to this endpoint:',
+                style: TextStyle(fontSize: 13, color: secondaryText, height: 1.45),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SelectableText(
+                  'POST https://festivalbuddy.live/api/mail/inbound\nHeader: x-mail-webhook-secret',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: primaryText,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'In Cloudflare → Email → Email Routing → Email Workers, bind support@festivalbuddy.live to the worker so incoming emails appear in Inbox right here (and optionally still forward to your Fontys inbox).',
+                style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.45),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatMailTimestamp(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return iso;
+    final y = parsed.year;
+    final m = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final mm = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  Widget _buildMailSection(BuildContext context, bool isMobile) {
+    final isDark = _isDarkMode;
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final surfaceBg =
+        isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    const accent = Color(0xFF7C3AED);
+
+    final selectedEmail = _adminEmails.cast<Map<String, dynamic>?>().firstWhere(
+          (e) => e?['id'] == _selectedEmailId,
+          orElse: () => null,
+        );
+
+    Widget buildFolderChip(String id, String label) {
+      final active = _mailFolder == id;
+      return ChoiceChip(
+        label: Text(label),
+        selected: active,
+        selectedColor: accent.withValues(alpha: isDark ? 0.35 : 0.16),
+        labelStyle: TextStyle(
+          fontSize: 12.5,
+          fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+          color: active ? accent : secondaryText,
+        ),
+        onSelected: (_) {
+          setState(() {
+            _mailFolder = id;
+            _selectedEmailId = null;
+          });
+          _loadAdminEmails();
+        },
+      );
+    }
+
+    Widget buildEmailListPane() {
+      if (_mailLoading && _adminEmails.isEmpty) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (_mailError != null && _adminEmails.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    color: Colors.redAccent, size: 36),
+                const SizedBox(height: 10),
+                Text(
+                  _mailError!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: secondaryText),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _loadAdminEmails,
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      if (_adminEmails.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.mark_email_unread_outlined,
+                    size: 46, color: secondaryText.withValues(alpha: 0.6)),
+                const SizedBox(height: 12),
+                Text(
+                  _mailFolder == 'inbox'
+                      ? 'No received messages yet'
+                      : _mailFolder == 'sent'
+                          ? 'No sent messages yet'
+                          : 'Your WebMail inbox is empty',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: primaryText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Send a message from support@festivalbuddy.live or noreply@festivalbuddy.live using Compose.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: secondaryText),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return ListView.separated(
+        itemCount: _adminEmails.length,
+        separatorBuilder: (_, _) => Divider(height: 1, color: borderColor),
+        itemBuilder: (ctx, i) {
+          final mail = _adminEmails[i];
+          final id = mail['id'] as String? ?? '';
+          final isInbound = mail['direction'] == 'inbound';
+          final isUnread = isInbound && (mail['is_read'] == 0);
+          final isSelected = id == _selectedEmailId;
+          final mailbox = (mail['mailbox'] as String?) ?? 'support@festivalbuddy.live';
+          final peer = isInbound
+              ? (mail['from_address'] as String? ?? 'Unknown sender')
+              : (mail['to_address'] as String? ?? 'Unknown recipient');
+          final subject = (mail['subject'] as String?) ?? '(No Subject)';
+          final preview = ((mail['text_body'] as String?) ?? '')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+
+          return Material(
+            color: isSelected
+                ? accent.withValues(alpha: isDark ? 0.22 : 0.10)
+                : isUnread
+                    ? accent.withValues(alpha: isDark ? 0.09 : 0.04)
+                    : Colors.transparent,
+            child: InkWell(
+              onTap: () async {
+                setState(() => _selectedEmailId = id);
+                if (isUnread) {
+                  setState(() {
+                    mail['is_read'] = 1;
+                    if (_unreadMailCount > 0) _unreadMailCount--;
+                  });
+                  await ApiService.setAdminEmailRead(id, isRead: true);
+                }
+              },
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          isInbound
+                              ? Icons.call_received_rounded
+                              : Icons.call_made_rounded,
+                          size: 14,
+                          color: isInbound
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFF7C3AED),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            peer,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight:
+                                  isUnread ? FontWeight.w800 : FontWeight.w600,
+                              color: primaryText,
+                            ),
+                          ),
+                        ),
+                        if (isUnread)
+                          Container(
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(left: 6),
+                            decoration: const BoxDecoration(
+                              color: accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subject,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight:
+                            isUnread ? FontWeight.w800 : FontWeight.w700,
+                        color: primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: mailbox.startsWith('noreply@')
+                                ? Colors.amber.withValues(alpha: 0.16)
+                                : accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            mailbox.startsWith('noreply@')
+                                ? 'noreply@'
+                                : 'support@',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: mailbox.startsWith('noreply@')
+                                  ? Colors.amber.shade700
+                                  : accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            preview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: secondaryText),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _formatMailTimestamp(mail['created_at'] as String?),
+                          style: TextStyle(fontSize: 10.5, color: secondaryText),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    Widget buildDetailPane(Map<String, dynamic>? mail) {
+      if (mail == null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.mail_outline_rounded,
+                  size: 48, color: secondaryText.withValues(alpha: 0.45)),
+              const SizedBox(height: 12),
+              Text(
+                'Select a message to read or reply',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: secondaryText,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      final id = mail['id'] as String? ?? '';
+      final isInbound = mail['direction'] == 'inbound';
+      final isRead = mail['is_read'] != 0;
+      final fromAddr = (mail['from_address'] as String?) ?? '';
+      final toAddr = (mail['to_address'] as String?) ?? '';
+      final subject = (mail['subject'] as String?) ?? '(No Subject)';
+      final body = (mail['text_body'] as String?) ?? '';
+      final mailbox = (mail['mailbox'] as String?) ?? 'support@festivalbuddy.live';
+      final sentBy = mail['sent_by_admin'] as String?;
+      final msgId = mail['message_id'] as String?;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              border: Border(bottom: BorderSide(color: borderColor)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (isMobile)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => setState(() => _selectedEmailId = null),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text('Back to messages'),
+                    ),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        subject,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: primaryText,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        if (isInbound)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: accent,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.reply_rounded, size: 16),
+                            label: const Text('Reply'),
+                            onPressed: () {
+                              final replySubj = subject
+                                      .toLowerCase()
+                                      .startsWith('re:')
+                                  ? subject
+                                  : 'Re: $subject';
+                              final emailMatch = RegExp(
+                                      r'([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})')
+                                  .firstMatch(fromAddr);
+                              final replyAddr =
+                                  emailMatch?.group(1) ?? fromAddr;
+                              _showComposeEmailDialog(
+                                initialFrom: 'support@festivalbuddy.live',
+                                initialTo: replyAddr,
+                                initialSubject: replySubj,
+                                initialBody: '\n\n--- Original Message ---\nFrom: $fromAddr\nDate: ${_formatMailTimestamp(mail['created_at'] as String?)}\n\n$body',
+                                inReplyTo: msgId,
+                              );
+                            },
+                          ),
+                        if (isInbound)
+                          IconButton(
+                            tooltip:
+                                isRead ? 'Mark as unread' : 'Mark as read',
+                            icon: Icon(
+                              isRead
+                                  ? Icons.mark_email_unread_outlined
+                                  : Icons.mark_email_read_outlined,
+                              color: secondaryText,
+                            ),
+                            onPressed: () async {
+                              final nextRead = !isRead;
+                              final ok = await ApiService.setAdminEmailRead(id,
+                                  isRead: nextRead);
+                              if (ok && mounted) {
+                                setState(() {
+                                  mail['is_read'] = nextRead ? 1 : 0;
+                                  _unreadMailCount = (_unreadMailCount +
+                                          (nextRead ? -1 : 1))
+                                      .clamp(0, 9999);
+                                });
+                              }
+                            },
+                          ),
+                        IconButton(
+                          tooltip: 'Delete message',
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              color: Colors.redAccent),
+                          onPressed: () async {
+                            final ok = await ApiService.deleteAdminEmail(id);
+                            if (ok && mounted) {
+                              setState(() {
+                                if (isInbound && !isRead && _unreadMailCount > 0) {
+                                  _unreadMailCount--;
+                                }
+                                _adminEmails.removeWhere((e) => e['id'] == id);
+                                _selectedEmailId = null;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Text(
+                      'From: $fromAddr',
+                      style: TextStyle(fontSize: 12.5, color: primaryText),
+                    ),
+                    Text(
+                      'To: $toAddr',
+                      style: TextStyle(fontSize: 12.5, color: secondaryText),
+                    ),
+                    Text(
+                      _formatMailTimestamp(mail['created_at'] as String?),
+                      style: TextStyle(fontSize: 12, color: secondaryText),
+                    ),
+                    if (sentBy != null && sentBy.isNotEmpty)
+                      Text(
+                        'Sent by: $sentBy ($mailbox)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: SelectableText(
+                body.isNotEmpty ? body : '(No plain-text message body)',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
+                  color: primaryText,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Mail Toolbar
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                buildFolderChip('inbox', 'Inbox${_unreadMailCount > 0 ? " ($_unreadMailCount)" : ""}'),
+                buildFolderChip('sent', 'Sent'),
+                buildFolderChip('all', 'All'),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: isMobile ? 200 : 250,
+                  height: 40,
+                  child: TextField(
+                    controller: _mailSearchCtrl,
+                    onSubmitted: (val) {
+                      setState(() => _mailSearchQuery = val.trim());
+                      _loadAdminEmails();
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'Search mail...',
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      suffixIcon: _mailSearchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              onPressed: () {
+                                _mailSearchCtrl.clear();
+                                setState(() => _mailSearchQuery = '');
+                                _loadAdminEmails();
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh mailbox',
+                  onPressed: _loadAdminEmails,
+                  icon: _mailLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showInboundMailSetupDialog,
+                  icon: Icon(
+                    _inboundMailConfigured
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.settings_outlined,
+                    size: 17,
+                    color: _inboundMailConfigured
+                        ? const Color(0xFF10B981)
+                        : accent,
+                  ),
+                  label: Text(isMobile ? 'Setup' : 'Inbound Setup'),
+                ),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => _showComposeEmailDialog(),
+                  icon: const Icon(Icons.edit_rounded, size: 17),
+                  label: const Text('Compose'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // Master-Detail Mail Box Container
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: borderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: isMobile
+                ? (selectedEmail == null
+                    ? buildEmailListPane()
+                    : buildDetailPane(selectedEmail))
+                : Row(
+                    children: [
+                      SizedBox(width: 350, child: buildEmailListPane()),
+                      VerticalDivider(width: 1, color: borderColor),
+                      Expanded(child: buildDetailPane(selectedEmail)),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAdminProfileSection(BuildContext context, bool isMobile) {
+    final state = widget.appState;
+    final isDark = _isDarkMode;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final dividerColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    const primaryAccent = Color(0xFF7C3AED);
+
+    final displayName = state.adminName ?? state.adminUsername ?? 'Admin';
+    final username = state.adminUsername ?? 'admin';
+    final email = state.adminEmail ?? 'admin@festivalbuddy.live';
+    final initial =
+        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'A';
+    final Uint8List? avatarBytes = decodeBase64Cached(state.adminAvatarBase64);
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          children: [
+            // 1. Profile Banner Card (matches mobile app's _buildProfileBanner)
+            Card(
+              child: Padding(
+                padding: EdgeInsets.all(isMobile ? 16 : 22),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: 'Tap to change profile picture',
+                      child: GestureDetector(
+                        onTap: _pickAdminProfileAvatar,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: isMobile ? 60 : 68,
+                              height: isMobile ? 60 : 68,
+                              decoration: BoxDecoration(
+                                color: primaryAccent.withValues(alpha: 0.16),
+                                shape: BoxShape.circle,
+                                border:
+                                    Border.all(color: primaryAccent, width: 2.2),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        primaryAccent.withValues(alpha: 0.25),
+                                    blurRadius: 10,
+                                  ),
+                                ],
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: avatarBytes != null
+                                  ? Image.memory(
+                                      avatarBytes,
+                                      fit: BoxFit.cover,
+                                      gaplessPlayback: true,
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        initial,
+                                        style: TextStyle(
+                                          fontSize: isMobile ? 22 : 26,
+                                          fontWeight: FontWeight.w900,
+                                          color: primaryAccent,
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF2E93),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFF1E293B)
+                                        : Colors.white,
+                                    width: 1.8,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  color: Colors.white,
+                                  size: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Text(
+                              'ADMINISTRATOR • VERIFIED',
+                              style: TextStyle(
+                                color: Color(0xFF10B981),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            displayName,
+                            style: TextStyle(
+                              fontSize: isMobile ? 18 : 21,
+                              fontWeight: FontWeight.w900,
+                              color: primaryText,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '$email • Signed in via Email & Password (Argon2id)',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: secondaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // 2. Personal Details Header + Edit Button (matches app)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'PERSONAL DETAILS',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                    color: primaryAccent,
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openEditAdminProfileDialog(context),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: primaryAccent,
+                    side: BorderSide(
+                        color: primaryAccent.withValues(alpha: 0.55)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text(
+                    'EDIT',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // 3. Personal Details Card (matches app's _buildDetailTile rows)
+            Card(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 14 : 18,
+                  vertical: 8,
+                ),
+                child: Column(
+                  children: [
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.alternate_email_rounded,
+                      label: 'Admin Username',
+                      value: '@$username',
+                      iconColor: const Color(0xFF0284C7),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.badge_outlined,
+                      label: 'Full Name',
+                      value: displayName,
+                      iconColor: const Color(0xFFFF2E93),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.email_outlined,
+                      label: 'Email Address',
+                      value: email,
+                      iconColor: const Color(0xFFF59E0B),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.phone_outlined,
+                      label: 'Phone Number',
+                      value: state.adminPhone,
+                      iconColor: const Color(0xFF10B981),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.location_on_outlined,
+                      label: 'Address / Campus',
+                      value: state.adminAddress,
+                      iconColor: primaryAccent,
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                    Divider(height: 1, color: dividerColor),
+                    _buildAdminProfileDetailTile(
+                      icon: Icons.shield_outlined,
+                      label: 'Role & Session Security',
+                      value:
+                          'System Administrator • Argon2id + Multi-Device Token',
+                      iconColor: const Color(0xFF10B981),
+                      primaryText: primaryText,
+                      secondaryText: secondaryText,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            // 4. Prominent Log Out Action Button (matches mobile app's red Sign Out button)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _handleAdminLogout,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  backgroundColor: Colors.redAccent.withValues(alpha: 0.08),
+                  side: BorderSide(
+                    color: Colors.redAccent.withValues(alpha: 0.6),
+                    width: 1.4,
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.logout_rounded, size: 19),
+                label: const Text(
+                  'LOG OUT OF ADMIN CONSOLE',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminProfileDetailTile({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color iconColor,
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: iconColor.withValues(alpha: 0.35)),
+            ),
+            child: Icon(icon, color: iconColor, size: 19),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                    color: secondaryText,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: primaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

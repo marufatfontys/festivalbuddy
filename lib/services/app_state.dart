@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/festival_models.dart';
+import '../theme/arcade_style.dart';
 import 'api_service.dart';
+import 'local_notification_service.dart';
 import 'sample_data.dart';
 
 class RegisteredAccount {
@@ -52,6 +55,10 @@ class AppState extends ChangeNotifier {
     _loadPersistedState();
     _startCloudSyncPolling();
   }
+
+  bool _hasSeededNotificationBaselines = false;
+  final Set<String> _knownPublishedFestivalIds = {};
+  final Set<String> _knownAnnouncementIds = {};
 
   Future<void> _loadPersistedState() async {
     try {
@@ -105,6 +112,8 @@ class AppState extends ChangeNotifier {
         isVisitorAuthenticated = false;
         isProfileViewingOrganizer = false;
       }
+      authSessionToken = prefs.getString('saved_auth_session_token');
+      _syncApiAuthToken();
 
       // 2. Restore Newly User-Created Festivals (fest_custom_*)
       final savedCustomFestivalsJson = prefs.getString('saved_custom_festivals');
@@ -132,6 +141,14 @@ class AppState extends ChangeNotifier {
       if (savedDark != null) {
         isHighContrastNightMode = savedDark;
       }
+      final savedFont = prefs.getString('app_font_family');
+      if (savedFont != null &&
+          (savedFont == 'Jersey10' ||
+              savedFont == 'CourierPrime' ||
+              savedFont == 'Futura')) {
+        _appFontFamily = savedFont;
+        ArcadeStyle.activeFontFamily = savedFont;
+      }
       visitorAvatarBase64 = prefs.getString('saved_visitor_avatar_base64');
       isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? true;
 
@@ -150,6 +167,17 @@ class AppState extends ChangeNotifier {
           ..addAll(savedRecentSearches.take(3));
       }
 
+      final seenFestIds = prefs.getStringList('seen_os_festival_ids');
+      if (seenFestIds != null && seenFestIds.isNotEmpty) {
+        _knownPublishedFestivalIds.addAll(seenFestIds);
+        _hasSeededNotificationBaselines = true;
+      }
+      final seenAnnIds = prefs.getStringList('seen_os_announcement_ids');
+      if (seenAnnIds != null && seenAnnIds.isNotEmpty) {
+        _knownAnnouncementIds.addAll(seenAnnIds);
+        _hasSeededNotificationBaselines = true;
+      }
+
       // 5. Sync from Online SQLite Server concurrently in background
       refreshFromBackend();
     } catch (_) {}
@@ -166,6 +194,8 @@ class AppState extends ChangeNotifier {
       ]);
 
       final onlineFestivals = results[0] as List<Festival>;
+      final bool shouldNotifyNew = _hasSeededNotificationBaselines;
+
       if (onlineFestivals.isNotEmpty) {
         // Keep the 3 official Figma festivals (RockFest, ArtFest, FoodFest) pinned at the top
         final figmaIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
@@ -173,6 +203,34 @@ class AppState extends ChangeNotifier {
         final others = onlineFestivals.where((f) => !figmaIds.contains(f.id)).toList();
         _festivals = [...figmaFestivals, ...others];
         invalidateRecommendationCache();
+
+        final approvedOnline = onlineFestivals.where((f) => f.isApprovedByAdmin);
+        if (!shouldNotifyNew) {
+          _knownPublishedFestivalIds.addAll(approvedOnline.map((f) => f.id));
+        } else {
+          for (final f in approvedOnline) {
+            if (_knownPublishedFestivalIds.add(f.id)) {
+              LocalNotificationService.instance.showNotification(
+                id: f.id.hashCode & 0x7fffffff,
+                title: 'New Festival Published: ${f.name}',
+                body: '${f.city} • ${f.dates}',
+              );
+              if (!_notifications.any((n) => n.relatedFestivalId == f.id && n.targetRole == 'visitor')) {
+                _notifications.insert(
+                  0,
+                  InAppPushNotification(
+                    id: 'fest_${f.id}',
+                    title: '🔥 New Festival Published: ${f.name}',
+                    body: '${f.city} • ${f.dates}',
+                    targetRole: 'visitor',
+                    timestamp: DateTime.now(),
+                    relatedFestivalId: f.id,
+                  ),
+                );
+              }
+            }
+          }
+        }
       }
 
       final announcements = results[1] as List<SystemAnnouncement>;
@@ -180,8 +238,19 @@ class AppState extends ChangeNotifier {
         _systemAnnouncements.clear();
         _systemAnnouncements.addAll(announcements);
 
-        // Mirror active admin announcements into notification panel
+        if (!shouldNotifyNew) {
+          _knownAnnouncementIds.addAll(announcements.map((a) => a.id));
+        }
+
+        // Mirror active admin announcements into notification panel & fire OS alert for new ones
         for (final ann in announcements) {
+          if (shouldNotifyNew && ann.isActive && _knownAnnouncementIds.add(ann.id)) {
+            LocalNotificationService.instance.showNotification(
+              id: ann.id.hashCode & 0x7fffffff,
+              title: '📢 ${ann.title}',
+              body: ann.message,
+            );
+          }
           if (ann.isActive && !_notifications.any((n) => n.id == 'ann_${ann.id}' || n.title.contains(ann.title))) {
             _notifications.insert(
               0,
@@ -195,6 +264,21 @@ class AppState extends ChangeNotifier {
             );
           }
         }
+      }
+
+      if (onlineFestivals.isNotEmpty || announcements.isNotEmpty) {
+        _hasSeededNotificationBaselines = true;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(
+            'seen_os_festival_ids',
+            _knownPublishedFestivalIds.toList(),
+          );
+          await prefs.setStringList(
+            'seen_os_announcement_ids',
+            _knownAnnouncementIds.toList(),
+          );
+        } catch (_) {}
       }
 
       final organizers = results[2] as List<Map<String, dynamic>>;
@@ -263,6 +347,12 @@ class AppState extends ChangeNotifier {
       } else {
         await prefs.setString('saved_auth_mode', 'guest');
         await prefs.remove('saved_user_email');
+      }
+
+      if (authSessionToken != null && authSessionToken!.isNotEmpty) {
+        await prefs.setString('saved_auth_session_token', authSessionToken!);
+      } else {
+        await prefs.remove('saved_auth_session_token');
       }
 
       // Save Custom / Published Festivals (Festivals not originally in SampleData)
@@ -1141,7 +1231,7 @@ class AppState extends ChangeNotifier {
 
       _addAuditLog(
         category: 'FESTIVAL_DELETED',
-        actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+        actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
         action: 'Permanently removed festival "${removed.name}" (ID: $festivalId).',
         severity: 'CRITICAL',
       );
@@ -1193,7 +1283,7 @@ class AppState extends ChangeNotifier {
 
       _addAuditLog(
         category: 'FESTIVAL_UPDATED',
-        actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+        actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
         action: 'Updated metadata for festival "${updated.name}".',
         severity: 'INFO',
       );
@@ -1294,6 +1384,12 @@ class AppState extends ChangeNotifier {
       isActive: true,
     );
     _systemAnnouncements.insert(0, ann);
+    _knownAnnouncementIds.add(ann.id);
+    LocalNotificationService.instance.showNotification(
+      id: ann.id.hashCode & 0x7fffffff,
+      title: '📢 $title',
+      body: message,
+    );
     // Mirror into in-app notifications so it appears immediately on mobile notifications panel
     _notifications.insert(
       0,
@@ -1307,7 +1403,7 @@ class AppState extends ChangeNotifier {
     );
     _addAuditLog(
       category: 'ANNOUNCEMENT_PUBLISHED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: 'Published system announcement: "$title".',
       severity: 'INFO',
     );
@@ -1320,7 +1416,7 @@ class AppState extends ChangeNotifier {
     _notifications.removeWhere((n) => n.id == 'ann_$id' || n.id == id);
     _addAuditLog(
       category: 'ANNOUNCEMENT_DELETED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: 'Deleted system announcement (ID: $id).',
       severity: 'WARN',
     );
@@ -1338,7 +1434,7 @@ class AppState extends ChangeNotifier {
 
       _addAuditLog(
         category: 'FESTIVAL_APPROVED',
-        actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+        actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
         action: 'Approved listing "${current.name}" for public discovery.',
         severity: 'INFO',
       );
@@ -1466,7 +1562,7 @@ class AppState extends ChangeNotifier {
 
     _addAuditLog(
       category: approved ? 'ORGANIZER_APPROVED' : 'ORGANIZER_REJECTED_DELETED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: approved
           ? 'Approved organizer $email and moved to organizer_accounts DB.'
           : 'Rejected and deleted organizer application for $email.',
@@ -1866,7 +1962,25 @@ class AppState extends ChangeNotifier {
   String visitorUsername = '@maruf_fb84';
   String? visitorAvatarBase64;
   String organizerAuthMethod = 'Email (Verified)';
-  String? _pendingEmailVerificationCode;
+  String? authSessionToken;
+  bool isAdminAuthenticated = false;
+  String? adminSessionToken;
+  String? adminName;
+  String? adminUsername;
+  String? adminEmail;
+  String adminPhone = '+31 40 000 0000';
+  String adminAddress = 'Fontys ICT, Eindhoven, Netherlands';
+  String? adminAvatarBase64;
+
+  void _syncApiAuthToken() {
+    if (kIsWeb && isAdminAuthenticated && adminSessionToken != null) {
+      ApiService.activeAuthToken = adminSessionToken;
+    } else if (authSessionToken != null && authSessionToken!.isNotEmpty) {
+      ApiService.activeAuthToken = authSessionToken;
+    } else {
+      ApiService.activeAuthToken = adminSessionToken;
+    }
+  }
   OrganizerKvkVerification? organizerKvkVerification;
 
   // Device Location Service Toggle (Required for Pinning & Map)
@@ -1911,17 +2025,26 @@ class AppState extends ChangeNotifier {
 
   bool get isOrganizerKvkAndIdVerified => organizerKvkVerification != null;
 
-  String sendEmailVerificationCode(String email) {
-    final code = (100000 + Random().nextInt(899999)).toString();
-    _pendingEmailVerificationCode = code;
-    notifyListeners();
-    return code;
+  Future<String?> requestEmailVerificationCode(String email) async {
+    final res = await ApiService.authSendVerificationCode(email: email);
+    if (!res.ok) {
+      return res.error ?? 'Could not send verification email.';
+    }
+    return null;
   }
 
-  bool verifyEmailOtpCode(String inputCode) {
-    final clean = inputCode.trim();
-    if (clean.isEmpty) return false;
-    return clean == _pendingEmailVerificationCode || clean == '123456';
+  Future<String?> verifyEmailCode({
+    required String email,
+    required String code,
+  }) async {
+    final res = await ApiService.authVerifyEmailCode(
+      email: email,
+      code: code,
+    );
+    if (!res.ok) {
+      return res.error ?? 'Invalid verification code.';
+    }
+    return null;
   }
 
   void completeVisitorSignIn({
@@ -1974,6 +2097,451 @@ class AppState extends ChangeNotifier {
     );
     _savePersistedState();
     notifyListeners();
+  }
+
+  void completeOrganizerLogin({
+    required String method,
+    required String email,
+    String? name,
+  }) {
+    final cleanEmail = sanitizeAndValidateInput(email, maxLength: 80);
+    isOrganizerAuthenticated = true;
+    isVisitorAuthenticated = false;
+    isProfileViewingOrganizer = true;
+    organizerAuthMethod = method;
+    organizerEmail = cleanEmail.isNotEmpty ? cleanEmail : 'organizer@festivalbuddy.nl';
+    _activeRole = UserRole.organizer;
+    _currentUserEmail = organizerEmail;
+
+    final match = _adminOrganizersQueue.firstWhere(
+      (o) => (o['email'] as String?)?.toLowerCase() == organizerEmail.toLowerCase(),
+      orElse: () => <String, dynamic>{},
+    );
+
+    if (match.isNotEmpty) {
+      organizerName = (match['companyName'] as String?) ??
+          (match['name'] as String?) ??
+          organizerEmail.split('@').first;
+      organizerPhone = (match['phone'] as String?) ?? organizerPhone;
+      organizerAddress = (match['businessAddress'] as String?) ?? organizerAddress;
+      organizerKvkVerification = OrganizerKvkVerification(
+        companyName: organizerName,
+        kvkNumber: (match['kvkNumber'] as String?) ?? '84920174',
+        vatNumber: (match['vatNumber'] as String?) ?? 'NL863421098B01',
+        businessAddress: organizerAddress,
+        phone: organizerPhone,
+        govIdType: (match['govIdType'] as String?) ?? 'Dutch / EU Passport',
+        govIdDocumentNumber: (match['govIdNumber'] as String?) ?? 'VERIFIED',
+        govIdFileName: 'Verified_Account.pdf',
+        verifiedAt: DateTime.now(),
+      );
+    } else {
+      final fallbackName = (name != null && name.trim().isNotEmpty)
+          ? sanitizeAndValidateInput(name, maxLength: 80)
+          : organizerEmail.split('@').first;
+      organizerName = fallbackName.isNotEmpty ? fallbackName : 'Organizer';
+      organizerKvkVerification ??= OrganizerKvkVerification(
+        companyName: organizerName,
+        kvkNumber: 'PENDING',
+        vatNumber: 'PENDING',
+        businessAddress: organizerAddress,
+        phone: organizerPhone,
+        govIdType: 'Dutch / EU Passport',
+        govIdDocumentNumber: 'PENDING',
+        govIdFileName: 'OnFile.pdf',
+        verifiedAt: DateTime.now(),
+      );
+    }
+
+    _addAuditLog(
+      category: 'ORGANIZER_LOGIN',
+      actor: organizerEmail,
+      action: 'Organizer "$organizerName" logged in via $organizerAuthMethod.',
+      severity: 'INFO',
+    );
+    _savePersistedState();
+    notifyListeners();
+  }
+
+  /// Formats a valid lowercase `[a-z0-9_]{3,30}` username for the Argon2id backend.
+  String buildValidAuthUsername(String email) {
+    var base = email
+        .split('@')
+        .first
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_]'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    if (base.isEmpty) base = 'buddy';
+    final suffix = (1000 + Random().nextInt(9000)).toString();
+    final maxPrefixLen = 25;
+    if (base.length > maxPrefixLen) {
+      base = base.substring(0, maxPrefixLen);
+    }
+    return '${base}_$suffix';
+  }
+
+  Future<String?> loginWithBackend({
+    required String email,
+    required String password,
+    required bool expectOrganizer,
+  }) async {
+    final res = await ApiService.authLogin(email: email, password: password);
+    if (!res.ok || res.user == null) {
+      return res.error ?? 'Incorrect email or password.';
+    }
+
+    final role = (res.user!['role'] as String?) ?? 'visitor';
+    final returnedEmail = (res.user!['email'] as String?) ?? email.trim();
+    final returnedUsername = res.user!['username'] as String?;
+
+    if (expectOrganizer && role != 'organizer' && role != 'admin') {
+      await ApiService.authLogout(res.token);
+      return 'This account is registered as a Visitor. Switch to VISITOR above to log in.';
+    }
+    if (!expectOrganizer && role == 'organizer') {
+      await ApiService.authLogout(res.token);
+      return 'This account is registered as an Organizer. Switch to ORGANIZER above to log in.';
+    }
+
+    authSessionToken = res.token;
+    _syncApiAuthToken();
+    if (expectOrganizer) {
+      await refreshFromBackend();
+      completeOrganizerLogin(
+        method: 'Email & Password (Argon2id)',
+        email: returnedEmail,
+        name: returnedUsername,
+      );
+    } else {
+      completeVisitorSignIn(
+        method: 'Email & Password (Argon2id)',
+        email: returnedEmail,
+      );
+      if (returnedUsername != null && returnedUsername.isNotEmpty) {
+        visitorUsername = '@$returnedUsername';
+        _savePersistedState();
+        notifyListeners();
+      }
+    }
+    return null;
+  }
+
+  Future<bool> restoreAdminSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedToken = prefs.getString('saved_admin_session_token');
+      if (savedToken == null || savedToken.isEmpty) {
+        isAdminAuthenticated = false;
+        adminSessionToken = null;
+        _syncApiAuthToken();
+        notifyListeners();
+        return false;
+      }
+
+      final res = await ApiService.authMe(savedToken);
+      if (res.ok && res.user != null && res.user!['role'] == 'admin') {
+        isAdminAuthenticated = true;
+        adminSessionToken = savedToken;
+        adminUsername = res.user!['username'] as String?;
+        adminEmail = res.user!['email'] as String?;
+        adminName = (res.user!['name'] as String?) ??
+            adminUsername ??
+            prefs.getString('saved_admin_name') ??
+            'Admin';
+        adminPhone = (res.user!['phone'] as String?) ??
+            prefs.getString('saved_admin_phone') ??
+            '+31 40 000 0000';
+        adminAddress = (res.user!['address'] as String?) ??
+            prefs.getString('saved_admin_address') ??
+            'Fontys ICT, Eindhoven, Netherlands';
+        final avatarKey =
+            'saved_admin_avatar_${(adminUsername ?? 'admin').toLowerCase()}';
+        adminAvatarBase64 = prefs.getString(avatarKey);
+        _currentUserEmail = adminEmail;
+        _syncApiAuthToken();
+        notifyListeners();
+        return true;
+      }
+
+      await prefs.remove('saved_admin_session_token');
+      await prefs.remove('saved_admin_name');
+      await prefs.remove('saved_admin_username');
+      await prefs.remove('saved_admin_email');
+      await prefs.remove('saved_admin_phone');
+      await prefs.remove('saved_admin_address');
+    } catch (_) {}
+
+    isAdminAuthenticated = false;
+    adminSessionToken = null;
+    adminName = null;
+    adminUsername = null;
+    adminEmail = null;
+    adminAvatarBase64 = null;
+    _syncApiAuthToken();
+    notifyListeners();
+    return false;
+  }
+
+  Future<String?> loginAdminWithBackend({
+    required String identifier,
+    required String password,
+  }) async {
+    final res = await ApiService.authAdminLogin(
+      identifier: identifier,
+      password: password,
+    );
+    if (!res.ok || res.user == null || res.token == null) {
+      return res.error ?? 'Incorrect username/email or password.';
+    }
+
+    isAdminAuthenticated = true;
+    adminSessionToken = res.token;
+    adminUsername = res.user!['username'] as String?;
+    adminEmail = res.user!['email'] as String?;
+    adminName = (res.user!['name'] as String?) ?? adminUsername ?? 'Admin';
+    adminPhone = (res.user!['phone'] as String?) ?? '+31 40 000 0000';
+    adminAddress = (res.user!['address'] as String?) ??
+        'Fontys ICT, Eindhoven, Netherlands';
+    _currentUserEmail = adminEmail;
+    _syncApiAuthToken();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('saved_admin_session_token', res.token!);
+      if (adminName != null) {
+        await prefs.setString('saved_admin_name', adminName!);
+      }
+      if (adminUsername != null) {
+        await prefs.setString('saved_admin_username', adminUsername!);
+      }
+      if (adminEmail != null) {
+        await prefs.setString('saved_admin_email', adminEmail!);
+      }
+      await prefs.setString('saved_admin_phone', adminPhone);
+      await prefs.setString('saved_admin_address', adminAddress);
+      final avatarKey =
+          'saved_admin_avatar_${(adminUsername ?? 'admin').toLowerCase()}';
+      adminAvatarBase64 = prefs.getString(avatarKey);
+    } catch (_) {}
+
+    _addAuditLog(
+      category: 'ADMIN_LOGIN',
+      actor: adminEmail ?? identifier.trim(),
+      action: 'Admin "$adminName" logged in to Web Admin Console.',
+      severity: 'INFO',
+    );
+    notifyListeners();
+    await refreshFromBackend();
+    return null;
+  }
+
+  Future<void> setAdminAvatar(String? base64) async {
+    adminAvatarBase64 = base64;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final avatarKey =
+          'saved_admin_avatar_${(adminUsername ?? 'admin').toLowerCase()}';
+      if (base64 == null) {
+        await prefs.remove(avatarKey);
+      } else {
+        await prefs.setString(avatarKey, base64);
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<String?> updateAdminProfile({
+    required String name,
+    required String phone,
+    required String address,
+  }) async {
+    final cleanName = sanitizeAndValidateInput(name, maxLength: 80);
+    final cleanPhone = sanitizeAndValidateInput(phone, maxLength: 40);
+    final cleanAddress = sanitizeAndValidateInput(address, maxLength: 120);
+    final res = await ApiService.authUpdateAdminProfile(
+      name: cleanName.isNotEmpty ? cleanName : (adminName ?? 'Admin'),
+      phone: cleanPhone,
+      address: cleanAddress,
+    );
+    if (!res.ok) {
+      return res.error ?? 'Could not update admin profile.';
+    }
+    adminName = (res.user?['name'] as String?) ??
+        (cleanName.isNotEmpty ? cleanName : adminName);
+    adminPhone = (res.user?['phone'] as String?) ?? cleanPhone;
+    adminAddress = (res.user?['address'] as String?) ?? cleanAddress;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (adminName != null) {
+        await prefs.setString('saved_admin_name', adminName!);
+      }
+      await prefs.setString('saved_admin_phone', adminPhone);
+      await prefs.setString('saved_admin_address', adminAddress);
+    } catch (_) {}
+    _addAuditLog(
+      category: 'ADMIN_PROFILE_UPDATED',
+      actor: adminEmail ?? 'admin@festivalbuddy.live',
+      action: 'Updated administrator personal details.',
+      severity: 'INFO',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> logoutAdmin() async {
+    final tokenToRevoke = adminSessionToken;
+    final actor = adminEmail;
+    isAdminAuthenticated = false;
+    adminSessionToken = null;
+    adminName = null;
+    adminUsername = null;
+    adminEmail = null;
+    adminAvatarBase64 = null;
+    _currentUserEmail = null;
+    _syncApiAuthToken();
+
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      await ApiService.authLogout(tokenToRevoke);
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('saved_admin_session_token');
+      await prefs.remove('saved_admin_name');
+      await prefs.remove('saved_admin_username');
+      await prefs.remove('saved_admin_email');
+      await prefs.remove('saved_admin_phone');
+      await prefs.remove('saved_admin_address');
+    } catch (_) {}
+
+    if (actor != null) {
+      _addAuditLog(
+        category: 'ADMIN_LOGOUT',
+        actor: actor,
+        action: 'Admin signed out cleanly.',
+        severity: 'INFO',
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<String?> registerVisitorWithBackend({
+    required String email,
+    required String password,
+    required String verificationCode,
+  }) async {
+    final username = buildValidAuthUsername(email);
+    final res = await ApiService.authRegisterVisitor(
+      email: email,
+      username: username,
+      password: password,
+      verificationCode: verificationCode,
+    );
+    if (!res.ok || res.user == null) {
+      return res.error ?? 'Account could not be created.';
+    }
+
+    authSessionToken = res.token;
+    _syncApiAuthToken();
+    completeVisitorSignIn(
+      method: 'Email & Password (Argon2id)',
+      email: (res.user!['email'] as String?) ?? email.trim(),
+    );
+    visitorUsername = '@${res.user!['username'] ?? username}';
+    _savePersistedState();
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> registerOrganizerWithBackend({
+    required String companyName,
+    required String email,
+    required String password,
+    required String verificationCode,
+    required String phone,
+    required String businessAddress,
+    required String kvkNumber,
+    required String vatNumber,
+    required String govIdType,
+    required String govIdDocumentNumber,
+    required String govIdFileName,
+  }) async {
+    final username = buildValidAuthUsername(email);
+    final res = await ApiService.authRegisterOrganizer(
+      email: email,
+      username: username,
+      password: password,
+      verificationCode: verificationCode,
+      organizerData: {
+        'name': companyName.trim(),
+        'companyName': companyName.trim(),
+        'kvkNumber': kvkNumber.trim(),
+        'vatNumber': vatNumber.trim(),
+        'phone': phone.trim(),
+        'businessAddress': businessAddress.trim(),
+        'govIdType': govIdType,
+        'govIdNumber': govIdDocumentNumber.trim(),
+      },
+    );
+    if (!res.ok) {
+      return res.error ?? 'Organizer account could not be created.';
+    }
+
+    authSessionToken = res.token;
+    _syncApiAuthToken();
+    completeOrganizerRegistration(
+      authMethod: 'Email & Password (Argon2id)',
+      companyName: companyName,
+      email: (res.user?['email'] as String?) ?? email.trim(),
+      phone: phone,
+      businessAddress: businessAddress,
+      kvkNumber: kvkNumber,
+      vatNumber: vatNumber,
+      govIdType: govIdType,
+      govIdDocumentNumber: govIdDocumentNumber,
+      govIdFileName: govIdFileName,
+    );
+    return null;
+  }
+
+  Future<bool> checkEmailRegistered(String email) async {
+    final normalized = email.trim().toLowerCase();
+    final remote = await ApiService.authCheckEmail(normalized);
+    if (remote != null) {
+      return remote;
+    }
+    final inVisitors = _registeredVisitors.any(
+      (v) => (v['email'] as String?)?.toLowerCase() == normalized,
+    );
+    final inOrganizers = _adminOrganizersQueue.any(
+      (o) => (o['email'] as String?)?.toLowerCase() == normalized,
+    );
+    return inVisitors || inOrganizers;
+  }
+
+  Future<String?> requestPasswordReset(String email) async {
+    final res = await ApiService.authForgotPassword(email: email);
+    if (!res.ok) {
+      return res.error ?? 'The email is not registered with us.';
+    }
+    return null;
+  }
+
+  Future<String?> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    final res = await ApiService.authResetPassword(
+      email: email,
+      code: code,
+      newPassword: newPassword,
+    );
+    if (!res.ok) {
+      return res.error ?? 'Could not reset password.';
+    }
+    return null;
   }
 
   void completeOrganizerRegistration({
@@ -2117,6 +2685,12 @@ class AppState extends ChangeNotifier {
   }
 
   void signOutToGuest() {
+    final tokenToRevoke = authSessionToken;
+    authSessionToken = null;
+    _syncApiAuthToken();
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      ApiService.authLogout(tokenToRevoke);
+    }
     isVisitorAuthenticated = false;
     isOrganizerAuthenticated = false;
     _activeRole = UserRole.guest;
@@ -2138,6 +2712,19 @@ class AppState extends ChangeNotifier {
     if (enabled != null) soundEffectsEnabled = enabled;
     if (volume != null) soundVolume = volume;
     notifyListeners();
+  }
+
+  String _appFontFamily = 'Jersey10';
+  String get appFontFamily => _appFontFamily;
+
+  Future<void> setAppFontFamily(String family) async {
+    _appFontFamily = family;
+    ArcadeStyle.activeFontFamily = family;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('app_font_family', family);
+    } catch (_) {}
   }
 
   void setTextScale(double scale) {
@@ -2416,7 +3003,7 @@ class AppState extends ChangeNotifier {
     _reports[idx] = _reports[idx].copyWith(status: newStatus);
     _addAuditLog(
       category: 'REPORT_REVIEWED',
-      actor: _currentUserEmail ?? 'admin@festivalbuddy.nl',
+      actor: adminEmail ?? _currentUserEmail ?? 'admin@festivalbuddy.live',
       action: 'Admin updated report $reportId to "$newStatus".',
       severity: 'INFO',
     );
