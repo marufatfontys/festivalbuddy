@@ -197,12 +197,48 @@ class AppState extends ChangeNotifier {
       final bool shouldNotifyNew = _hasSeededNotificationBaselines;
 
       if (onlineFestivals.isNotEmpty) {
-        // Keep the 3 official Figma festivals (RockFest, ArtFest, FoodFest) pinned at the top
-        final figmaIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
-        final figmaFestivals = SampleData.initialFestivals.where((f) => figmaIds.contains(f.id)).toList();
-        final others = onlineFestivals.where((f) => !figmaIds.contains(f.id)).toList();
-        _festivals = [...figmaFestivals, ...others];
-        invalidateRecommendationCache();
+        final recentlyMutated = _lastFestivalMutationAt != null &&
+            DateTime.now().difference(_lastFestivalMutationAt!) < const Duration(seconds: 3);
+        if (!recentlyMutated) {
+          // Keep the 3 official Figma festivals (RockFest, ArtFest, FoodFest) pinned at the top,
+          // while merging live backend edits (dates, pricing, metadata, etc.) onto their templates.
+          final onlineById = {for (final f in onlineFestivals) f.id: f};
+          final figmaIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
+          final figmaFestivals = SampleData.initialFestivals
+              .where((f) => figmaIds.contains(f.id))
+              .map((template) {
+                final remote = onlineById[template.id];
+                if (remote == null) return template;
+                return template.copyWith(
+                  name: remote.name,
+                  tagline: remote.tagline,
+                  categoryLabel: remote.categoryLabel,
+                  dates: remote.dates,
+                  city: remote.city,
+                  venueAddress: remote.venueAddress,
+                  distanceKm: remote.distanceKm,
+                  priceEur: remote.priceEur,
+                  ticketsSoldInApp: remote.ticketsSoldInApp,
+                  capacity: remote.capacity,
+                  genres: remote.genres.isNotEmpty ? remote.genres : null,
+                  howToGetThere: remote.howToGetThere.isNotEmpty ? remote.howToGetThere : null,
+                  publicTransportInfo: remote.publicTransportInfo.isNotEmpty ? remote.publicTransportInfo : null,
+                  festivalTransportOffer: remote.festivalTransportOffer.isNotEmpty ? remote.festivalTransportOffer : null,
+                  organizerName: remote.organizerName.isNotEmpty ? remote.organizerName : null,
+                  ecoCommitments: remote.ecoCommitments,
+                  isApprovedByAdmin: remote.isApprovedByAdmin,
+                  latitude: remote.latitude,
+                  longitude: remote.longitude,
+                  bannerImagePath: (remote.bannerImagePath != null && remote.bannerImagePath!.isNotEmpty)
+                      ? remote.bannerImagePath
+                      : null,
+                );
+              })
+              .toList();
+          final others = onlineFestivals.where((f) => !figmaIds.contains(f.id)).toList();
+          _festivals = [...figmaFestivals, ...others];
+          invalidateRecommendationCache();
+        }
 
         final approvedOnline = onlineFestivals.where((f) => f.isApprovedByAdmin);
         if (!shouldNotifyNew) {
@@ -376,6 +412,7 @@ class AppState extends ChangeNotifier {
   }
 
   Timer? _cloudSyncPollTimer;
+  DateTime? _lastFestivalMutationAt;
 
   late List<Festival> _festivals;
   final Map<String, RegisteredAccount> _accounts = {};
@@ -1280,6 +1317,7 @@ class AppState extends ChangeNotifier {
         longitude: newLng,
       );
       _festivals[idx] = updated;
+      _lastFestivalMutationAt = DateTime.now();
 
       _addAuditLog(
         category: 'FESTIVAL_UPDATED',
@@ -1300,6 +1338,10 @@ class AppState extends ChangeNotifier {
       if (ecoCommitments != null) updateMap['ecoCommitments'] = ecoCommitments.toJson();
       if (isApprovedByAdmin != null) updateMap['isApprovedByAdmin'] = isApprovedByAdmin;
       if (bannerImagePath != null) updateMap['bannerImagePath'] = bannerImagePath;
+      if (shouldUpdateCoords) {
+        updateMap['latitude'] = newLat;
+        updateMap['longitude'] = newLng;
+      }
       ApiService.updateFestival(festivalId, updateMap);
       notifyListeners();
     }
