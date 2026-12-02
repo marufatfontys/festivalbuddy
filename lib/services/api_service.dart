@@ -343,19 +343,13 @@ User question: $message
     return '';
   }
 
-  /// Sends a user question to the Festival Buddy AI Chatbot (Gemini)
+  /// Sends a user question to the Festival Buddy AI Chatbot (Backend Python Flask -> Gemini)
   static Future<String> sendChatMessage(
     String message, {
     String userRole = 'guest',
     String? userName,
   }) async {
-    // 1. Direct call to Google Gemini with role context and API key
-    final directReply = await _callDirectGemini(message, userRole: userRole, userName: userName);
-    if (directReply.isNotEmpty) {
-      return directReply;
-    }
-
-    // 2. Fallback to Cloud Backend
+    // 1. Primary: Cloud Backend (/api/chat -> Yusuf's Python Flask live-festival chatbot)
     try {
       final uri = Uri.parse('$baseUrl/api/chat');
       final response = await http
@@ -368,7 +362,7 @@ User question: $message
               'userName': userName,
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -378,6 +372,12 @@ User question: $message
         }
       }
     } catch (_) {}
+
+    // 2. Fallback: Direct call to Google Gemini if backend is unreachable
+    final directReply = await _callDirectGemini(message, userRole: userRole, userName: userName);
+    if (directReply.isNotEmpty) {
+      return directReply;
+    }
 
     // 3. Smart offline festival assistant fallback with role awareness
     final lower = message.toLowerCase();
