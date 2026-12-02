@@ -10,6 +10,7 @@ import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../utils/festival_date_utils.dart';
+import '../widgets/avatar_crop_dialog.dart';
 import '../widgets/festival_banner_image.dart';
 import '../widgets/festival_date_dropdown_selector.dart';
 
@@ -3122,21 +3123,22 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       final picker = ImagePicker();
       final XFile? picked = await picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 400,
-        maxHeight: 400,
-        imageQuality: 85,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 92,
       );
-      if (picked != null) {
-        final bytes = await picked.readAsBytes();
-        widget.appState.setVisitorAvatar(base64Encode(bytes));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Profile picture updated! Visible to friends and on the map.'),
-              backgroundColor: Color(0xFF10B981),
-            ),
-          );
-        }
+      if (picked != null && mounted) {
+        final rawBytes = await picked.readAsBytes();
+        if (!mounted) return;
+        final croppedBytes = await AvatarCropDialog.show(context, rawBytes);
+        if (croppedBytes == null || !mounted) return;
+        widget.appState.setVisitorAvatar(base64Encode(croppedBytes));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Profile picture updated! Visible to friends and on the map.'),
+            backgroundColor: Color(0xFF10B981),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -3188,6 +3190,8 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   child: avatarBytes != null
                       ? Image.memory(
                           avatarBytes,
+                          width: 56,
+                          height: 56,
                           fit: BoxFit.cover,
                           gaplessPlayback: true,
                         )

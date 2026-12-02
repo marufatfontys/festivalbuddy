@@ -2377,6 +2377,7 @@ class AppState extends ChangeNotifier {
     required String method,
     String? email,
     String? name,
+    bool skipBackendRegister = false,
   }) {
     final targetEmail = (email != null && email.trim().isNotEmpty)
         ? sanitizeAndValidateInput(email, maxLength: 80).toLowerCase()
@@ -2429,7 +2430,9 @@ class AppState extends ChangeNotifier {
     } else {
       _registeredVisitors.insert(0, visitorData);
     }
-    ApiService.registerVisitor(visitorData);
+    if (!skipBackendRegister) {
+      ApiService.registerVisitor(visitorData);
+    }
 
     _addAuditLog(
       category: 'VISITOR_REGISTERED',
@@ -2583,12 +2586,15 @@ class AppState extends ChangeNotifier {
       completeVisitorSignIn(
         method: 'Email & Password (Argon2id)',
         email: returnedEmail,
-        name: returnedUsername,
+        skipBackendRegister: true,
       );
       if (returnedUsername != null && returnedUsername.isNotEmpty) {
         visitorUsername = '@$returnedUsername';
       }
       await refreshFromBackend();
+      if (visitorName.trim().isEmpty || visitorName == 'Festival Visitor') {
+        visitorName = returnedUsername ?? returnedEmail.split('@').first;
+      }
       await _savePersistedState();
       notifyListeners();
     }

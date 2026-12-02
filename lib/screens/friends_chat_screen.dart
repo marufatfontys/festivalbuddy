@@ -901,6 +901,7 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
   Timer? _pollTimer;
   bool _sending = false;
   bool _sharingPin = false;
+  int _lastMessageCount = 0;
 
   @override
   void initState() {
@@ -1400,6 +1401,10 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
             .where((g) => g.id == widget.groupId)
             .firstOrNull;
         final messages = group?.messages ?? const <ChatMessage>[];
+        if (messages.length > _lastMessageCount) {
+          _lastMessageCount = messages.length;
+          _scrollToBottom();
+        }
         final title = group?.name ?? widget.initialTitle;
         final resolvedFriend = widget.directFriend ??
             (group?.otherUserEmail != null
@@ -1510,7 +1515,7 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                       )
                     : ListView.builder(
                         controller: _scrollCtrl,
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                         itemCount: messages.length,
                         itemBuilder: (ctx, i) {
                           final m = messages[i];

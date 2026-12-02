@@ -891,11 +891,11 @@ app.post('/api/visitors/register', async (req, res) => {
     if (existing) {
       await dbRun(
         `UPDATE visitor_accounts SET
-          name = COALESCE(NULLIF(?, ''), name),
-          username = COALESCE(NULLIF(?, ''), username),
+          name = CASE WHEN name IS NULL OR TRIM(name) = '' OR name = 'Festival Visitor' THEN COALESCE(NULLIF(?, ''), name) ELSE name END,
+          username = CASE WHEN username IS NULL OR TRIM(username) = '' OR username = '@visitor' THEN COALESCE(NULLIF(?, ''), username) ELSE username END,
           authMethod = COALESCE(NULLIF(?, ''), authMethod),
-          phone = CASE WHEN ? != '' THEN ? ELSE phone END,
-          address = CASE WHEN ? != '' THEN ? ELSE address END
+          phone = CASE WHEN (phone IS NULL OR TRIM(phone) = '') AND ? != '' THEN ? ELSE phone END,
+          address = CASE WHEN (address IS NULL OR TRIM(address) = '') AND ? != '' THEN ? ELSE address END
         WHERE email = ?`,
         [
           incomingName,
