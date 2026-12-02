@@ -778,23 +778,29 @@ class _MainShellScreenState extends State<MainShellScreen> {
               icon: Container(
                 width: 34,
                 height: 34,
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                ),
+                foregroundDecoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: ArcadeStyle.magenta,
                     width: 1.8,
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
                 child: () {
                   final avatarBytes = appState.isVisitorAuthenticated
                       ? decodeBase64Cached(appState.visitorAvatarBase64)
                       : null;
                   if (avatarBytes != null) {
-                    return Image.memory(
-                      avatarBytes,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
+                    return ClipOval(
+                      child: Image.memory(
+                        avatarBytes,
+                        width: 34,
+                        height: 34,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                      ),
                     );
                   }
                   return const Icon(

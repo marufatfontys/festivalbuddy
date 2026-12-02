@@ -3178,7 +3178,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   decoration: BoxDecoration(
                     color: glowColor.withValues(alpha: 0.2),
                     shape: BoxShape.circle,
-                    border: Border.all(color: glowColor, width: 2.0),
                     boxShadow: [
                       BoxShadow(
                         color: glowColor.withValues(alpha: 0.35),
@@ -3186,14 +3185,19 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       ),
                     ],
                   ),
-                  clipBehavior: Clip.antiAlias,
+                  foregroundDecoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: glowColor, width: 2.0),
+                  ),
                   child: avatarBytes != null
-                      ? Image.memory(
-                          avatarBytes,
-                          width: 56,
-                          height: 56,
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
+                      ? ClipOval(
+                          child: Image.memory(
+                            avatarBytes,
+                            width: 56,
+                            height: 56,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                          ),
                         )
                       : Icon(
                           icon,

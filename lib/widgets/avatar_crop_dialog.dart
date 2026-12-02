@@ -115,11 +115,12 @@ class _AvatarCropDialogState extends State<AvatarCropDialog> {
             SizedBox(
               width: cropSize,
               height: cropSize,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  ClipOval(
-                    child: RepaintBoundary(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    RepaintBoundary(
                       key: _cropKey,
                       child: SizedBox(
                         width: cropSize,
@@ -141,21 +142,16 @@ class _AvatarCropDialogState extends State<AvatarCropDialog> {
                         ),
                       ),
                     ),
-                  ),
-                  IgnorePointer(
-                    child: Container(
-                      width: cropSize,
-                      height: cropSize,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: ArcadeStyle.cyan,
-                          width: 2.5,
+                    IgnorePointer(
+                      child: CustomPaint(
+                        size: const Size(cropSize, cropSize),
+                        painter: _CircleCropOverlayPainter(
+                          ringColor: ArcadeStyle.cyan,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -199,4 +195,39 @@ class _AvatarCropDialogState extends State<AvatarCropDialog> {
       ),
     );
   }
+}
+
+class _CircleCropOverlayPainter extends CustomPainter {
+  const _CircleCropOverlayPainter({required this.ringColor});
+
+  final Color ringColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final center = rect.center;
+    final radius = size.shortestSide / 2;
+
+    final scrimPath = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect)
+      ..addOval(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawPath(
+      scrimPath,
+      Paint()..color = const Color(0xAA0A0716),
+    );
+
+    canvas.drawCircle(
+      center,
+      radius - 1.25,
+      Paint()
+        ..color = ringColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CircleCropOverlayPainter oldDelegate) =>
+      oldDelegate.ringColor != ringColor;
 }
