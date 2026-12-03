@@ -13,6 +13,7 @@ import '../widgets/ai_buddy_chat_sheet.dart';
 import '../widgets/search_filter_sheet.dart';
 import '../widgets/digital_pass_sheet.dart';
 import '../widgets/liquid_glass_nav_bar.dart';
+import '../widgets/network_status_indicator.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../theme/figma_assets.dart';
@@ -707,6 +708,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ],
         ),
         actions: [
+          // 0. Live Offline / Low-Signal Connectivity Indicator (hidden when online)
+          NetworkStatusIndicator(
+            onBackOnline: () => appState.refreshFromBackend(),
+          ),
+
           // 1. Neon Glowing Heart Icon (Favorites Filter — Discover tab only)
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 260),

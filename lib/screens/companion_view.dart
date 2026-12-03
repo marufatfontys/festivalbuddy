@@ -5,10 +5,112 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mbx;
+import '../data/festival_mapbox_style_builder.dart';
 import '../data/festival_site_blueprints.dart';
+import '../main.dart' show kMapboxAccessToken;
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
+
+Future<({List<mbx.Position> coords, double distanceMeters, int walkMinutes})>
+    _fetchWalkingRoute(
+  double startLat,
+  double startLng,
+  double destLat,
+  double destLng,
+) async {
+  double distanceMeters =
+      Geolocator.distanceBetween(startLat, startLng, destLat, destLng);
+  int walkMinutes = math.max(1, (distanceMeters / 80).round());
+  List<mbx.Position> coords = [];
+
+  // 1. Primary: Mapbox Directions Walking API
+  try {
+    final uri = Uri.parse(
+      'https://api.mapbox.com/directions/v5/mapbox/walking/'
+      '$startLng,$startLat;$destLng,$destLat'
+      '?geometries=geojson&overview=full&access_token=$kMapboxAccessToken',
+    );
+    final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>?;
+      if (routes != null && routes.isNotEmpty) {
+        final r0 = routes.first as Map<String, dynamic>;
+        final dist = (r0['distance'] as num?)?.toDouble();
+        final dur = (r0['duration'] as num?)?.toDouble();
+        if (dist != null) distanceMeters = dist;
+        if (dur != null) walkMinutes = math.max(1, (dur / 60).round());
+        final rawCoords = (r0['geometry']?['coordinates'] as List<dynamic>?);
+        if (rawCoords != null && rawCoords.isNotEmpty) {
+          coords = rawCoords
+              .map((c) => mbx.Position(
+                    (c[0] as num).toDouble(),
+                    (c[1] as num).toDouble(),
+                  ))
+              .toList();
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Fallback: OSRM Foot Router
+  if (coords.isEmpty) {
+    try {
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/foot/'
+        '$startLng,$startLat;$destLng,$destLat'
+        '?overview=full&geometries=geojson',
+      );
+      final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final routes = data['routes'] as List<dynamic>?;
+        if (routes != null && routes.isNotEmpty) {
+          final r0 = routes.first as Map<String, dynamic>;
+          final dist = (r0['distance'] as num?)?.toDouble();
+          final dur = (r0['duration'] as num?)?.toDouble();
+          if (dist != null) distanceMeters = dist;
+          if (dur != null) walkMinutes = math.max(1, (dur / 60).round());
+          final rawCoords = (r0['geometry']?['coordinates'] as List<dynamic>?);
+          if (rawCoords != null && rawCoords.isNotEmpty) {
+            coords = rawCoords
+                .map((c) => mbx.Position(
+                      (c[0] as num).toDouble(),
+                      (c[1] as num).toDouble(),
+                    ))
+                .toList();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Direct fallback line (always connects smoothly inside festival lawns)
+  if (coords.isEmpty) {
+    coords = [
+      mbx.Position(startLng, startLat),
+      mbx.Position(destLng, destLat),
+    ];
+  } else {
+    // Ensure the line visually snaps right to the exact tapped stage/POI point
+    coords.add(mbx.Position(destLng, destLat));
+  }
+
+  return (
+    coords: coords,
+    distanceMeters: distanceMeters,
+    walkMinutes: walkMinutes,
+  );
+}
+
+String _formatWalkDistance(double meters) {
+  if (meters >= 1000) {
+    return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+  return '${meters.round()} m';
+}
 
 const String kCustomFestivalMapboxStyleUri = mbx.MapboxStyles.DARK;
 
@@ -33,74 +135,6 @@ mbx.Position _offsetMeters(
   );
 }
 
-/// STEP 1 (Bottom Layer): Draws custom-shaped park perimeter, curved colored zones,
-/// and internal walking paths BEFORE any PointAnnotationManager is created so
-/// every stage, banner, and POI icon sits cleanly ON TOP.
-Future<void> _renderFestivalGroundsAndPaths(
-  mbx.MapboxMap mapbox,
-  Festival fest,
-  FestivalSiteBlueprint bp,
-) async {
-  final lat = fest.latitude;
-  final lng = fest.longitude;
-
-  final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-
-  // 1. Custom shaped festival grounds perimeter (organic contour, not a generic box)
-  final perimeterCoords = bp.perimeterMeters
-      .map((p) => _offsetMeters(lat, lng, p.$1, p.$2))
-      .toList();
-  await polyManager.create(
-    mbx.PolygonAnnotationOptions(
-      geometry: mbx.Polygon(coordinates: [perimeterCoords]),
-      fillColor: bp.perimeterFill
-          .withValues(alpha: bp.isNightTheme ? 0.62 : 0.44)
-          .toARGB32(),
-      fillOutlineColor: bp.perimeterBorder.toARGB32(),
-    ),
-  );
-
-  // 2. Crisp dashed/glowing perimeter border line so the exact festival boundary pops
-  final lineManager = await mapbox.annotations.createPolylineAnnotationManager();
-  await lineManager.create(
-    mbx.PolylineAnnotationOptions(
-      geometry: mbx.LineString(coordinates: perimeterCoords),
-      lineColor: bp.perimeterBorder.toARGB32(),
-      lineWidth: 3.2,
-      lineOpacity: 0.92,
-    ),
-  );
-
-  // 3. Unique sub-zones (Main Bowl, VIP Terrace, Food Boulevard, Sculpture Meadow, etc.)
-  for (final zone in bp.zones) {
-    final zCoords = zone.offsetsMeters
-        .map((p) => _offsetMeters(lat, lng, p.$1, p.$2))
-        .toList();
-    await polyManager.create(
-      mbx.PolygonAnnotationOptions(
-        geometry: mbx.Polygon(coordinates: [zCoords]),
-        fillColor: zone.fillColor.withValues(alpha: zone.fillAlpha).toARGB32(),
-        fillOutlineColor: zone.outlineColor.toARGB32(),
-      ),
-    );
-  }
-
-  // 4. Internal festival walking paths connecting gates, stages, and food courts
-  for (final path in bp.paths) {
-    final pCoords = path.pointsMeters
-        .map((p) => _offsetMeters(lat, lng, p.$1, p.$2))
-        .toList();
-    await lineManager.create(
-      mbx.PolylineAnnotationOptions(
-        geometry: mbx.LineString(coordinates: pCoords),
-        lineColor: bp.pathColor.toARGB32(),
-        lineWidth: path.width,
-        lineOpacity: bp.isNightTheme ? 0.55 : 0.85,
-      ),
-    );
-  }
-}
-
 /// Draws a Woov-style illustrated 2.5D festival stage / tent / gate / booth
 /// with a bold high-contrast pill banner attached cleanly underneath.
 Future<Uint8List> _generateIllustratedStructurePng(StructureSpec s) async {
@@ -108,18 +142,18 @@ Future<Uint8List> _generateIllustratedStructurePng(StructureSpec s) async {
     text: TextSpan(
       text: s.label.toUpperCase(),
       style: TextStyle(
-        fontSize: 22,
+        fontSize: 26,
         fontWeight: FontWeight.w900,
-        letterSpacing: 0.9,
+        letterSpacing: 0.8,
         color: s.bannerText,
       ),
     ),
     textDirection: TextDirection.ltr,
   )..layout();
 
-  final double w = math.max(tp.width + 44, 180.0);
-  const double graphicH = 84.0;
-  const double bannerH = 44.0;
+  final double w = math.max(tp.width + 52, 200.0);
+  const double graphicH = 92.0;
+  const double bannerH = 50.0;
   const double h = graphicH + bannerH + 14.0;
   final double cx = w / 2;
 
@@ -277,11 +311,13 @@ Future<Uint8List> _generateIllustratedStructurePng(StructureSpec s) async {
 
 /// STEP 2 (Top Layer): Populates illustrated stages, banners, and crisp circular POI icons
 /// on a PointAnnotationManager created LAST with overlap allowed so nothing is ever hidden.
-Future<void> _populateFestivalMarkers(
+/// Returns the created annotations with their base scales so zoom-scaling can scale them smoothly.
+Future<List<(mbx.PointAnnotation, double)>> _populateFestivalMarkers(
   mbx.PointAnnotationManager pointManager,
   Festival fest,
   FestivalSiteBlueprint bp,
-  Map<String, MapPinPoint> annotationToMapPin, {
+  Map<String, MapPinPoint> annotationToMapPin,
+  Map<String, mbx.Position> annotationToPosition, {
   required double iconScale,
 }) async {
   // CRITICAL: prevent Mapbox from hiding nearby icons or banners!
@@ -294,16 +330,19 @@ Future<void> _populateFestivalMarkers(
   final lat = fest.latitude;
   final lng = fest.longitude;
   annotationToMapPin.clear();
+  annotationToPosition.clear();
+  final createdList = <(mbx.PointAnnotation, double)>[];
 
   // 1. Compact circular amenity icons (Water, Garbage/Recycling, First Aid, Toilets)
   for (final poi in bp.pois) {
+    final pos = _offsetMeters(lat, lng, poi.dx, poi.dy);
     final iconBytes = await _generateIconMarkerPng(
       icon: poi.category.icon,
       color: poi.category.color,
     );
     final created = await pointManager.create(
       mbx.PointAnnotationOptions(
-        geometry: mbx.Point(coordinates: _offsetMeters(lat, lng, poi.dx, poi.dy)),
+        geometry: mbx.Point(coordinates: pos),
         image: iconBytes,
         iconSize: iconScale,
       ),
@@ -316,16 +355,20 @@ Future<void> _populateFestivalMarkers(
       y: 0.5,
       subtitle: poi.subtitle,
     );
+    annotationToPosition[created.id] = pos;
+    createdList.add((created, iconScale));
   }
 
   // 2. Illustrated 2.5D Stages, Tents, Entrances & Food Courts with bold pill banners
+  final structureScale = iconScale * 1.28;
   for (final s in bp.structures) {
+    final pos = _offsetMeters(lat, lng, s.dx, s.dy);
     final bytes = await _generateIllustratedStructurePng(s);
     final created = await pointManager.create(
       mbx.PointAnnotationOptions(
-        geometry: mbx.Point(coordinates: _offsetMeters(lat, lng, s.dx, s.dy)),
+        geometry: mbx.Point(coordinates: pos),
         image: bytes,
-        iconSize: iconScale * 1.15,
+        iconSize: structureScale,
       ),
     );
     annotationToMapPin[created.id] = MapPinPoint(
@@ -336,7 +379,11 @@ Future<void> _populateFestivalMarkers(
       y: 0.5,
       subtitle: s.subtitle,
     );
+    annotationToPosition[created.id] = pos;
+    createdList.add((created, structureScale));
   }
+
+  return createdList;
 }
 
 Future<Uint8List> _generateIconMarkerPng({
@@ -648,6 +695,31 @@ class _CompanionViewState extends State<CompanionView> {
     }
   }
 
+  bool _woovStyleRequested = false;
+  bool _annotationsAttached = false;
+  final Map<String, mbx.Position> _annotationToPosition = {};
+  List<(mbx.PointAnnotation, double)> _scalableAnnotations = [];
+  double _lastAppliedZoom = 16.3;
+  bool _updatingZoomScale = false;
+
+  void _handleInlineZoomScale(double zoom, double baseZoom) async {
+    if (_pointManager == null || _scalableAnnotations.isEmpty || _updatingZoomScale) {
+      return;
+    }
+    if ((zoom - _lastAppliedZoom).abs() < 0.14) return;
+    _lastAppliedZoom = zoom;
+    _updatingZoomScale = true;
+    try {
+      final factor = math.pow(2.0, (zoom - baseZoom) * 0.55).toDouble().clamp(0.45, 2.35);
+      for (final (ann, baseScale) in _scalableAnnotations) {
+        ann.iconSize = baseScale * factor;
+        await _pointManager!.update(ann);
+      }
+    } catch (_) {} finally {
+      _updatingZoomScale = false;
+    }
+  }
+
   void _onMapboxCreated(mbx.MapboxMap mapbox) async {
     _mapboxMap = mapbox;
     final lat = widget.festival.latitude;
@@ -664,6 +736,28 @@ class _CompanionViewState extends State<CompanionView> {
         bearing: bp.bearing,
       ),
     );
+
+    // Load the festival's bespoke Woov-style Mapbox Studio Style Spec v8 JSON
+    _woovStyleRequested = true;
+    _annotationsAttached = false;
+    try {
+      await mapbox.loadStyleJson(buildWoovMapboxStyleJson(widget.festival, bp));
+    } catch (_) {}
+
+    // Fallback in case onStyleLoadedListener already fired or didn't re-emit
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (mounted && !_annotationsAttached) {
+      _annotationsAttached = true;
+      await _attachInlineAnnotations(mapbox, bp);
+    }
+  }
+
+  Future<void> _attachInlineAnnotations(
+    mbx.MapboxMap mapbox,
+    FestivalSiteBlueprint bp,
+  ) async {
+    final lat = widget.festival.latitude;
+    final lng = widget.festival.longitude;
 
     // Enable native real-time GPS location puck on Mapbox
     if (widget.appState.isDeviceLocationEnabled) {
@@ -682,15 +776,9 @@ class _CompanionViewState extends State<CompanionView> {
     }
 
     try {
-      // STRICT Z-ORDER:
-      // 1. Bottom layer: festival park contour, colored sub-zones, and walking paths
-      await _renderFestivalGroundsAndPaths(mapbox, widget.festival, bp);
-
-      // 2. Middle layer: user GPS halo circle
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 3. TOP LAYER: PointAnnotationManager created LAST so every stage, pill banner,
-      //    and circular POI icon renders cleanly ON TOP of all polygons and paths!
+      // TOP LAYER: PointAnnotationManager created on top of our Woov Mapbox Studio style!
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
       _pointManager!.tapEvents(
         onTap: (annotation) {
@@ -723,12 +811,14 @@ class _CompanionViewState extends State<CompanionView> {
         },
       );
 
-      await _populateFestivalMarkers(
+      _lastAppliedZoom = bp.zoom;
+      _scalableAnnotations = await _populateFestivalMarkers(
         _pointManager!,
         widget.festival,
         bp,
         _annotationToMapPin,
-        iconScale: 0.44,
+        _annotationToPosition,
+        iconScale: 0.62,
       );
 
       // 3. Add Personal Pins (Car, Bike, Meetup, Tent) with vector icon badges
@@ -999,6 +1089,14 @@ class _CompanionViewState extends State<CompanionView> {
                         bearing: bp.bearing,
                       ),
                       onMapCreated: _onMapboxCreated,
+                      onCameraChangeListener: (ev) =>
+                          _handleInlineZoomScale(ev.cameraState.zoom, bp.zoom),
+                      onStyleLoadedListener: (_) {
+                        if (_woovStyleRequested && !_annotationsAttached && _mapboxMap != null) {
+                          _annotationsAttached = true;
+                          _attachInlineAnnotations(_mapboxMap!, bp);
+                        }
+                      },
                     );
                   }),
                 ),
@@ -1516,6 +1614,210 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
     }
   }
 
+  bool _fsWoovStyleRequested = false;
+  bool _fsAnnotationsAttached = false;
+  final Map<String, mbx.Position> _annotationToPosition = {};
+  List<(mbx.PointAnnotation, double)> _scalableAnnotations = [];
+  double _fsLastAppliedZoom = 16.2;
+  bool _fsUpdatingZoomScale = false;
+
+  // Walking Route state (Mapbox Directions + OSRM fallback)
+  mbx.PolylineAnnotationManager? _routeLineManager;
+  mbx.Position? _selectedTargetPos;
+  bool _loadingRoute = false;
+  bool _routeFromGate = false;
+  double? _routeDistanceMeters;
+  int? _routeWalkMinutes;
+  String? _routeOriginLabel;
+  bool _locatingMe = false;
+
+  void _handleFullScreenZoomScale(double zoom, double baseZoom) async {
+    if (_pointManager == null || _scalableAnnotations.isEmpty || _fsUpdatingZoomScale) {
+      return;
+    }
+    if ((zoom - _fsLastAppliedZoom).abs() < 0.14) return;
+    _fsLastAppliedZoom = zoom;
+    _fsUpdatingZoomScale = true;
+    try {
+      final factor = math.pow(2.0, (zoom - baseZoom) * 0.55).toDouble().clamp(0.45, 2.35);
+      for (final (ann, baseScale) in _scalableAnnotations) {
+        ann.iconSize = baseScale * factor;
+        await _pointManager!.update(ann);
+      }
+    } catch (_) {} finally {
+      _fsUpdatingZoomScale = false;
+    }
+  }
+
+  Future<Position?> _ensureUserGpsPosition({bool requestPermission = false}) async {
+    if (_liveGpsPosition != null) return _liveGpsPosition;
+    try {
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied && requestPermission) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        return null;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      if (mounted) {
+        setState(() => _liveGpsPosition = pos);
+        _updateFullScreenUserMarker(pos.latitude, pos.longitude);
+      }
+      return pos;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _goToMyLocation() async {
+    if (_locatingMe) return;
+    setState(() => _locatingMe = true);
+    final pos = await _ensureUserGpsPosition(requestPermission: true);
+    if (!mounted) return;
+    setState(() => _locatingMe = false);
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enable Location permission in Settings to see your position on the map.'),
+        ),
+      );
+      return;
+    }
+    _updateFullScreenUserMarker(pos.latitude, pos.longitude);
+    _mapboxMap?.flyTo(
+      mbx.CameraOptions(
+        center: mbx.Point(coordinates: mbx.Position(pos.longitude, pos.latitude)),
+        zoom: 17.2,
+        pitch: 35.0,
+        bearing: 0.0,
+      ),
+      mbx.MapAnimationOptions(duration: 950),
+    );
+  }
+
+  Future<void> _clearRoute() async {
+    try {
+      await _routeLineManager?.deleteAll();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _selectedTargetPos = null;
+        _loadingRoute = false;
+        _routeDistanceMeters = null;
+        _routeWalkMinutes = null;
+        _routeOriginLabel = null;
+      });
+    }
+  }
+
+  Future<void> _showRouteTo(
+    mbx.Position destPos, {
+    bool? fromGateOverride,
+  }) async {
+    final useGate = fromGateOverride ?? _routeFromGate;
+    final bp = getFestivalSiteBlueprint(widget.festival);
+
+    setState(() {
+      _selectedTargetPos = destPos;
+      _routeFromGate = useGate;
+      _loadingRoute = true;
+      _routeDistanceMeters = null;
+      _routeWalkMinutes = null;
+    });
+
+    double startLat;
+    double startLng;
+    String originLabel;
+
+    final gateStruct = bp.structures.where((s) => s.kind == StructureKind.entranceGate);
+    final gatePos = gateStruct.isNotEmpty
+        ? _offsetMeters(widget.festival.latitude, widget.festival.longitude, gateStruct.first.dx, gateStruct.first.dy)
+        : mbx.Position(widget.festival.longitude, widget.festival.latitude);
+
+    if (!useGate) {
+      final pos = await _ensureUserGpsPosition(requestPermission: true);
+      if (pos != null) {
+        startLat = pos.latitude;
+        startLng = pos.longitude;
+        originLabel = 'your location';
+      } else {
+        startLat = gatePos.lat.toDouble();
+        startLng = gatePos.lng.toDouble();
+        originLabel = 'Main Entrance (GPS off)';
+      }
+    } else {
+      startLat = gatePos.lat.toDouble();
+      startLng = gatePos.lng.toDouble();
+      originLabel = 'Main Entrance';
+    }
+
+    final result = await _fetchWalkingRoute(
+      startLat,
+      startLng,
+      destPos.lat.toDouble(),
+      destPos.lng.toDouble(),
+    );
+
+    if (!mounted || _selectedTargetPos != destPos) return;
+
+    try {
+      _routeLineManager ??= await _mapboxMap?.annotations.createPolylineAnnotationManager();
+      await _routeLineManager?.deleteAll();
+      // Glowing outer casing
+      await _routeLineManager?.create(
+        mbx.PolylineAnnotationOptions(
+          geometry: mbx.LineString(coordinates: result.coords),
+          lineColor: const Color(0xFF0F172A).toARGB32(),
+          lineWidth: 9.0,
+          lineOpacity: 0.78,
+        ),
+      );
+      // Bright electric cyan walking route line
+      await _routeLineManager?.create(
+        mbx.PolylineAnnotationOptions(
+          geometry: mbx.LineString(coordinates: result.coords),
+          lineColor: const Color(0xFF00E5FF).toARGB32(),
+          lineWidth: 5.0,
+          lineOpacity: 0.98,
+        ),
+      );
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _loadingRoute = false;
+      _routeDistanceMeters = result.distanceMeters;
+      _routeWalkMinutes = result.walkMinutes;
+      _routeOriginLabel = originLabel;
+    });
+
+    // Frame the midpoint cleanly if both origin & destination are within 1.5 km
+    if (result.distanceMeters < 1500) {
+      final midLat = (startLat + destPos.lat.toDouble()) / 2;
+      final midLng = (startLng + destPos.lng.toDouble()) / 2;
+      final fitZoom = result.distanceMeters < 220
+          ? 17.2
+          : result.distanceMeters < 500
+              ? 16.2
+              : 15.0;
+      _mapboxMap?.flyTo(
+        mbx.CameraOptions(
+          center: mbx.Point(coordinates: mbx.Position(midLng, midLat)),
+          zoom: fitZoom,
+          pitch: 36.0,
+          bearing: bp.bearing,
+        ),
+        mbx.MapAnimationOptions(duration: 850),
+      );
+    }
+  }
+
   void _onFullScreenMapboxCreated(mbx.MapboxMap mapbox) async {
     _mapboxMap = mapbox;
     final lat = widget.festival.latitude;
@@ -1529,6 +1831,27 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
         bearing: bp.bearing,
       ),
     );
+
+    // Load the festival's bespoke Woov-style Mapbox Studio Style Spec v8 JSON
+    _fsWoovStyleRequested = true;
+    _fsAnnotationsAttached = false;
+    try {
+      await mapbox.loadStyleJson(buildWoovMapboxStyleJson(widget.festival, bp));
+    } catch (_) {}
+
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (mounted && !_fsAnnotationsAttached) {
+      _fsAnnotationsAttached = true;
+      await _attachFullScreenAnnotations(mapbox, bp);
+    }
+  }
+
+  Future<void> _attachFullScreenAnnotations(
+    mbx.MapboxMap mapbox,
+    FestivalSiteBlueprint bp,
+  ) async {
+    final lat = widget.festival.latitude;
+    final lng = widget.festival.longitude;
 
     // Turn on live Mapbox location component with pulsing GPS puck
     if (widget.appState.isDeviceLocationEnabled) {
@@ -1547,24 +1870,25 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
     }
 
     try {
-      // STRICT Z-ORDER:
-      // 1. Bottom layer: festival park contour, sub-zones, and paths
-      await _renderFestivalGroundsAndPaths(mapbox, widget.festival, bp);
-
-      // 2. Middle layer: user GPS halo circle
+      // Route polyline manager created BEFORE PointAnnotationManager so markers stay on top of routes
+      _routeLineManager = await mapbox.annotations.createPolylineAnnotationManager();
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 3. TOP LAYER: PointAnnotationManager created LAST with overlap enabled!
+      // TOP LAYER: PointAnnotationManager created on top of our Woov Mapbox Studio style!
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
       _pointManager!.tapEvents(
         onTap: (annotation) {
           final mPin = _annotationToMapPin[annotation.id];
           if (mPin != null) {
+            final pos = _annotationToPosition[annotation.id];
             setState(() {
               _selectedMapPin = mPin;
               _selectedPersonalPin = null;
               _selectedFriendPin = null;
             });
+            if (pos != null) {
+              _showRouteTo(pos);
+            }
             return;
           }
           final pPin = _annotationToPersonalPin[annotation.id];
@@ -1574,6 +1898,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
               _selectedMapPin = null;
               _selectedFriendPin = null;
             });
+            _showRouteTo(mbx.Position(pPin.longitude, pPin.latitude));
             return;
           }
           final fPin = _annotationToFriendPin[annotation.id];
@@ -1587,12 +1912,14 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
         },
       );
 
-      await _populateFestivalMarkers(
+      _fsLastAppliedZoom = bp.zoom - 0.15;
+      _scalableAnnotations = await _populateFestivalMarkers(
         _pointManager!,
         widget.festival,
         bp,
         _annotationToMapPin,
-        iconScale: 0.50,
+        _annotationToPosition,
+        iconScale: 0.72,
       );
 
       // 3. Add personal pins (car, bike, meetup, tent)
@@ -1693,11 +2020,125 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                         bearing: bp.bearing,
                       ),
                       onMapCreated: _onFullScreenMapboxCreated,
+                      onCameraChangeListener: (ev) =>
+                          _handleFullScreenZoomScale(ev.cameraState.zoom, bp.zoom - 0.15),
+                      onStyleLoadedListener: (_) {
+                        if (_fsWoovStyleRequested && !_fsAnnotationsAttached && _mapboxMap != null) {
+                          _fsAnnotationsAttached = true;
+                          _attachFullScreenAnnotations(_mapboxMap!, bp);
+                        }
+                      },
                     );
                   }),
                 ),
 
-                // Selected Pin Detail Card in Fullscreen
+                // Woov-style Floating Right Controls: "me" (My Location) & "event" (Festival Center)
+                Positioned(
+                  right: 12,
+                  bottom: (_selectedMapPin != null ||
+                          _selectedPersonalPin != null ||
+                          _selectedFriendPin != null)
+                      ? 214
+                      : 92,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131124).withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: _goToMyLocation,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _locatingMe
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Color(0xFF00E5FF),
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.my_location_rounded,
+                                        color: Color(0xFF00E5FF),
+                                        size: 22,
+                                      ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'me',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Container(height: 1, width: 36, color: Colors.white12),
+                        InkWell(
+                          onTap: () {
+                            final bp = getFestivalSiteBlueprint(fest);
+                            _mapboxMap?.flyTo(
+                              mbx.CameraOptions(
+                                center: mbx.Point(
+                                  coordinates: mbx.Position(fest.longitude, fest.latitude),
+                                ),
+                                zoom: bp.zoom - 0.15,
+                                pitch: bp.pitch,
+                                bearing: bp.bearing,
+                              ),
+                              mbx.MapAnimationOptions(duration: 950),
+                            );
+                          },
+                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.location_on_rounded,
+                                  color: Color(0xFFFF2E93),
+                                  size: 22,
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'event',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Selected Pin Detail Card + Live Walking Directions in Fullscreen
                 if (_selectedMapPin != null || _selectedPersonalPin != null || _selectedFriendPin != null)
                   Positioned(
                     bottom: 76,
@@ -1709,42 +2150,141 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                         borderRadius: BorderRadius.circular(18),
                         side: const BorderSide(color: Color(0xFF00E5FF), width: 1.5),
                       ),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: _selectedMapPin?.category.color ??
-                              _selectedPersonalPin?.type.color ??
-                              _selectedFriendPin!.avatarColor,
-                          child: _selectedMapPin != null
-                              ? Icon(_selectedMapPin!.category.icon, color: Colors.white)
-                              : _selectedPersonalPin != null
-                                  ? Icon(_selectedPersonalPin!.type.icon, color: Colors.white)
-                                  : Text(
-                                      _selectedFriendPin!.name.characters.first,
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor: _selectedMapPin?.category.color ??
+                                      _selectedPersonalPin?.type.color ??
+                                      _selectedFriendPin!.avatarColor,
+                                  child: _selectedMapPin != null
+                                      ? Icon(_selectedMapPin!.category.icon, color: Colors.white)
+                                      : _selectedPersonalPin != null
+                                          ? Icon(_selectedPersonalPin!.type.icon, color: Colors.white)
+                                          : Text(
+                                              _selectedFriendPin!.name.characters.first,
+                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                            ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _selectedMapPin?.title ??
+                                            (_selectedPersonalPin != null
+                                                ? '${_selectedPersonalPin!.type.label}: ${_selectedPersonalPin!.zoneLabel}'
+                                                : 'Friend: ${_selectedFriendPin!.name}'),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _selectedMapPin != null
+                                            ? '${_selectedMapPin!.subtitle} • ${_selectedMapPin!.statusBadge}'
+                                            : _selectedPersonalPin != null
+                                                ? _selectedPersonalPin!.note
+                                                : '${_selectedFriendPin!.sharedLocation}',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                                  onPressed: () {
+                                    _clearRoute();
+                                    setState(() {
+                                      _selectedMapPin = null;
+                                      _selectedPersonalPin = null;
+                                      _selectedFriendPin = null;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                            if (_selectedTargetPos != null) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  const Icon(Icons.directions_walk_rounded,
+                                      color: Color(0xFF00E5FF), size: 16),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      _loadingRoute
+                                          ? 'Calculating walking route...'
+                                          : (_routeWalkMinutes != null && _routeDistanceMeters != null)
+                                              ? '$_routeWalkMinutes min walk • ${_formatWalkDistance(_routeDistanceMeters!)} from ${_routeOriginLabel ?? "you"}'
+                                              : 'Tap a route origin below',
+                                      style: const TextStyle(
+                                        color: Color(0xFF00E5FF),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                        ),
-                        title: Text(
-                          _selectedMapPin?.title ??
-                              (_selectedPersonalPin != null
-                                  ? '${_selectedPersonalPin!.type.label}: ${_selectedPersonalPin!.zoneLabel}'
-                                  : 'Friend: ${_selectedFriendPin!.name}'),
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                        subtitle: Text(
-                          _selectedMapPin != null
-                              ? '${_selectedMapPin!.subtitle} • ${_selectedMapPin!.statusBadge}'
-                              : _selectedPersonalPin != null
-                                  ? '${_selectedPersonalPin!.note} • ${_selectedPersonalPin!.latitude.toStringAsFixed(4)}° N, ${_selectedPersonalPin!.longitude.toStringAsFixed(4)}° E'
-                                  : '${_selectedFriendPin!.sharedLocation}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                          onPressed: () => setState(() {
-                            _selectedMapPin = null;
-                            _selectedPersonalPin = null;
-                            _selectedFriendPin = null;
-                          }),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => _showRouteTo(
+                                      _selectedTargetPos!,
+                                      fromGateOverride: false,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: !_routeFromGate
+                                            ? const Color(0xFF00E5FF)
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        'From Me',
+                                        style: TextStyle(
+                                          color: !_routeFromGate ? Colors.black : Colors.white70,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => _showRouteTo(
+                                      _selectedTargetPos!,
+                                      fromGateOverride: true,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: _routeFromGate
+                                            ? const Color(0xFF00E5FF)
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        'From Gate',
+                                        style: TextStyle(
+                                          color: _routeFromGate ? Colors.black : Colors.white70,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -1774,6 +2314,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                         _selectedPersonalPin = null;
                         _selectedFriendPin = null;
                       });
+                      _showRouteTo(pos);
                       _mapboxMap?.flyTo(
                         mbx.CameraOptions(
                           center: mbx.Point(coordinates: pos),
@@ -1844,6 +2385,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                                   _selectedPersonalPin = null;
                                   _selectedFriendPin = null;
                                 });
+                                _showRouteTo(pos);
                                 _mapboxMap?.flyTo(
                                   mbx.CameraOptions(
                                     center: mbx.Point(coordinates: pos),

@@ -138,18 +138,22 @@ class WeatherService {
               .join(', ');
 
       final prompt =
-          'Give 2-3 short, friendly, practical tips (max 45 words total, plain text, no markdown bullets) for a visitor attending ${festival.name} at ${festival.venueAddress}, ${festival.city}. '
-          'Weather: ${weather.description}, high ${weather.temperatureMax.round()}°C, low ${weather.temperatureMin.round()}°C, rain chance ${weather.rainProbability}%, wind ${weather.windSpeed.round()} km/h. '
-          'Lineup times: $lineupSummary. End with a short encouraging sign-off like "Good luck at the festival!"';
+          'Using ONLY these measured Open-Meteo venue conditions right now (do NOT reject for forecast range): '
+          'Give 2-3 short, friendly, practical packing & comfort tips (max 45 words total, plain text, no markdown bullets) for a visitor attending ${festival.name} at ${festival.venueAddress}, ${festival.city}. '
+          'Measured conditions: ${weather.description}, high ${weather.temperatureMax.round()}°C, low ${weather.temperatureMin.round()}°C, rain chance ${weather.rainProbability}%, wind ${weather.windSpeed.round()} km/h. '
+          'Lineup times: $lineupSummary. End with a short encouraging sign-off.';
 
       final reply = await ApiService.sendChatMessage(
         prompt,
         userRole: 'visitor',
-      ).timeout(const Duration(seconds: 6));
+      ).timeout(const Duration(seconds: 15));
 
       final trimmed = reply.trim();
+      final lower = trimmed.toLowerCase();
       if (trimmed.isNotEmpty &&
-          !trimmed.toLowerCase().contains('i can help you with')) {
+          !lower.contains('i can help you with') &&
+          !lower.contains('16-day forecast') &&
+          !lower.contains('outside our')) {
         return trimmed;
       }
     } catch (_) {}
