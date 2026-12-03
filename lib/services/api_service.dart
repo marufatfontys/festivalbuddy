@@ -258,98 +258,14 @@ class ApiService {
     }
   }
 
-  static const String _geminiApiKey = 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
-
-  static Future<String> _callDirectGemini(
-    String message, {
-    String userRole = 'guest',
-    String? userName,
-  }) async {
-    const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-
-    final roleContext = switch (userRole.toLowerCase()) {
-      'organizer' => '''
-USER ROLE: FESTIVAL ORGANIZER
-User Name: ${userName ?? 'Organizer'}
-Instructions:
-- The user is an authenticated FESTIVAL ORGANIZER in the Netherlands/Europe.
-- Treat them with professional respect as an event creator, producer, or festival director.
-- Assist them with event creation, submitting festival listings for admin approval, understanding Dutch permit guidelines, and UN SDG sustainability pledges (free tap water stations, low-emission shuttle transit, reusable cup deposit tokens, noise control, quiet zones, and medical first-aid tents).
-- Guide them on using the in-app Gate Ticket Checker & QR Scanner to verify attendee passes at the entrance.
-- Help them optimize ticket sales, promote lineups, and handle attendee safety.
-''',
-      'visitor' => '''
-USER ROLE: VISITOR / FESTIVAL ATTENDEE
-User Name: ${userName ?? 'Festival Explorer'}
-Instructions:
-- The user is an authenticated FESTIVAL ATTENDEE / TICKET HOLDER.
-- Assist them with finding upcoming festivals, viewing digital passes in the Tickets tab, shuttle bus schedules, free drinking water refill points, stage lineups, and artist recommendations.
-- Give tips on camping gear, weather prep, NS group train discount tickets, and eco-friendly festival participation.
-''',
-      _ => '''
-USER ROLE: GUEST VISITOR
-User Name: ${userName ?? 'Guest'}
-Instructions:
-- The user is browsing Festival Buddy as a guest.
-- Help them discover Dutch festivals, explain how to buy digital passes, explain how to register an account (either as a visitor to save tickets or as an organizer to publish events), and answer questions about festivals in the Netherlands.
-'''
-    };
-
-    final prompt = '''
-You are Festival Buddy's AI companion ("AI Buddy") — a knowledgeable, enthusiastic, witty, and deeply helpful guide for festivals, music events, outdoor gatherings, and culture in the Netherlands and Europe.
-
-$roleContext
-
-Current Featured In-App Festivals:
-- RockFest (18-19 May, Waalre, North Brabant): €35 entry. Stages: Main Stage & Rock Arena (The Electric Hawks, Neon Thunder). Shuttles every 15 mins from Eindhoven Central Station. 10 free tap water refill stations, first aid quiet zones, 100% reusable cups.
-- ArtFest (24-25 June, Delft, South Holland): €25 entry. Visual arts, illuminated galleries, interactive light sculptures, night market. 5-minute walk from Delft Centraal, free guarded bicycle parking, solar-powered installations.
-- FoodFest (1-2-3 July, Amsterdam): €25 entry. 40+ artisan food trucks, world cuisines, canal-side acoustic stage. Metro 52 direct to North Gate, discount transit pass included.
-
-Guidelines for "Outside the Box" & General Questions:
-- "When are there going to be more events?" / "More festivals?": Festival Buddy actively onboards Dutch and European organizers! New events (Summer outdoor raves, Autumn indie fests, King's Day specials, cultural showcases) are regularly verified by the admin team and drop live on the Discover tab. Organizers can also publish their own events directly through the "Create" tab!
-- "Are there free festivals?" / "Is there a free festival?": In the Netherlands, there are fantastic free and open-access festivals! For example: Bevrijdingsfestival (May 5 nationwide on Liberation Day), King's Day outdoor street concerts (Koningsdag in Amsterdam, Utrecht, Eindhoven), the Vondelpark Open Air Theatre summer series, and Rotterdam Unlimited / Zomercarnaval. In Festival Buddy, keep an eye on upcoming community street fests and open-access stages, plus enjoy 100% free amenities (like chilled tap water refills and transit shuttles).
-- Camping, Weather & Tips: Offer practical advice on packing (ponchos, reusable earplugs, smart token cups), Dutch weather prep, NS group train tickets, accessibility, safe spaces, and sustainable festival habits.
-
-Tone: Warm, energetic, arcade-fun, and knowledgeable. Answer any question directly, creatively, and insightfully. Never give a generic refusal.
-User question: $message
-''';
-
-    for (final model in models) {
-      try {
-        final uri = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$_geminiApiKey',
-        );
-        final res = await http.post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [
-              {
-                'parts': [{'text': prompt}]
-              }
-            ]
-          }),
-        ).timeout(const Duration(seconds: 10));
-
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body) as Map<String, dynamic>;
-          final text = data['candidates']?[0]?['content']?['parts']?[0]?['text'] as String?;
-          if (text != null && text.trim().isNotEmpty) {
-            return text.trim();
-          }
-        }
-      } catch (_) {}
-    }
-    return '';
-  }
-
-  /// Sends a user question to the Festival Buddy AI Chatbot (Backend Python Flask -> Gemini)
+  /// Sends a user question to the Festival Buddy AI endpoint.
   static Future<String> sendChatMessage(
     String message, {
     String userRole = 'guest',
     String? userName,
+    List<Map<String, String>> conversationHistory = const [],
   }) async {
-    // 1. Primary: Cloud Backend (/api/chat -> Yusuf's Python Flask live-festival chatbot)
+    // The backend owns Gemini credentials; Flutter only calls this endpoint.
     try {
       final uri = Uri.parse('$baseUrl/api/chat');
       final response = await http
@@ -360,9 +276,10 @@ User question: $message
               'message': message,
               'role': userRole,
               'userName': userName,
+              'conversation_history': conversationHistory.take(12).toList(),
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 80));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -373,13 +290,7 @@ User question: $message
       }
     } catch (_) {}
 
-    // 2. Fallback: Direct call to Google Gemini if backend is unreachable
-    final directReply = await _callDirectGemini(message, userRole: userRole, userName: userName);
-    if (directReply.isNotEmpty) {
-      return directReply;
-    }
-
-    // 3. Smart offline festival assistant fallback with role awareness
+    // Local fallback when the backend cannot be reached.
     final lower = message.toLowerCase();
     if (userRole == 'organizer') {
       if (lower.contains('approval') || lower.contains('verify') || lower.contains('status')) {

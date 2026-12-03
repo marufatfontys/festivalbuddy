@@ -1,16 +1,18 @@
 import os
-from flask import Flask, request, jsonify
-from flask_cors import CORS
+
 from dotenv import load_dotenv
+from flask import Flask, jsonify, request
+from flask_cors import CORS
 from google.genai import types
 
+load_dotenv()
+
 from chatbot import (
-    get_approved_festivals,
     create_system_prompt,
+    get_approved_festivals,
+    get_festival_weather_context,
     get_genai_client,
 )
-
-load_dotenv()
 
 app = Flask(__name__)
 CORS(app)
@@ -23,53 +25,60 @@ def home():
     return jsonify({
         "status": "ok",
         "service": "Festival Buddy Chatbot API",
-        "model": GEMINI_MODEL
+        "model": GEMINI_MODEL,
     })
 
 
 @app.route("/chat", methods=["POST"])
 def chat():
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         user_message = str(data.get("message", "")).strip()
-
         if not user_message:
             return jsonify({"error": "Message is required"}), 400
 
         festivals = get_approved_festivals()
         if festivals is None:
-            return jsonify({
-                "error": "Could not retrieve verified festival database."
-            }), 502
+            return jsonify({"error": "Could not retrieve verified festival database."}), 502
 
-        system_prompt = create_system_prompt(festivals)
-        prompt = system_prompt + "\n\nUser question: " + user_message
+        history = data.get("conversation_history", [])
+        if not isinstance(history, list):
+            history = []
+        history = [
+            item for item in history[-12:]
+            if isinstance(item, dict) and isinstance(item.get("text"), str)
+        ]
+        history_text = "\n".join(
+            f'{item.get("role", "User")}: {item["text"]}' for item in history
+        ) or "No previous messages."
 
-        client = get_genai_client()
-        response = client.models.generate_content(
+        weather_context = get_festival_weather_context(
+            user_message, festivals, history
+        )
+        prompt = (
+            create_system_prompt(festivals)
+            + "\n\nPREVIOUS CONVERSATION:\n" + history_text
+            + "\n\n" + weather_context
+            + "\n\nCurrent user question: " + user_message
+            + "\nUse the previous conversation to understand follow-up questions."
+        )
+
+        response = get_genai_client().models.generate_content(
             model=GEMINI_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
                 max_output_tokens=350,
-                temperature=0.5
-            )
+                temperature=0.5,
+            ),
         )
+        reply = response.text.strip() if response.text else ""
+        if not reply:
+            return jsonify({"error": "I couldn't generate an answer. Please try again."}), 500
 
-        reply_text = response.text.strip() if response.text else ""
-        if not reply_text:
-            return jsonify({
-                "error": "I couldn't generate an answer. Please try again."
-            }), 500
-
-        return jsonify({
-            "reply": reply_text,
-            "model": GEMINI_MODEL
-        })
-
+        return jsonify({"reply": reply, "model": GEMINI_MODEL})
     except Exception as error:
-        return jsonify({
-            "error": str(error)
-        }), 500
+        app.logger.exception("Chat request failed")
+        return jsonify({"error": str(error)}), 500
 
 
 if __name__ == "__main__":

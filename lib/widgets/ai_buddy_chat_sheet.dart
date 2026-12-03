@@ -250,6 +250,13 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
       clean,
       userRole: _role,
       userName: _userName,
+      conversationHistory: _messages
+          .take(_messages.length - 1)
+          .map((item) => {
+                'role': item.isUser ? 'User' : 'Bot',
+                'text': item.text,
+              })
+          .toList(),
     );
 
     if (mounted) {
