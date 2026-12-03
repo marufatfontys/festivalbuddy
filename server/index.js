@@ -2612,27 +2612,8 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Message is required' });
     }
 
-    // 1. Forward to Python Flask chatbot microservice (defaults to localhost:5000 outside Vercel)
-    const chatbotUrl =
-      process.env.CHATBOT_URL ||
-      (!process.env.VERCEL ? 'http://127.0.0.1:5000/chat' : '');
-    if (chatbotUrl) {
-      try {
-        const pyRes = await fetch(chatbotUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message }),
-          signal: AbortSignal.timeout(12000)
-        });
-        if (pyRes.ok) {
-          const pyData = await pyRes.json();
-          return res.json(pyData);
-        }
-      } catch (_) {}
-    }
-
-    // 2. Direct Google Gemini API call using GEMINI_API_KEY
-    const geminiKey = process.env.GEMINI_API_KEY || 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
+    // Keep Gemini credentials on the server and configure GEMINI_API_KEY there.
+    const geminiKey = process.env.GEMINI_API_KEY;
     if (geminiKey) {
       const geminiModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
@@ -2667,7 +2648,7 @@ User: ${message}`;
       }
     }
 
-    // 3. Smart local offline fallback response
+    // Smart local fallback when Gemini is unavailable.
     const lower = message.toLowerCase();
     let localReply = "Hey! I'm Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!";
     if (lower.includes('more') || lower.includes('next') || lower.includes('future') || lower.includes('when')) {
