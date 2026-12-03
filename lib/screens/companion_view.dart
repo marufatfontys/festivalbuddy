@@ -454,7 +454,7 @@ class _CompanionViewState extends State<CompanionView> {
 
       // 4. Add Friend Pins ONLY if they have real shared locations
       if (widget.appState.isDeviceLocationEnabled) {
-        for (final friend in widget.appState.myFriends) {
+        for (final friend in widget.appState.liveLocationFriends) {
           if (friend.sharedLocation != null && friend.sharedLocation!.isNotEmpty) {
             final fLat = lat + (friend.venueY - 0.5) * 0.005;
             final fLng = lng + (friend.venueX - 0.5) * 0.007;
@@ -795,16 +795,76 @@ class _CompanionViewState extends State<CompanionView> {
                   bottom: 12,
                   right: 12,
                   child: GestureDetector(
-                    onTap: () {
-                      final next = !widget.appState.isSharingLocationWithFriends;
-                      widget.appState.setLocationSharingWithFriends(next);
+                    onTap: () async {
+                      if (widget.appState.isSharingLocationWithFriends) {
+                        await widget.appState.setLocationSharingWithFriends(false);
+                        if (!context.mounted) return;
+                        setState(() {});
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Location sharing stopped.'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      final picked = await showModalBottomSheet<int?>(
+                        context: context,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                        ),
+                        builder: (sheetCtx) => SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Share Live Location For:',
+                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                                ),
+                                const SizedBox(height: 12),
+                                ListTile(
+                                  leading: const Icon(Icons.timer_outlined),
+                                  title: const Text('15 minutes'),
+                                  onTap: () => Navigator.pop(sheetCtx, 15),
+                                ),
+                                ListTile(
+                                  leading: const Icon(Icons.timer_outlined),
+                                  title: const Text('30 minutes'),
+                                  onTap: () => Navigator.pop(sheetCtx, 30),
+                                ),
+                                ListTile(
+                                  leading: const Icon(Icons.timer_outlined),
+                                  title: const Text('1 hour'),
+                                  onTap: () => Navigator.pop(sheetCtx, 60),
+                                ),
+                                ListTile(
+                                  leading: const Icon(Icons.all_inclusive_rounded),
+                                  title: const Text('Until I stop it'),
+                                  onTap: () => Navigator.pop(sheetCtx, -1),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                      if (picked == null) return;
+                      final durationMins = picked == -1 ? null : picked;
+                      await widget.appState.setLocationSharingWithFriends(
+                        true,
+                        durationMinutes: durationMins,
+                        updateDuration: true,
+                      );
+                      if (!context.mounted) return;
                       setState(() {});
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            next
-                                ? 'Sharing location & pins with connected friends.'
-                                : 'Location & pins hidden from others.',
+                            durationMins == null
+                                ? 'Sharing live location until stopped.'
+                                : 'Sharing live location for $durationMins minutes.',
                           ),
                           duration: const Duration(seconds: 2),
                         ),
@@ -1296,7 +1356,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       // 4. Add friend pins ONLY if they have active real shared locations
       _annotationToFriendPin.clear();
       if (widget.appState.isDeviceLocationEnabled) {
-        for (final friend in widget.appState.myFriends) {
+        for (final friend in widget.appState.liveLocationFriends) {
           if (friend.sharedLocation != null && friend.sharedLocation!.isNotEmpty) {
             final fLat = lat + (friend.venueY - 0.5) * 0.005;
             final fLng = lng + (friend.venueX - 0.5) * 0.007;

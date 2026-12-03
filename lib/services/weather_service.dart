@@ -1,34 +1,16 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/festival_models.dart';
+import '../utils/festival_date_utils.dart';
 import 'api_service.dart';
 
 /// Handles weather forecasts using the free Open-Meteo API.
 class WeatherService {
   static const String _baseUrl = 'https://api.open-meteo.com/v1/forecast';
 
-  /// Parses strings like "18–19 May" or "24-25 June" into an upcoming DateTime.
+  /// Parses strings like "18–19 May" or "06–08 Sep 2027" into a DateTime.
   static DateTime parseFestivalDate(String dates) {
-    const months = {
-      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
-      'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
-    };
-    final now = DateTime.now();
-    final lower = dates.toLowerCase();
-    int month = now.month;
-    for (final entry in months.entries) {
-      if (lower.contains(entry.key)) {
-        month = entry.value;
-        break;
-      }
-    }
-    final dayMatch = RegExp(r'\d+').firstMatch(lower);
-    final day = dayMatch != null ? (int.tryParse(dayMatch.group(0)!) ?? 1).clamp(1, 28) : now.day;
-    var candidate = DateTime(now.year, month, day);
-    if (candidate.isBefore(DateTime(now.year, now.month, now.day))) {
-      candidate = DateTime(now.year + 1, month, day);
-    }
-    return candidate;
+    return FestivalDateUtils.parseDateRange(dates).start;
   }
 
   /// Fetches the weather forecast for a festival location and date.

@@ -54,6 +54,28 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
   }
 
   void _openTicketCheckoutSheet(Festival festival) {
+    if (!widget.appState.isLoggedIn ||
+        widget.appState.authSessionToken == null ||
+        widget.appState.authSessionToken!.isEmpty) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sign In Required'),
+          content: const Text(
+            'Please sign in from the Profile tab to purchase a festival pass bound to your account.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    bool isSubmitting = false;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -61,86 +83,116 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.confirmation_number_rounded, color: festival.primaryColor),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Get Festival Pass',
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
-                        ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.confirmation_number_rounded, color: festival.primaryColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Get Festival Pass',
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                festival.name,
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                ],
               ),
-              subtitle: Text('${festival.dates} • ${festival.city}'),
-              trailing: Text(
-                '€${festival.priceEur.toStringAsFixed(0)}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 20,
+              const Divider(height: 24),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  festival.name,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: const [
-                Chip(
-                  avatar: Icon(Icons.directions_bus_rounded, size: 16),
-                  label: Text('Free Shuttle Pass'),
-                ),
-                Chip(
-                  avatar: Icon(Icons.local_drink_rounded, size: 16),
-                  label: Text('1x Reusable Cup Token'),
-                ),
-                Chip(
-                  avatar: Icon(Icons.qr_code_2_rounded, size: 16),
-                  label: Text('Instant QR Pass'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF2E93),
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () {
-                  final ticket =
-                      widget.appState.purchaseTicketForCurrentUser(festival);
-                  Navigator.pop(ctx);
-                  _openTicketFullScreenPreview(context, ticket, festival);
-                },
-                icon: const Icon(Icons.qr_code_2_rounded),
-                label: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  child: Text(
-                    'Confirm Pass • €${festival.priceEur.toStringAsFixed(0)}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                subtitle: Text('${festival.dates} • ${festival.city}'),
+                trailing: Text(
+                  '€${festival.priceEur.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 20,
                   ),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: const [
+                  Chip(
+                    avatar: Icon(Icons.directions_bus_rounded, size: 16),
+                    label: Text('Free Shuttle Pass'),
+                  ),
+                  Chip(
+                    avatar: Icon(Icons.local_drink_rounded, size: 16),
+                    label: Text('1x Reusable Cup Token'),
+                  ),
+                  Chip(
+                    avatar: Icon(Icons.qr_code_2_rounded, size: 16),
+                    label: Text('Instant QR Pass'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF2E93),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          setSheetState(() => isSubmitting = true);
+                          final ticket = await widget.appState
+                              .purchaseTicketForCurrentUser(festival);
+                          if (!ctx.mounted) return;
+                          if (ticket == null) {
+                            setSheetState(() => isSubmitting = false);
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Could not save ticket to server. Please check your connection and try again.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          _openTicketFullScreenPreview(context, ticket, festival);
+                        },
+                  icon: isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.qr_code_2_rounded),
+                  label: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    child: Text(
+                      isSubmitting
+                          ? 'Saving Pass...'
+                          : 'Confirm Pass • €${festival.priceEur.toStringAsFixed(0)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

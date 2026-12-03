@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../services/app_state.dart';
 import '../theme/arcade_style.dart';
@@ -38,16 +41,118 @@ class _ChatMessageItem {
     required this.isUser,
     required this.time,
   });
+
+  Map<String, dynamic> toJson() => {
+        'text': text,
+        'isUser': isUser,
+        'time': time.toIso8601String(),
+      };
+
+  factory _ChatMessageItem.fromJson(Map<String, dynamic> json) =>
+      _ChatMessageItem(
+        text: json['text'] as String? ?? '',
+        isUser: json['isUser'] == true,
+        time: json['time'] != null
+            ? (DateTime.tryParse(json['time'] as String) ?? DateTime.now())
+            : DateTime.now(),
+      );
 }
 
 class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
+  static final Map<String, List<_ChatMessageItem>> _historyByScope = {};
+  static int _lastGreetingIndex = -1;
+
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isLoading = false;
-  late final List<_ChatMessageItem> _messages;
+  late List<_ChatMessageItem> _messages;
   late final List<String> _quickPrompts;
   late final String _role;
   late final String? _userName;
+  late final String _scopeKey;
+
+  String _pickFreshGreeting() {
+    final name = (_userName ?? '').trim();
+    final first = name.isNotEmpty ? name.split(' ').first : '';
+    final List<String> pool;
+    if (_role == 'organizer') {
+      pool = [
+        'Welcome back${first.isNotEmpty ? ", $first" : ""}! Need help with your festival listing or gate check-in?',
+        'Hey${first.isNotEmpty ? " $first" : ""}! Ready to plan your next event? Ask me anything.',
+        'Hi${first.isNotEmpty ? " $first" : ""}! Want to check SDG requirements, schedules, or organizer tips?',
+        'Good to see you${first.isNotEmpty ? ", $first" : ""}! How can I help with your event today?',
+      ];
+    } else if (_role == 'visitor') {
+      pool = [
+        'Hey${first.isNotEmpty ? " $first" : ""}! Which festival are you checking out today?',
+        'Hi${first.isNotEmpty ? " $first" : ""}! Ask me about upcoming festival dates, prices, or transport.',
+        'Ready for your next festival${first.isNotEmpty ? ", $first" : ""}? How can I help?',
+        'Hello${first.isNotEmpty ? " $first" : ""}! Looking for lineups, eco perks, or ticket info?',
+        'What\'s up${first.isNotEmpty ? ", $first" : ""}! Ask me anything about verified festivals.',
+      ];
+    } else {
+      pool = [
+        'Hi! Looking for upcoming festivals in the Netherlands? Ask away!',
+        'Hey there! Ask me about verified festival dates, prices, or locations.',
+        'Welcome to Festival Buddy! How can I help you plan your festival day?',
+        'Hello! Curious about RockFest, ArtFest, FoodFest, or new events?',
+      ];
+    }
+    final rnd = Random();
+    int idx = rnd.nextInt(pool.length);
+    if (idx == _lastGreetingIndex && pool.length > 1) {
+      idx = (idx + 1) % pool.length;
+    }
+    _lastGreetingIndex = idx;
+    return pool[idx];
+  }
+
+  Future<void> _loadPersistedHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('ai_buddy_history_$_scopeKey');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List && decoded.isNotEmpty) {
+          final loaded = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(_ChatMessageItem.fromJson)
+              .toList();
+          if (loaded.isNotEmpty && mounted) {
+            _historyByScope[_scopeKey] = loaded;
+            setState(() => _messages = loaded);
+            _scrollToBottom();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _savePersistedHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = _messages.length > 60
+          ? _messages.sublist(_messages.length - 60)
+          : _messages;
+      await prefs.setString(
+        'ai_buddy_history_$_scopeKey',
+        jsonEncode(trimmed.map((m) => m.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _startNewChat() async {
+    final fresh = [
+      _ChatMessageItem(
+        text: _pickFreshGreeting(),
+        isUser: false,
+        time: DateTime.now(),
+      ),
+    ];
+    _historyByScope[_scopeKey] = fresh;
+    setState(() => _messages = fresh);
+    await _savePersistedHistory();
+  }
 
   @override
   void initState() {
@@ -56,14 +161,7 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
     if (state != null && state.isOrganizerAuthenticated) {
       _role = 'organizer';
       _userName = state.organizerName;
-      _messages = [
-        _ChatMessageItem(
-          text:
-              "WELCOME BACK, ORGANIZER ${_userName!.toUpperCase()}! I'M YOUR EVENT ASSISTANT. ASK ME ABOUT EVENT APPROVAL STATUS, SDG REQUIREMENTS, TICKET SCANNING, LINEUP SETUP, OR CREATING YOUR FESTIVAL!",
-          isUser: false,
-          time: DateTime.now(),
-        ),
-      ];
+      _scopeKey = 'org_${state.organizerEmail.toLowerCase()}';
       _quickPrompts = const [
         "📋 Event approval steps?",
         "🌱 SDG sustainability checklist",
@@ -74,33 +172,19 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
     } else if (state != null && state.isVisitorAuthenticated) {
       _role = 'visitor';
       _userName = state.visitorName;
-      _messages = [
-        _ChatMessageItem(
-          text:
-              "HEY ${_userName!.toUpperCase()}! I'M YOUR FESTIVAL BUDDY. ASK ME ABOUT FESTIVALS, PASSES IN YOUR WALLET, FREE WATER REFILLS, ARTISTS, OR CAMPING!",
-          isUser: false,
-          time: DateTime.now(),
-        ),
-      ];
+      _scopeKey = 'vis_${(state.currentUserEmail ?? state.visitorEmail).toLowerCase()}';
       _quickPrompts = const [
         "💧 Free water refills?",
-        "🎸 What is RockFest?",
-        "🎨 What is ArtFest?",
-        "🍔 What is FoodFest?",
+        "🎸 When is RockFest?",
+        "🎨 When is ArtFest?",
+        "🍔 When is FoodFest?",
         "🚌 Shuttle & transit info",
         "♻️ Reusable cup system?",
       ];
     } else {
       _role = 'guest';
       _userName = 'Guest';
-      _messages = [
-        _ChatMessageItem(
-          text:
-              "HEY THERE! I'M FESTIVAL BUDDY AI. EXPLORE UPCOMING DUTCH FESTIVALS, DISCOVER FREE WATER & TRANSIT PERKS, OR SIGN IN TO SAVE TICKETS!",
-          isUser: false,
-          time: DateTime.now(),
-        ),
-      ];
+      _scopeKey = 'guest';
       _quickPrompts = const [
         "🎸 Upcoming festivals?",
         "🎟️ How to buy a ticket?",
@@ -108,6 +192,22 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
         "🌱 What is SDG green badge?",
         "🎪 How to register as organizer?",
       ];
+    }
+
+    final existing = _historyByScope[_scopeKey];
+    if (existing != null && existing.isNotEmpty) {
+      _messages = existing;
+      _scrollToBottom();
+    } else {
+      _messages = [
+        _ChatMessageItem(
+          text: _pickFreshGreeting(),
+          isUser: false,
+          time: DateTime.now(),
+        ),
+      ];
+      _historyByScope[_scopeKey] = _messages;
+      _loadPersistedHistory();
     }
   }
 
@@ -144,11 +244,19 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
       _isLoading = true;
     });
     _scrollToBottom();
+    _savePersistedHistory();
 
     final reply = await ApiService.sendChatMessage(
       clean,
       userRole: _role,
       userName: _userName,
+      conversationHistory: _messages
+          .take(_messages.length - 1)
+          .map((item) => {
+                'role': item.isUser ? 'User' : 'Bot',
+                'text': item.text,
+              })
+          .toList(),
     );
 
     if (mounted) {
@@ -160,6 +268,7 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
           time: DateTime.now(),
         ));
       });
+      _savePersistedHistory();
       _scrollToBottom();
     }
   }
@@ -249,6 +358,11 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'New Chat',
+                  icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
+                  onPressed: _isLoading ? null : _startNewChat,
                 ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, color: Colors.white70),

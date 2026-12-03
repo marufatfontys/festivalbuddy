@@ -552,6 +552,7 @@ class UserTicket {
     required this.securityHash,
     required this.includesFreeShuttlePass,
     required this.reusableCupTokenIncluded,
+    this.checkedInAt,
   });
 
   final String ticketId;
@@ -565,6 +566,71 @@ class UserTicket {
   final String securityHash;
   final bool includesFreeShuttlePass;
   final bool reusableCupTokenIncluded;
+  final DateTime? checkedInAt;
+
+  UserTicket copyWith({
+    String? festivalName,
+    String? dates,
+    String? city,
+    String? ownerName,
+    DateTime? checkedInAt,
+  }) {
+    return UserTicket(
+      ticketId: ticketId,
+      festivalId: festivalId,
+      festivalName: festivalName ?? this.festivalName,
+      dates: dates ?? this.dates,
+      city: city ?? this.city,
+      ownerEmail: ownerEmail,
+      ownerName: ownerName ?? this.ownerName,
+      purchasedAt: purchasedAt,
+      securityHash: securityHash,
+      includesFreeShuttlePass: includesFreeShuttlePass,
+      reusableCupTokenIncluded: reusableCupTokenIncluded,
+      checkedInAt: checkedInAt ?? this.checkedInAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'ticketId': ticketId,
+      'festivalId': festivalId,
+      'festivalName': festivalName,
+      'dates': dates,
+      'city': city,
+      'ownerEmail': ownerEmail,
+      'ownerName': ownerName,
+      'purchasedAt': purchasedAt.toIso8601String(),
+      'securityHash': securityHash,
+      'includesFreeShuttlePass': includesFreeShuttlePass,
+      'reusableCupTokenIncluded': reusableCupTokenIncluded,
+      'checkedInAt': checkedInAt?.toIso8601String(),
+    };
+  }
+
+  factory UserTicket.fromJson(Map<String, dynamic> json) {
+    final rawShuttle = json['includesFreeShuttlePass'];
+    final rawCup = json['reusableCupTokenIncluded'];
+    final rawCheckedIn = json['checkedInAt'] as String?;
+    return UserTicket(
+      ticketId: json['ticketId'] as String,
+      festivalId: json['festivalId'] as String,
+      festivalName: json['festivalName'] as String? ?? 'Festival',
+      dates: json['dates'] as String? ?? 'Summer 2027',
+      city: json['city'] as String? ?? 'Netherlands',
+      ownerEmail: json['ownerEmail'] as String? ?? '',
+      ownerName: json['ownerName'] as String? ?? 'Festival Visitor',
+      purchasedAt: json['purchasedAt'] != null
+          ? (DateTime.tryParse(json['purchasedAt'] as String) ?? DateTime.now())
+          : DateTime.now(),
+      securityHash: json['securityHash'] as String? ?? '',
+      includesFreeShuttlePass: rawShuttle == true || rawShuttle == 1,
+      reusableCupTokenIncluded: rawCup == null ? true : (rawCup == true || rawCup == 1),
+      checkedInAt: rawCheckedIn != null && rawCheckedIn.isNotEmpty
+          ? DateTime.tryParse(rawCheckedIn)
+          : null,
+    );
+  }
 }
 
 class FacilityOrClaimReport {
@@ -628,25 +694,76 @@ class BuddyFriend {
     required this.username,
     required this.avatarColor,
     required this.statusText,
+    this.email = '',
+    this.avatarBase64,
     this.isAddedFriend = true,
+    this.isLocationLive = false,
     this.sharedLocation,
     this.latitude = 51.4510,
     this.longitude = 5.4565,
+    this.locationUpdatedAt,
+    this.locationExpiresAt,
     this.venueX = 0.38,
     this.venueY = 0.30,
   });
 
   final String id;
+  final String email;
   final String name;
   final String username;
+  final String? avatarBase64;
   final Color avatarColor;
   final String statusText;
   bool isAddedFriend;
+  final bool isLocationLive;
   String? sharedLocation;
   final double latitude;
   final double longitude;
+  final DateTime? locationUpdatedAt;
+  final DateTime? locationExpiresAt;
   final double venueX;
   final double venueY;
+
+  factory BuddyFriend.fromJson(Map<String, dynamic> json) {
+    final email = (json['email'] as String? ?? json['id'] as String? ?? '').trim().toLowerCase();
+    final name = (json['name'] as String? ?? email.split('@').first).trim();
+    final rawUsername = (json['username'] as String? ?? '@${email.split('@').first}').trim();
+    final isLive = json['isLocationLive'] == true || json['isLocationLive'] == 1;
+    final lat = (json['latitude'] as num?)?.toDouble() ?? 51.4510;
+    final lng = (json['longitude'] as num?)?.toDouble() ?? 5.4565;
+    final updatedAt = json['locationUpdatedAt'] != null
+        ? DateTime.tryParse(json['locationUpdatedAt'] as String)
+        : null;
+    final expiresAt = json['locationExpiresAt'] != null
+        ? DateTime.tryParse(json['locationExpiresAt'] as String)
+        : null;
+
+    const palette = [
+      Color(0xFFFF2E93),
+      Color(0xFF00E5FF),
+      Color(0xFF7C3AED),
+      Color(0xFF10B981),
+      Color(0xFFF59E0B),
+    ];
+    final color = palette[email.hashCode.abs() % palette.length];
+
+    return BuddyFriend(
+      id: email,
+      email: email,
+      name: name.isNotEmpty ? name : email.split('@').first,
+      username: rawUsername.startsWith('@') ? rawUsername : '@$rawUsername',
+      avatarBase64: json['avatarBase64'] as String?,
+      avatarColor: color,
+      statusText: isLive ? 'Sharing live location' : 'Connected via QR',
+      isAddedFriend: true,
+      isLocationLive: isLive,
+      sharedLocation: isLive ? 'Live GPS (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})' : null,
+      latitude: lat,
+      longitude: lng,
+      locationUpdatedAt: updatedAt,
+      locationExpiresAt: expiresAt,
+    );
+  }
 }
 
 class ChatMessage {
@@ -656,15 +773,68 @@ class ChatMessage {
     required this.isMe,
     required this.text,
     required this.timestamp,
+    this.senderEmail = '',
     this.sharedLocationLabel,
+    this.latitude,
+    this.longitude,
+    this.isLiveLocation = false,
+    this.isLiveActive = false,
+    this.liveExpiresAt,
+    this.liveStoppedAt,
+    this.liveDurationLabel,
   });
 
   final String id;
+  final String senderEmail;
   final String senderName;
   final bool isMe;
   final String text;
   final DateTime timestamp;
   final String? sharedLocationLabel;
+  final double? latitude;
+  final double? longitude;
+  final bool isLiveLocation;
+  final bool isLiveActive;
+  final DateTime? liveExpiresAt;
+  final DateTime? liveStoppedAt;
+  final String? liveDurationLabel;
+
+  bool get isCurrentlyLive {
+    if (!isLiveLocation || liveStoppedAt != null) return false;
+    if (liveExpiresAt == null) return isLiveActive;
+    return liveExpiresAt!.isAfter(DateTime.now());
+  }
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final isLive = json['isLiveLocation'] == true || json['isLiveLocation'] == 1;
+    final expiresAt = json['liveExpiresAt'] != null
+        ? DateTime.tryParse(json['liveExpiresAt'] as String)
+        : null;
+    final stoppedAt = json['liveStoppedAt'] != null
+        ? DateTime.tryParse(json['liveStoppedAt'] as String)
+        : null;
+    final active = json['isLiveActive'] == true ||
+        (isLive && stoppedAt == null && (expiresAt == null || expiresAt.isAfter(DateTime.now())));
+
+    return ChatMessage(
+      id: json['id'] as String? ?? '',
+      senderEmail: json['senderEmail'] as String? ?? '',
+      senderName: json['senderName'] as String? ?? 'Friend',
+      isMe: json['isMe'] == true,
+      text: json['text'] as String? ?? '',
+      timestamp: json['timestamp'] != null
+          ? (DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now())
+          : DateTime.now(),
+      sharedLocationLabel: json['sharedLocationLabel'] as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      isLiveLocation: isLive,
+      isLiveActive: active,
+      liveExpiresAt: expiresAt,
+      liveStoppedAt: stoppedAt,
+      liveDurationLabel: json['liveDurationLabel'] as String?,
+    );
+  }
 }
 
 class FriendGroup {
@@ -673,12 +843,50 @@ class FriendGroup {
     required this.name,
     required this.memberIds,
     required this.messages,
+    this.isDirect = false,
+    this.otherUserEmail,
+    this.lastMessageText,
+    this.lastMessageSender,
+    this.lastMessageIsMe = false,
+    this.lastMessageAt,
+    this.unreadCount = 0,
   });
 
   final String id;
   final String name;
   final List<String> memberIds;
   final List<ChatMessage> messages;
+  final bool isDirect;
+  final String? otherUserEmail;
+  final String? lastMessageText;
+  final String? lastMessageSender;
+  final bool lastMessageIsMe;
+  final DateTime? lastMessageAt;
+  int unreadCount;
+
+  factory FriendGroup.fromJson(
+    Map<String, dynamic> json, {
+    List<ChatMessage> existingMessages = const [],
+  }) {
+    return FriendGroup(
+      id: json['id'] as String,
+      name: json['name'] as String? ?? 'Chat',
+      memberIds: (json['memberIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      messages: List<ChatMessage>.from(existingMessages),
+      isDirect: json['isDirect'] == true || json['isDirect'] == 1,
+      otherUserEmail: json['otherUserEmail'] as String?,
+      lastMessageText: json['lastMessageText'] as String?,
+      lastMessageSender: json['lastMessageSender'] as String?,
+      lastMessageIsMe: json['lastMessageIsMe'] == true,
+      lastMessageAt: json['lastMessageAt'] != null
+          ? DateTime.tryParse(json['lastMessageAt'] as String)
+          : null,
+      unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 // =============================================================================

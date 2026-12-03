@@ -778,23 +778,29 @@ class _MainShellScreenState extends State<MainShellScreen> {
               icon: Container(
                 width: 34,
                 height: 34,
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                ),
+                foregroundDecoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: ArcadeStyle.magenta,
                     width: 1.8,
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
                 child: () {
                   final avatarBytes = appState.isVisitorAuthenticated
                       ? decodeBase64Cached(appState.visitorAvatarBase64)
                       : null;
                   if (avatarBytes != null) {
-                    return Image.memory(
-                      avatarBytes,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
+                    return ClipOval(
+                      child: Image.memory(
+                        avatarBytes,
+                        width: 34,
+                        height: 34,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                      ),
                     );
                   }
                   return const Icon(
@@ -944,11 +950,41 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               if (showCommunity)
                                 LiquidGlassNavItem(
                                   tooltip: 'Community',
-                                  iconBuilder: (sel, color) => CustomPaint(
-                                    size: const Size(26, 22),
-                                    painter: PixelCommunityPainter(
-                                      color: color,
-                                    ),
+                                  iconBuilder: (sel, color) => Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      CustomPaint(
+                                        size: const Size(26, 22),
+                                        painter: PixelCommunityPainter(
+                                          color: color,
+                                        ),
+                                      ),
+                                      if (appState.totalUnreadChatCount > 0)
+                                        Positioned(
+                                          right: -4,
+                                          top: -3,
+                                          child: Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              color: isDark
+                                                  ? ArcadeStyle.magentaHot
+                                                  : ArcadeStyle.daylightMagenta,
+                                              shape: BoxShape.circle,
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: (isDark
+                                                          ? ArcadeStyle.magentaHot
+                                                          : ArcadeStyle.daylightMagenta)
+                                                      .withValues(alpha: 0.85),
+                                                  blurRadius: 8,
+                                                  spreadRadius: 1.5,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   onTap: () => _onTabSelected(2),
                                 ),
@@ -1999,7 +2035,44 @@ class _MainShellScreenState extends State<MainShellScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (myTickets.isEmpty)
+        if (!appState.isLoggedIn)
+          PixelCard(
+            strokeColor: isDark
+                ? ArcadeStyle.cyan
+                : ArcadeStyle.daylightTicketYellow,
+            strokeWidth: 2.0,
+            fillColor: Colors.transparent,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 40,
+                  color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Sign in to view your passes',
+                  style: ArcadeStyle.pixel(
+                    fontSize: 11,
+                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Open the Profile tab to sign in so purchased festival passes sync cleanly to your account.',
+                  textAlign: TextAlign.center,
+                  style: ArcadeStyle.pixel(
+                    fontSize: 10,
+                    color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (myTickets.isEmpty)
           PixelCard(
             strokeColor: isDark
                 ? ArcadeStyle.cyan

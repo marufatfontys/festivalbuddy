@@ -85,7 +85,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
           textTheme: Typography.material2021().white.apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
-            fontSizeDelta: 4.0,
+            
             bodyColor: Colors.white,
             displayColor: Colors.white,
           ),
@@ -142,7 +142,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
           textTheme: Typography.material2021().black.apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
-            fontSizeDelta: 4.0,
+            
             bodyColor: const Color(0xFF0F172A),
             displayColor: const Color(0xFF0F172A),
           ),

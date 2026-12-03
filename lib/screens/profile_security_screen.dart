@@ -9,7 +9,10 @@ import '../services/app_state.dart';
 import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../utils/festival_date_utils.dart';
+import '../widgets/avatar_crop_dialog.dart';
 import '../widgets/festival_banner_image.dart';
+import '../widgets/festival_date_dropdown_selector.dart';
 
 enum _AuthViewMode { login, createAccount, forgotPassword }
 
@@ -271,7 +274,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     final nameCtrl = TextEditingController();
     final taglineCtrl = TextEditingController();
     final cityCtrl = TextEditingController();
-    final datesCtrl = TextEditingController();
+    DateTime startDate = DateTime.now().add(const Duration(days: 30));
+    DateTime endDate = DateTime.now().add(const Duration(days: 31));
+    bool isMultiDay = true;
     final venueCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     final transportCtrl = TextEditingController();
@@ -540,32 +545,25 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: cityCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'City *',
-                          hintText: 'Eindhoven',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: datesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Event Dates *',
-                          hintText: '06–07 Sep',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ],
+                TextField(
+                  controller: cityCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'City *',
+                    hintText: 'Eindhoven',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FestivalDateDropdownSelector(
+                  startDate: startDate,
+                  endDate: endDate,
+                  isMultiDay: isMultiDay,
+                  onChanged: (selection) => setModalState(() {
+                    startDate = selection.start;
+                    endDate = selection.end;
+                    isMultiDay = selection.isMultiDay;
+                  }),
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -664,7 +662,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       if (nameCtrl.text.trim().isEmpty ||
                           taglineCtrl.text.trim().isEmpty ||
                           cityCtrl.text.trim().isEmpty ||
-                          datesCtrl.text.trim().isEmpty ||
                           venueCtrl.text.trim().isEmpty ||
                           priceCtrl.text.trim().isEmpty ||
                           transportCtrl.text.trim().isEmpty) {
@@ -688,7 +685,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       widget.appState.createFestivalListing(
                         name: nameCtrl.text,
                         tagline: taglineCtrl.text,
-                        dates: datesCtrl.text,
+                        dates: FestivalDateUtils.formatDateRange(
+                          startDate,
+                          isMultiDay ? endDate : null,
+                        ),
                         city: cityCtrl.text,
                         venueAddress: venueCtrl.text,
                         distanceKm: 8,
@@ -3123,21 +3123,22 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       final picker = ImagePicker();
       final XFile? picked = await picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 400,
-        maxHeight: 400,
-        imageQuality: 85,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 92,
       );
-      if (picked != null) {
-        final bytes = await picked.readAsBytes();
-        widget.appState.setVisitorAvatar(base64Encode(bytes));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Profile picture updated! Visible to friends and on the map.'),
-              backgroundColor: Color(0xFF10B981),
-            ),
-          );
-        }
+      if (picked != null && mounted) {
+        final rawBytes = await picked.readAsBytes();
+        if (!mounted) return;
+        final croppedBytes = await AvatarCropDialog.show(context, rawBytes);
+        if (croppedBytes == null || !mounted) return;
+        widget.appState.setVisitorAvatar(base64Encode(croppedBytes));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Profile picture updated! Visible to friends and on the map.'),
+            backgroundColor: Color(0xFF10B981),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -3177,7 +3178,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   decoration: BoxDecoration(
                     color: glowColor.withValues(alpha: 0.2),
                     shape: BoxShape.circle,
-                    border: Border.all(color: glowColor, width: 2.0),
                     boxShadow: [
                       BoxShadow(
                         color: glowColor.withValues(alpha: 0.35),
@@ -3185,12 +3185,19 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       ),
                     ],
                   ),
-                  clipBehavior: Clip.antiAlias,
+                  foregroundDecoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: glowColor, width: 2.0),
+                  ),
                   child: avatarBytes != null
-                      ? Image.memory(
-                          avatarBytes,
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
+                      ? ClipOval(
+                          child: Image.memory(
+                            avatarBytes,
+                            width: 56,
+                            height: 56,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                          ),
                         )
                       : Icon(
                           icon,
