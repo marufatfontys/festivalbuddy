@@ -52,11 +52,17 @@ def chat():
             f'{item.get("role", "User")}: {item["text"]}' for item in history
         ) or "No previous messages."
 
+        user_name = data.get("userName")
+        user_role = data.get("role") or "guest"
         weather_context = get_festival_weather_context(
             user_message, festivals, history
         )
         prompt = (
-            create_system_prompt(festivals)
+            create_system_prompt(
+                festivals,
+                user_name=user_name,
+                user_role=user_role,
+            )
             + "\n\nPREVIOUS CONVERSATION:\n" + history_text
             + "\n\n" + weather_context
             + "\n\nCurrent user question: " + user_message

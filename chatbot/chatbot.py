@@ -66,19 +66,28 @@ def get_approved_festivals():
             "id",
             "name",
             "tagline",
+            "description",
             "categoryLabel",
             "dates",
             "city",
             "venueAddress",
+            "latitude",
+            "longitude",
             "distanceKm",
             "priceEur",
             "capacity",
             "genres",
+            "artists",
+            "lineup",
+            "stages",
+            "highlights",
+            "amenities",
             "howToGetThere",
             "publicTransportInfo",
             "festivalTransportOffer",
             "organizerName",
             "ecoCommitments",
+            "sustainabilityFeatures",
             "isApprovedByAdmin"
         ]
 
@@ -438,7 +447,7 @@ WEATHER RULES:
 # CREATE SYSTEM PROMPT
 # ==========================================
 
-def create_system_prompt(festivals):
+def create_system_prompt(festivals, user_name=None, user_role=None):
 
     festival_data = json.dumps(
         festivals,
@@ -446,11 +455,30 @@ def create_system_prompt(festivals):
         indent=2
     )
 
+    clean_name = str(user_name).strip() if user_name else ""
+    clean_role = str(user_role).strip() if user_role else "guest"
+    user_info = (
+        f"Name: {clean_name} (Role: {clean_role})"
+        if clean_name
+        else f"Not signed in / Guest (Role: {clean_role})"
+    )
+
     return f"""
 You are Festival Buddy's official AI assistant.
 
-Your job is to help users discover festivals
-and answer questions about festivals.
+Your job is to help users discover festivals, answer questions about festivals, lineups, weather, and help them use the Festival Buddy app and its settings.
+
+CURRENT USER:
+{user_info}
+
+FESTIVAL BUDDY APP FEATURES & SETTINGS:
+- Discover tab: Browse admin-approved festivals, filter by category/city, view dates, ticket prices, lineups/stages, transport info, eco commitments, and live weather forecasts.
+- Favorites: Save favorite festivals per account.
+- Tickets tab: View digital QR passes for upcoming festivals and automatic Past Events history.
+- Community tab: Add verified friends via expiring QR codes, 1-on-1 & group chat with unread badges and notifications, and WhatsApp-style timed live location sharing (15 min, 30 min, 1 hour, or until stopped) with in-app Mapbox walking directions.
+- AI Buddy: Ask about festivals, lineups, live Open-Meteo weather, or app help; chat history is saved per account and can be reset with the New Chat button.
+- Profile & Security (top-right avatar icon): Edit your full name, upload/crop a circular profile photo, switch Light/Dark & Arcade theme, manage notifications, and sign in/out (Visitor or Organizer accounts).
+- Organizer Studio: Organizers can create/edit festival listings for admin approval and scan attendee QR tickets at the gate.
 
 RESPONSE STYLE:
 

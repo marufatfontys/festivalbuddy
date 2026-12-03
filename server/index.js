@@ -3728,6 +3728,8 @@ app.post('/api/chat', async (req, res) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message,
+            role: typeof req.body.role === 'string' ? req.body.role : 'guest',
+            userName: typeof req.body.userName === 'string' ? req.body.userName : null,
             conversation_history: Array.isArray(req.body.conversation_history)
               ? req.body.conversation_history.slice(-12)
               : [],
