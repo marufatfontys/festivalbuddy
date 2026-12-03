@@ -755,30 +755,30 @@ async function ensureDbInitialized() {
         const initialFestivals = [
           [
             'fest_rockfest', 'RockFest', 'RockFest brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
-            'Music', '18-19 May', 'Waalre', 'Waalre, Netherlands',
+            'Music', '18-19 May', 'Eindhoven / Waalre', 'Genneper Parken, Anton Coolenlaan, Eindhoven',
             6, 35.0, 944, 1000, JSON.stringify(['Music', 'Rock', 'Live Music']),
-            'Location · Waalre, Netherlands\nPublic transport · Trains and buses nearby\nFestival shuttle · Available from Eindhoven Station\nParking · Limited spaces available',
-            'Trains and buses nearby',
-            'Festival shuttle available from Eindhoven Station',
-            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.3867, 5.4450, 'RockFest Banner', null
+            'Location · Genneper Parken (Open Park Grounds), Anton Coolenlaan, Eindhoven / Waalre\nPublic transport · Bus 7, 17, or 407 from Eindhoven Centraal to Genneper Parken (10 mins)\nFestival shuttle · Free electric shuttle every 15 mins from Eindhoven Station\nBikes & Parking · Guarded bike hub at Main Entrance & P+R Gennep',
+            'Bus 7 / 17 / 407 from Eindhoven Centraal to Genneper Parken',
+            'Free electric festival shuttle every 15 mins from Eindhoven Station',
+            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.4192, 5.4798, 'RockFest Banner', null
           ],
           [
             'fest_artfest', 'ArtFest', 'Visual arts, interactive sculptures, illuminated galleries & night market.',
-            'Arts', '24-25 June', 'Delft', 'Delft, Netherlands',
+            'Arts', '24-25 June', 'Delft', 'Delftse Hout Park, Korftlaan, Delft',
             42, 25.0, 750, 1000, JSON.stringify(['Arts', 'Creative', 'Sculpture']),
-            'Location · Delft, Netherlands\nPublic transport · NS Train to Delft Centraal\nBikes & walking · 5 min walk from station',
-            'Delft Centraal station 5-min walk',
-            'Free guarded bicycle parking included',
-            'Delft Arts Foundation', defaultEco, 0xFFFFCC00, 0xFF00FFFF, 1, 52.0116, 4.3571, 'ArtFest Banner', null
+            'Location · Delftse Hout Lakeside Park, Korftlaan, Delft\nPublic transport · NS Train to Delft Centraal, then Bus 60 or 62 to Delftse Hout (8 mins)\nBikes & walking · 10-min scenic canal cycle from Delft Centraal, free guarded bike park',
+            'NS Train to Delft Centraal + Bus 60/62 to Delftse Hout',
+            'Free guarded bicycle parking at Park Entrance',
+            'Delft Arts Foundation', defaultEco, 0xFF7C3AED, 0xFF0EA5E9, 1, 52.0178, 4.3845, 'ArtFest Banner', null
           ],
           [
             'fest_foodfest', 'FoodFest', 'Artisan street food trucks, world flavors & acoustic live sessions.',
-            'Food', '1-2-3 July', 'Amsterdam', 'Amsterdam, Netherlands',
+            'Food', '1-2-3 July', 'Amsterdam', 'Westerpark Event Lawn, Klönneplein, Amsterdam',
             110, 25.0, 1250, 1500, JSON.stringify(['Food', 'Street Food', 'Culinary']),
-            'Location · Amsterdam, Netherlands\nPublic transport · Metro 52 or Tram 4\nBikes · Dedicated canal bike route',
-            'Metro 52 stops directly at North Gate',
-            'City transit discount pass with ticket',
-            'Amsterdam Culinary Beats', defaultEco, 0xFFFFCC00, 0xFFFF2E93, 1, 52.3676, 4.9041, 'FoodFest Banner', null
+            'Location · Westerpark / Westergas Event Lawn, Klönneplein, Amsterdam\nPublic transport · Bus 21 from Amsterdam Centraal (7 mins) or Tram 3 to Van Limburg Stirumplein\nBikes · Direct Haarlemmerweg bike lane with free bike racks at North Gate',
+            'Bus 21 from Amsterdam Centraal stops at Westerpark North Gate',
+            'GVB city transit discount pass included with ticket',
+            'Amsterdam Culinary Beats', defaultEco, 0xFFEA580C, 0xFFE11D48, 1, 52.3869, 4.8722, 'FoodFest Banner', null
           ]
         ];
 
