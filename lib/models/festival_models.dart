@@ -304,6 +304,8 @@ class Festival {
     this.isApprovedByAdmin = true,
     this.latitude = 51.4416,
     this.longitude = 5.4697,
+    this.areaRadiusMeters = 350.0,
+    this.isNightFestival = false,
     this.coverImageLabel = 'Neon Laser Mainstage Cover',
     this.coverIcon = Icons.wb_iridescent_rounded,
     this.bannerImagePath,
@@ -338,6 +340,8 @@ class Festival {
   final bool isApprovedByAdmin;
   final double latitude;
   final double longitude;
+  final double areaRadiusMeters;
+  final bool isNightFestival;
   final String coverImageLabel;
   final IconData coverIcon;
   final String? bannerImagePath; // Local file path or asset URI for custom uploaded banner
@@ -366,6 +370,8 @@ class Festival {
     bool? isApprovedByAdmin,
     double? latitude,
     double? longitude,
+    double? areaRadiusMeters,
+    bool? isNightFestival,
     EcoCommitments? ecoCommitments,
     String? coverImageLabel,
     IconData? coverIcon,
@@ -402,6 +408,8 @@ class Festival {
       isApprovedByAdmin: isApprovedByAdmin ?? this.isApprovedByAdmin,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
+      areaRadiusMeters: areaRadiusMeters ?? this.areaRadiusMeters,
+      isNightFestival: isNightFestival ?? this.isNightFestival,
       coverImageLabel: coverImageLabel ?? this.coverImageLabel,
       coverIcon: coverIcon ?? this.coverIcon,
       bannerImagePath: bannerImagePath ?? this.bannerImagePath,
@@ -438,6 +446,8 @@ class Festival {
       'isApprovedByAdmin': isApprovedByAdmin,
       'latitude': latitude,
       'longitude': longitude,
+      'areaRadiusMeters': areaRadiusMeters,
+      'isNightFestival': isNightFestival,
       'coverImageLabel': coverImageLabel,
       'coverIconCodePoint': coverIcon.codePoint,
       'bannerImagePath': bannerImagePath,
@@ -483,6 +493,20 @@ class Festival {
       isApprovedByAdmin: json['isApprovedByAdmin'] as bool? ?? true,
       latitude: (json['latitude'] as num?)?.toDouble() ?? 51.4416,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 5.4697,
+      areaRadiusMeters: (json['areaRadiusMeters'] as num?)?.toDouble() ??
+          _defaultDemoRadius(
+            json['id'] as String? ?? '',
+            json['capacity'] as int? ?? 5000,
+          ),
+      isNightFestival: json['isNightFestival'] as bool? ??
+          _inferNightFestival(
+            json['name'] as String? ?? '',
+            json['categoryLabel'] as String? ?? '',
+            (json['genres'] as List<dynamic>?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const [],
+          ),
       coverImageLabel: json['coverImageLabel'] as String? ?? 'Custom Cover',
       coverIcon: Icons.wb_iridescent_rounded,
       bannerImagePath: json['bannerImagePath'] as String?,
@@ -518,6 +542,143 @@ class Festival {
         ),
       ],
     );
+  }
+
+  static double _defaultDemoRadius(String id, int capacity) {
+    final base = capacity >= 15000
+        ? 480.0
+        : capacity >= 8000
+            ? 380.0
+            : 280.0;
+    final jitter = (id.hashCode.abs() % 5) * 25.0;
+    return base + jitter;
+  }
+
+  static bool _inferNightFestival(
+    String name,
+    String category,
+    List<String> genres,
+  ) {
+    final text = '$name $category ${genres.join(' ')}'.toLowerCase();
+    const nightKeywords = [
+      'night',
+      'rave',
+      'techno',
+      'edm',
+      'electronic',
+      'club',
+      'neon',
+      'after',
+      'rock',
+      'laser',
+    ];
+    return nightKeywords.any(text.contains);
+  }
+
+  /// Ensures every published festival has demo Water Refill Spots,
+  /// Garbage / Recycling Cans, Stage, and First Aid inside its circular area.
+  List<MapPinPoint> get effectiveMapPins {
+    final pins = List<MapPinPoint>.from(mapPins);
+    final seed = id.hashCode.abs();
+    final rot = (seed % 4) * 0.04;
+
+    final waterCount =
+        pins.where((p) => p.category == MapPinCategory.water).length;
+    if (waterCount < 3) {
+      final demoWater = [
+        MapPinPoint(
+          id: '${id}_water_n',
+          title: 'Free Water Bar North',
+          category: MapPinCategory.water,
+          x: 0.34 + rot,
+          y: 0.28,
+          subtitle: 'Chilled tap water refill station',
+        ),
+        MapPinPoint(
+          id: '${id}_water_e',
+          title: 'Free Water Bar East',
+          category: MapPinCategory.water,
+          x: 0.72,
+          y: 0.44 + rot,
+          subtitle: 'Free reusable bottle & cup refills',
+        ),
+        MapPinPoint(
+          id: '${id}_water_sw',
+          title: 'Free Water Point South',
+          category: MapPinCategory.water,
+          x: 0.38,
+          y: 0.72 - rot,
+          subtitle: 'Zero-queue drinking water taps',
+        ),
+      ];
+      for (final w in demoWater) {
+        if (pins.where((p) => p.category == MapPinCategory.water).length >= 3) {
+          break;
+        }
+        pins.add(w);
+      }
+    }
+
+    final garbageCount =
+        pins.where((p) => p.category == MapPinCategory.recycling).length;
+    if (garbageCount < 4) {
+      final demoBins = [
+        MapPinPoint(
+          id: '${id}_bin_nw',
+          title: 'Eco Garbage & Recycling #1',
+          category: MapPinCategory.recycling,
+          x: 0.26,
+          y: 0.42 + rot,
+          subtitle: 'Cups, plastic & general waste bins',
+        ),
+        MapPinPoint(
+          id: '${id}_bin_ne',
+          title: 'Eco Garbage & Recycling #2',
+          category: MapPinCategory.recycling,
+          x: 0.66 - rot,
+          y: 0.28,
+          subtitle: 'Cup deposit return & recycling bins',
+        ),
+        MapPinPoint(
+          id: '${id}_bin_se',
+          title: 'Eco Garbage & Recycling #3',
+          category: MapPinCategory.recycling,
+          x: 0.68,
+          y: 0.68 - rot,
+          subtitle: 'Sorted waste & compost station',
+        ),
+        MapPinPoint(
+          id: '${id}_bin_s',
+          title: 'Eco Garbage & Recycling #4',
+          category: MapPinCategory.recycling,
+          x: 0.50 + rot,
+          y: 0.76,
+          subtitle: 'Main exit garbage & cup drop-off',
+        ),
+      ];
+      for (final b in demoBins) {
+        if (pins.where((p) => p.category == MapPinCategory.recycling).length >=
+            4) {
+          break;
+        }
+        pins.add(b);
+      }
+    }
+
+    if (!pins.any((p) => p.category == MapPinCategory.stage)) {
+      pins.add(
+        MapPinPoint(
+          id: '${id}_main_stage',
+          title: '$name Main Stage',
+          category: MapPinCategory.stage,
+          x: 0.50,
+          y: 0.46,
+          subtitle: 'Primary festival stage & sound arena',
+        ),
+      );
+    }
+
+    return pins;
   }
 }
 

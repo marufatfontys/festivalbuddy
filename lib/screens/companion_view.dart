@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -10,6 +11,52 @@ import '../services/app_state.dart';
 
 const String kCustomFestivalMapboxStyleUri =
     'mapbox://styles/marufatfontys/cmwbaxrda008e01s82twlb0i7';
+
+String _festivalMapStyleUri(Festival fest) =>
+    fest.isNightFestival ? kCustomFestivalMapboxStyleUri : mbx.MapboxStyles.OUTDOORS;
+
+double _festivalZoneZoom(double radiusMeters) {
+  if (radiusMeters <= 250) return 16.7;
+  if (radiusMeters <= 400) return 16.1;
+  if (radiusMeters <= 600) return 15.5;
+  if (radiusMeters <= 900) return 14.9;
+  return 14.3;
+}
+
+List<mbx.Position> _buildFestivalRadiusPolygon(
+  double centerLat,
+  double centerLng,
+  double radiusMeters, {
+  int segments = 64,
+}) {
+  const double earthMetersPerDegLat = 111320.0;
+  final double latRad = centerLat * math.pi / 180.0;
+  final double metersPerDegLng =
+      earthMetersPerDegLat * math.cos(latRad).clamp(0.1, 1.0);
+  final pts = <mbx.Position>[];
+  for (int i = 0; i <= segments; i++) {
+    final angle = (i / segments) * 2 * math.pi;
+    final dLat = (radiusMeters * math.sin(angle)) / earthMetersPerDegLat;
+    final dLng = (radiusMeters * math.cos(angle)) / metersPerDegLng;
+    pts.add(mbx.Position(centerLng + dLng, centerLat + dLat));
+  }
+  return pts;
+}
+
+mbx.Position _pinPositionInRadius(Festival fest, MapPinPoint pin) {
+  const double earthMetersPerDegLat = 111320.0;
+  final double latRad = fest.latitude * math.pi / 180.0;
+  final double metersPerDegLng =
+      earthMetersPerDegLat * math.cos(latRad).clamp(0.1, 1.0);
+  // Keep pins neatly inside ~82% of the festival radius circle
+  final double usableRadius = fest.areaRadiusMeters * 0.82;
+  final double dxMeters = (pin.x - 0.5) * 2.0 * usableRadius;
+  final double dyMeters = (0.5 - pin.y) * 2.0 * usableRadius;
+  return mbx.Position(
+    fest.longitude + (dxMeters / metersPerDegLng),
+    fest.latitude + (dyMeters / earthMetersPerDegLat),
+  );
+}
 
 Future<Uint8List> _generateIconMarkerPng({
   required IconData icon,
@@ -371,23 +418,26 @@ class _CompanionViewState extends State<CompanionView> {
     try {
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight the whole Festival Area Perimeter (Event Grounds Polygon)
+      // 1. Highlight the Festival Area Radius (True Geodesic Circle)
       final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-      const deltaLat = 0.0035;
-      const deltaLng = 0.0055;
+      final isNight = widget.festival.isNightFestival;
       polyManager.create(
         mbx.PolygonAnnotationOptions(
           geometry: mbx.Polygon(coordinates: [
-            [
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-              mbx.Position(lng + deltaLng, lat - deltaLat * 0.8),
-              mbx.Position(lng + deltaLng * 0.9, lat + deltaLat),
-              mbx.Position(lng - deltaLng * 0.8, lat + deltaLat * 1.1),
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-            ]
+            _buildFestivalRadiusPolygon(
+              lat,
+              lng,
+              widget.festival.areaRadiusMeters,
+            ),
           ]),
-          fillColor: const Color(0xFF7C3AED).withValues(alpha: 0.24).toARGB32(),
-          fillOutlineColor: const Color(0xFFFF2E93).toARGB32(),
+          fillColor: (isNight
+                  ? const Color(0xFF7C3AED).withValues(alpha: 0.24)
+                  : const Color(0xFF0EA5E9).withValues(alpha: 0.18))
+              .toARGB32(),
+          fillOutlineColor: (isNight
+                  ? const Color(0xFF00E5FF)
+                  : const Color(0xFF7C3AED))
+              .toARGB32(),
         ),
       );
 
@@ -425,9 +475,8 @@ class _CompanionViewState extends State<CompanionView> {
       );
 
       _annotationToMapPin.clear();
-      for (final pin in widget.festival.mapPins) {
-        final pLat = lat + (pin.y - 0.5) * 0.005;
-        final pLng = lng + (pin.x - 0.5) * 0.007;
+      for (final pin in widget.festival.effectiveMapPins) {
+        final pos = _pinPositionInRadius(widget.festival, pin);
         final isStage = pin.category == MapPinCategory.stage;
         final iconBytes = await _generateIconMarkerPng(
           icon: pin.category.icon,
@@ -437,11 +486,14 @@ class _CompanionViewState extends State<CompanionView> {
 
         final created = await _pointManager!.create(
           mbx.PointAnnotationOptions(
-            geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+            geometry: mbx.Point(coordinates: pos),
             image: iconBytes,
             iconSize: 0.65,
             textField: isStage ? pin.title : null,
-            textColor: Colors.white.toARGB32(),
+            textColor: (widget.festival.isNightFestival
+                    ? Colors.white
+                    : const Color(0xFF0F172A))
+                .toARGB32(),
             textSize: 11.0,
             textOffset: const [0.0, 1.8],
           ),
@@ -706,12 +758,12 @@ class _CompanionViewState extends State<CompanionView> {
               children: [
                 Positioned.fill(
                   child: mbx.MapWidget(
-                    key: ValueKey('companion_mapbox_${widget.festival.id}'),
-                    styleUri: kCustomFestivalMapboxStyleUri,
+                    key: ValueKey('companion_mapbox_${widget.festival.id}_${widget.festival.isNightFestival}_${widget.festival.areaRadiusMeters}'),
+                    styleUri: _festivalMapStyleUri(widget.festival),
                     viewport: mbx.CameraViewportState(
                       center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
-                      zoom: 16.5,
-                      pitch: 58.0,
+                      zoom: _festivalZoneZoom(widget.festival.areaRadiusMeters),
+                      pitch: 52.0,
                       bearing: -25.0,
                     ),
                     onMapCreated: _onMapboxCreated,
@@ -739,10 +791,18 @@ class _CompanionViewState extends State<CompanionView> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.view_in_ar_rounded, color: Color(0xFF00E5FF), size: 14),
+                            Icon(
+                              widget.festival.isNightFestival
+                                  ? Icons.nightlight_round
+                                  : Icons.wb_sunny_rounded,
+                              color: widget.festival.isNightFestival
+                                  ? const Color(0xFF00E5FF)
+                                  : const Color(0xFFFBBF24),
+                              size: 14,
+                            ),
                             const SizedBox(width: 5),
                             Text(
-                              '${widget.festival.name} 3D Grounds',
+                              '${widget.festival.name} • ${widget.festival.areaRadiusMeters.round()}m',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -1255,23 +1315,26 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
     try {
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight festival perimeter with color
+      // 1. Highlight festival area radius (True Geodesic Circle)
       final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-      const deltaLat = 0.0035;
-      const deltaLng = 0.0055;
+      final isNight = widget.festival.isNightFestival;
       polyManager.create(
         mbx.PolygonAnnotationOptions(
           geometry: mbx.Polygon(coordinates: [
-            [
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-              mbx.Position(lng + deltaLng, lat - deltaLat * 0.8),
-              mbx.Position(lng + deltaLng * 0.9, lat + deltaLat),
-              mbx.Position(lng - deltaLng * 0.8, lat + deltaLat * 1.1),
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-            ]
+            _buildFestivalRadiusPolygon(
+              lat,
+              lng,
+              widget.festival.areaRadiusMeters,
+            ),
           ]),
-          fillColor: const Color(0xFF7C3AED).withValues(alpha: 0.28).toARGB32(),
-          fillOutlineColor: const Color(0xFFFF2E93).toARGB32(),
+          fillColor: (isNight
+                  ? const Color(0xFF7C3AED).withValues(alpha: 0.28)
+                  : const Color(0xFF0EA5E9).withValues(alpha: 0.20))
+              .toARGB32(),
+          fillOutlineColor: (isNight
+                  ? const Color(0xFF00E5FF)
+                  : const Color(0xFF7C3AED))
+              .toARGB32(),
         ),
       );
 
@@ -1309,9 +1372,8 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
 
       // 2. Add clickable vector icons for venue spots (stages show name, facilities are icon-only)
       _annotationToMapPin.clear();
-      for (final pin in widget.festival.mapPins) {
-        final pLat = lat + (pin.y - 0.5) * 0.005;
-        final pLng = lng + (pin.x - 0.5) * 0.007;
+      for (final pin in widget.festival.effectiveMapPins) {
+        final pos = _pinPositionInRadius(widget.festival, pin);
         final isStage = pin.category == MapPinCategory.stage;
         final iconBytes = await _generateIconMarkerPng(
           icon: pin.category.icon,
@@ -1321,11 +1383,14 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
 
         final created = await _pointManager!.create(
           mbx.PointAnnotationOptions(
-            geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
+            geometry: mbx.Point(coordinates: pos),
             image: iconBytes,
             iconSize: 0.70,
             textField: isStage ? pin.title : null,
-            textColor: Colors.white.toARGB32(),
+            textColor: (widget.festival.isNightFestival
+                    ? Colors.white
+                    : const Color(0xFF0F172A))
+                .toARGB32(),
             textSize: 11.5,
             textOffset: const [0.0, 1.8],
           ),
@@ -1420,11 +1485,11 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
               children: [
                 Positioned.fill(
                   child: mbx.MapWidget(
-                    key: ValueKey('fullscreen_mapbox_${widget.festival.id}'),
-                    styleUri: kCustomFestivalMapboxStyleUri,
+                    key: ValueKey('fullscreen_mapbox_${widget.festival.id}_${widget.festival.isNightFestival}_${widget.festival.areaRadiusMeters}'),
+                    styleUri: _festivalMapStyleUri(widget.festival),
                     viewport: mbx.CameraViewportState(
                       center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
-                      zoom: 15.6,
+                      zoom: _festivalZoneZoom(widget.festival.areaRadiusMeters) - 0.3,
                       pitch: 42.0,
                       bearing: -15.0,
                     ),
