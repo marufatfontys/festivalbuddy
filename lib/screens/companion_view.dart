@@ -23,26 +23,6 @@ double _festivalZoneZoom(double radiusMeters) {
   return 14.3;
 }
 
-List<mbx.Position> _buildFestivalRadiusPolygon(
-  double centerLat,
-  double centerLng,
-  double radiusMeters, {
-  int segments = 64,
-}) {
-  const double earthMetersPerDegLat = 111320.0;
-  final double latRad = centerLat * math.pi / 180.0;
-  final double metersPerDegLng =
-      earthMetersPerDegLat * math.cos(latRad).clamp(0.1, 1.0);
-  final pts = <mbx.Position>[];
-  for (int i = 0; i <= segments; i++) {
-    final angle = (i / segments) * 2 * math.pi;
-    final dLat = (radiusMeters * math.sin(angle)) / earthMetersPerDegLat;
-    final dLng = (radiusMeters * math.cos(angle)) / metersPerDegLng;
-    pts.add(mbx.Position(centerLng + dLng, centerLat + dLat));
-  }
-  return pts;
-}
-
 mbx.Position _pinPositionInRadius(Festival fest, MapPinPoint pin) {
   const double earthMetersPerDegLat = 111320.0;
   final double latRad = fest.latitude * math.pi / 180.0;
@@ -58,72 +38,317 @@ mbx.Position _pinPositionInRadius(Festival fest, MapPinPoint pin) {
   );
 }
 
+mbx.Position _offsetMeters(
+  double centerLat,
+  double centerLng,
+  double dxMeters,
+  double dyMeters, {
+  double rotationRad = 0.0,
+}) {
+  const double earthMetersPerDegLat = 111320.0;
+  final double latRad = centerLat * math.pi / 180.0;
+  final double metersPerDegLng =
+      earthMetersPerDegLat * math.cos(latRad).clamp(0.1, 1.0);
+  final double cosR = math.cos(rotationRad);
+  final double sinR = math.sin(rotationRad);
+  final double rx = dxMeters * cosR - dyMeters * sinR;
+  final double ry = dxMeters * sinR + dyMeters * cosR;
+  return mbx.Position(
+    centerLng + (rx / metersPerDegLng),
+    centerLat + (ry / earthMetersPerDegLat),
+  );
+}
+
+List<mbx.Position> _orientedRect(
+  double centerLat,
+  double centerLng,
+  double cx,
+  double cy,
+  double halfW,
+  double halfH,
+  double rot,
+) {
+  final p1 = _offsetMeters(centerLat, centerLng, cx - halfW, cy - halfH, rotationRad: rot);
+  final p2 = _offsetMeters(centerLat, centerLng, cx + halfW, cy - halfH, rotationRad: rot);
+  final p3 = _offsetMeters(centerLat, centerLng, cx + halfW, cy + halfH, rotationRad: rot);
+  final p4 = _offsetMeters(centerLat, centerLng, cx - halfW, cy + halfH, rotationRad: rot);
+  return [p1, p2, p3, p4, p1];
+}
+
+Future<void> _renderWoovFestivalZonesAnd3D(
+  mbx.MapboxMap mapbox,
+  Festival fest,
+  mbx.PointAnnotationManager pointManager,
+) async {
+  final lat = fest.latitude;
+  final lng = fest.longitude;
+  final r = fest.areaRadiusMeters.clamp(200.0, 1200.0);
+  final isNight = fest.isNightFestival;
+  // Deterministic orientation per festival so each venue has a unique layout
+  final rot = ((fest.id.hashCode.abs() % 8) - 4) * 0.14;
+
+  final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
+
+  // 1. Custom-shaped Festival Grounds Perimeter (organic amphitheatre outline)
+  final perimeterPts = <mbx.Position>[];
+  const int segs = 36;
+  for (int i = 0; i <= segs; i++) {
+    final a = (i / segs) * 2 * math.pi;
+    final wave = 1.0 + 0.12 * math.cos(2 * a) - 0.08 * math.sin(3 * a);
+    final px = r * wave * math.cos(a);
+    final py = r * 0.88 * wave * math.sin(a);
+    perimeterPts.add(_offsetMeters(lat, lng, px, py, rotationRad: rot));
+  }
+  await polyManager.create(
+    mbx.PolygonAnnotationOptions(
+      geometry: mbx.Polygon(coordinates: [perimeterPts]),
+      fillColor: (isNight
+              ? const Color(0xFF14102A).withValues(alpha: 0.78)
+              : const Color(0xFFE7D3A4).withValues(alpha: 0.78))
+          .toARGB32(),
+      fillOutlineColor: (isNight ? const Color(0xFF00E5FF) : fest.primaryColor)
+          .toARGB32(),
+    ),
+  );
+
+  // 2. Main Plaza / Arena (central gathering ground)
+  await polyManager.create(
+    mbx.PolygonAnnotationOptions(
+      geometry: mbx.Polygon(coordinates: [
+        _orientedRect(lat, lng, 0, r * 0.04, r * 0.44, r * 0.30, rot),
+      ]),
+      fillColor: (isNight
+              ? const Color(0xFF231942).withValues(alpha: 0.82)
+              : const Color(0xFFF3E5C0).withValues(alpha: 0.90))
+          .toARGB32(),
+      fillOutlineColor: fest.primaryColor.withValues(alpha: 0.65).toARGB32(),
+    ),
+  );
+
+  // 3. VIP & Backstage Deck (bold brand accent)
+  await polyManager.create(
+    mbx.PolygonAnnotationOptions(
+      geometry: mbx.Polygon(coordinates: [
+        _orientedRect(lat, lng, r * 0.46, r * 0.28, r * 0.22, r * 0.18, rot),
+      ]),
+      fillColor: fest.secondaryColor.withValues(alpha: isNight ? 0.55 : 0.75).toARGB32(),
+      fillOutlineColor: Colors.white.withValues(alpha: 0.85).toARGB32(),
+    ),
+  );
+
+  // 4. Chill / Eco & Camping Lawn
+  await polyManager.create(
+    mbx.PolygonAnnotationOptions(
+      geometry: mbx.Polygon(coordinates: [
+        _orientedRect(lat, lng, -r * 0.44, r * 0.26, r * 0.22, r * 0.20, rot),
+      ]),
+      fillColor: (isNight
+              ? const Color(0xFF065F46).withValues(alpha: 0.65)
+              : const Color(0xFF34D399).withValues(alpha: 0.72))
+          .toARGB32(),
+      fillOutlineColor: const Color(0xFF10B981).toARGB32(),
+    ),
+  );
+
+  // 5. Food & Drinks Alley
+  await polyManager.create(
+    mbx.PolygonAnnotationOptions(
+      geometry: mbx.Polygon(coordinates: [
+        _orientedRect(lat, lng, -r * 0.34, -r * 0.34, r * 0.26, r * 0.14, rot),
+      ]),
+      fillColor: (isNight
+              ? const Color(0xFF92400E).withValues(alpha: 0.65)
+              : const Color(0xFFF59E0B).withValues(alpha: 0.70))
+          .toARGB32(),
+      fillOutlineColor: const Color(0xFFFBBF24).toARGB32(),
+    ),
+  );
+
+  // 6. Festival Internal Walking Paths
+  try {
+    final lineManager = await mapbox.annotations.createPolylineAnnotationManager();
+    final entrancePos = _offsetMeters(lat, lng, 0, -r * 0.72, rotationRad: rot);
+    final centerPos = _offsetMeters(lat, lng, 0, 0, rotationRad: rot);
+    final stagePos = _offsetMeters(lat, lng, 0, r * 0.44, rotationRad: rot);
+    final foodPos = _offsetMeters(lat, lng, -r * 0.34, -r * 0.34, rotationRad: rot);
+    final vipPos = _offsetMeters(lat, lng, r * 0.46, r * 0.28, rotationRad: rot);
+    final chillPos = _offsetMeters(lat, lng, -r * 0.44, r * 0.26, rotationRad: rot);
+
+    final pathColor = (isNight ? const Color(0xFF94A3B8) : Colors.white).toARGB32();
+    await lineManager.create(mbx.PolylineAnnotationOptions(
+      geometry: mbx.LineString(coordinates: [entrancePos, centerPos, stagePos]),
+      lineColor: pathColor,
+      lineWidth: 4.5,
+      lineOpacity: 0.85,
+    ));
+    await lineManager.create(mbx.PolylineAnnotationOptions(
+      geometry: mbx.LineString(coordinates: [foodPos, centerPos, vipPos]),
+      lineColor: pathColor,
+      lineWidth: 3.5,
+      lineOpacity: 0.8,
+    ));
+    await lineManager.create(mbx.PolylineAnnotationOptions(
+      geometry: mbx.LineString(coordinates: [centerPos, chillPos]),
+      lineColor: pathColor,
+      lineWidth: 3.5,
+      lineOpacity: 0.8,
+    ));
+  } catch (_) {}
+
+  // 7. 3D Extruded Stages, Entrance Arch & Food Booths (Mapbox FillExtrusionLayer)
+  try {
+    List<List<double>> toGeoCoords(List<mbx.Position> pts) =>
+        pts.map((p) => [p.lng.toDouble(), p.lat.toDouble()]).toList();
+
+    final features = <Map<String, dynamic>>[
+      // Main Stage 3D Structure
+      {
+        'type': 'Feature',
+        'properties': {
+          'height': 16.0,
+          'color': '#${fest.primaryColor.toARGB32().toRadixString(16).substring(2)}',
+        },
+        'geometry': {
+          'type': 'Polygon',
+          'coordinates': [
+            toGeoCoords(_orientedRect(lat, lng, 0, r * 0.46, r * 0.16, r * 0.08, rot)),
+          ],
+        },
+      },
+      // Second Stage / Tent 3D Structure
+      {
+        'type': 'Feature',
+        'properties': {
+          'height': 11.0,
+          'color': '#${fest.secondaryColor.toARGB32().toRadixString(16).substring(2)}',
+        },
+        'geometry': {
+          'type': 'Polygon',
+          'coordinates': [
+            toGeoCoords(_orientedRect(lat, lng, r * 0.46, r * 0.30, r * 0.09, r * 0.07, rot)),
+          ],
+        },
+      },
+      // Main Entrance Gatehouse
+      {
+        'type': 'Feature',
+        'properties': {'height': 7.0, 'color': '#1E293B'},
+        'geometry': {
+          'type': 'Polygon',
+          'coordinates': [
+            toGeoCoords(_orientedRect(lat, lng, 0, -r * 0.72, r * 0.12, r * 0.04, rot)),
+          ],
+        },
+      },
+    ];
+
+    // Row of 4 Food & Bar Booths along Food Alley
+    for (int i = 0; i < 4; i++) {
+      final bx = -r * 0.50 + i * (r * 0.11);
+      features.add({
+        'type': 'Feature',
+        'properties': {'height': 4.5, 'color': '#78350F'},
+        'geometry': {
+          'type': 'Polygon',
+          'coordinates': [
+            toGeoCoords(_orientedRect(lat, lng, bx, -r * 0.34, r * 0.04, r * 0.035, rot)),
+          ],
+        },
+      });
+    }
+
+    final srcId = 'fest_3d_src_${fest.id}';
+    final layerId = 'fest_3d_layer_${fest.id}';
+    await mapbox.style.addSource(mbx.GeoJsonSource(
+      id: srcId,
+      data: jsonEncode({'type': 'FeatureCollection', 'features': features}),
+    ));
+    await mapbox.style.addLayer(mbx.FillExtrusionLayer(
+      id: layerId,
+      sourceId: srcId,
+      fillExtrusionOpacity: 0.92,
+      fillExtrusionColorExpression: ['get', 'color'],
+      fillExtrusionHeightExpression: ['get', 'height'],
+      fillExtrusionBase: 0.0,
+    ));
+  } catch (_) {}
+
+  // 8. Woov-style Bold Zone & Stage Pill Banners
+  final banners = <(String, double, double, Color, Color)>[
+    ('MAIN STAGE', 0, r * 0.56, const Color(0xFF111827), fest.primaryColor),
+    ('MAIN ENTRANCE', 0, -r * 0.74, const Color(0xFF111827), const Color(0xFFFBBF24)),
+    ('VIP DECK', r * 0.46, r * 0.40, fest.secondaryColor, Colors.white),
+    ('FOOD ALLEY', -r * 0.34, -r * 0.46, const Color(0xFFB45309), const Color(0xFFFEF3C7)),
+    ('CHILL & ECO', -r * 0.44, r * 0.38, const Color(0xFF047857), const Color(0xFFA7F3D0)),
+  ];
+
+  for (final (label, dx, dy, bg, border) in banners) {
+    final bytes = await _generateZoneBannerPng(
+      label: label,
+      bgColor: bg,
+      borderColor: border,
+    );
+    await pointManager.create(
+      mbx.PointAnnotationOptions(
+        geometry: mbx.Point(
+          coordinates: _offsetMeters(lat, lng, dx, dy, rotationRad: rot),
+        ),
+        image: bytes,
+        iconSize: 0.58,
+      ),
+    );
+  }
+}
+
 Future<Uint8List> _generateIconMarkerPng({
   required IconData icon,
   required Color color,
   bool isStage = false,
 }) async {
+  const double size = 84;
+  const Offset center = Offset(size / 2, size / 2);
+  const double radius = 30;
+
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 108, 120));
+  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, size, size));
 
-  // 1. Ground contact shadow
-  final groundShadowPaint = Paint()
-    ..color = Colors.black.withValues(alpha: 0.45)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0);
-  canvas.drawOval(
-    Rect.fromCenter(center: const Offset(54, 110), width: 34, height: 12),
-    groundShadowPaint,
-  );
-
-  // 2. Glow aura behind the badge
-  final glowPaint = Paint()
-    ..color = color.withValues(alpha: 0.45)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.0);
-  canvas.drawCircle(const Offset(54, 48), 36, glowPaint);
-
-  // 3. Pointer pin tip
-  final pointerPath = Path()
-    ..moveTo(54, 104)
-    ..lineTo(41, 68)
-    ..lineTo(67, 68)
-    ..close();
-  canvas.drawPath(pointerPath, Paint()..color = color);
-  canvas.drawPath(
-    pointerPath,
-    Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8,
-  );
-
-  // 4. Main Floating Circle Badge
-  canvas.drawCircle(const Offset(54, 48), 34, Paint()..color = color);
+  // Subtle drop shadow
   canvas.drawCircle(
-    const Offset(54, 48),
-    34,
+    const Offset(size / 2, size / 2 + 4),
+    radius,
+    Paint()
+      ..color = Colors.black.withValues(alpha: 0.40)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0),
+  );
+
+  // Solid circular badge (Woov-style compact amenity icon)
+  canvas.drawCircle(center, radius, Paint()..color = color);
+  canvas.drawCircle(
+    center,
+    radius,
     Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.8,
+      ..strokeWidth = 3.5,
   );
 
   if (isStage) {
     canvas.drawCircle(
-      const Offset(54, 48),
-      28,
+      center,
+      radius - 5,
       Paint()
         ..color = const Color(0xFFFFD700)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
+        ..strokeWidth = 2.0,
     );
   }
 
-  // 5. Crisp Material Vector Icon
+  // Crisp Material Vector Icon
   final textPainter = TextPainter(
     text: TextSpan(
       text: String.fromCharCode(icon.codePoint),
       style: TextStyle(
-        fontSize: 34,
+        fontSize: 30,
         fontFamily: icon.fontFamily,
         package: icon.fontPackage,
         color: Colors.white,
@@ -133,11 +358,66 @@ Future<Uint8List> _generateIconMarkerPng({
   )..layout();
   textPainter.paint(
     canvas,
-    Offset(54 - textPainter.width / 2, 48 - textPainter.height / 2),
+    Offset(center.dx - textPainter.width / 2, center.dy - textPainter.height / 2),
   );
 
   final picture = recorder.endRecording();
-  final img = await picture.toImage(108, 120);
+  final img = await picture.toImage(size.toInt(), size.toInt());
+  final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+  return byteData!.buffer.asUint8List();
+}
+
+Future<Uint8List> _generateZoneBannerPng({
+  required String label,
+  required Color bgColor,
+  Color borderColor = Colors.white,
+  Color textColor = Colors.white,
+}) async {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: label.toUpperCase(),
+      style: TextStyle(
+        fontSize: 22,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 1.1,
+        color: textColor,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  final double w = (tp.width + 44).clamp(130.0, 380.0);
+  const double h = 52.0;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, w, h + 10));
+
+  final rrect = RRect.fromRectAndRadius(
+    Rect.fromLTWH(4, 3, w - 8, h - 6),
+    const Radius.circular(14),
+  );
+
+  // Drop shadow
+  canvas.drawRRect(
+    rrect.shift(const Offset(0, 4)),
+    Paint()
+      ..color = Colors.black.withValues(alpha: 0.45)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0),
+  );
+
+  // Pill background & crisp border
+  canvas.drawRRect(rrect, Paint()..color = bgColor);
+  canvas.drawRRect(
+    rrect,
+    Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0,
+  );
+
+  tp.paint(canvas, Offset((w - tp.width) / 2, (h - tp.height) / 2));
+
+  final picture = recorder.endRecording();
+  final img = await picture.toImage(w.toInt(), (h + 10).toInt());
   final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
   return byteData!.buffer.asUint8List();
 }
@@ -418,31 +698,9 @@ class _CompanionViewState extends State<CompanionView> {
     try {
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight the Festival Area Radius (True Geodesic Circle)
-      final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-      final isNight = widget.festival.isNightFestival;
-      polyManager.create(
-        mbx.PolygonAnnotationOptions(
-          geometry: mbx.Polygon(coordinates: [
-            _buildFestivalRadiusPolygon(
-              lat,
-              lng,
-              widget.festival.areaRadiusMeters,
-            ),
-          ]),
-          fillColor: (isNight
-                  ? const Color(0xFF7C3AED).withValues(alpha: 0.24)
-                  : const Color(0xFF0EA5E9).withValues(alpha: 0.18))
-              .toARGB32(),
-          fillOutlineColor: (isNight
-                  ? const Color(0xFF00E5FF)
-                  : const Color(0xFF7C3AED))
-              .toARGB32(),
-        ),
-      );
-
-      // 2. Add clickable icon-only venue spots (stages can show name, facilities are icon-only)
+      // 1. Add clickable compact circular amenity icons + Woov-style 3D zones & banners
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
+      await _renderWoovFestivalZonesAnd3D(mapbox, widget.festival, _pointManager!);
       _pointManager!.tapEvents(
         onTap: (annotation) {
           final mPin = _annotationToMapPin[annotation.id];
@@ -1315,30 +1573,8 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
     try {
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight festival area radius (True Geodesic Circle)
-      final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-      final isNight = widget.festival.isNightFestival;
-      polyManager.create(
-        mbx.PolygonAnnotationOptions(
-          geometry: mbx.Polygon(coordinates: [
-            _buildFestivalRadiusPolygon(
-              lat,
-              lng,
-              widget.festival.areaRadiusMeters,
-            ),
-          ]),
-          fillColor: (isNight
-                  ? const Color(0xFF7C3AED).withValues(alpha: 0.28)
-                  : const Color(0xFF0EA5E9).withValues(alpha: 0.20))
-              .toARGB32(),
-          fillOutlineColor: (isNight
-                  ? const Color(0xFF00E5FF)
-                  : const Color(0xFF7C3AED))
-              .toARGB32(),
-        ),
-      );
-
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
+      await _renderWoovFestivalZonesAnd3D(mapbox, widget.festival, _pointManager!);
       _pointManager!.tapEvents(
         onTap: (annotation) {
           final mPin = _annotationToMapPin[annotation.id];
