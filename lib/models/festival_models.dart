@@ -302,6 +302,8 @@ class Festival {
     required this.primaryColor,
     required this.secondaryColor,
     this.isApprovedByAdmin = true,
+    this.ownerType = 'admin',
+    this.ownerEmail,
     this.latitude = 51.4416,
     this.longitude = 5.4697,
     this.areaRadiusMeters = 350.0,
@@ -338,6 +340,8 @@ class Festival {
   final Color primaryColor;
   final Color secondaryColor;
   final bool isApprovedByAdmin;
+  final String ownerType;
+  final String? ownerEmail;
   final double latitude;
   final double longitude;
   final double areaRadiusMeters;
@@ -368,6 +372,8 @@ class Festival {
     String? festivalTransportOffer,
     String? organizerName,
     bool? isApprovedByAdmin,
+    String? ownerType,
+    String? ownerEmail,
     double? latitude,
     double? longitude,
     double? areaRadiusMeters,
@@ -406,6 +412,8 @@ class Festival {
       primaryColor: primaryColor,
       secondaryColor: secondaryColor,
       isApprovedByAdmin: isApprovedByAdmin ?? this.isApprovedByAdmin,
+      ownerType: ownerType ?? this.ownerType,
+      ownerEmail: ownerEmail ?? this.ownerEmail,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       areaRadiusMeters: areaRadiusMeters ?? this.areaRadiusMeters,
@@ -444,6 +452,8 @@ class Festival {
       'primaryColor': primaryColor.toARGB32(),
       'secondaryColor': secondaryColor.toARGB32(),
       'isApprovedByAdmin': isApprovedByAdmin,
+      'ownerType': ownerType,
+      'ownerEmail': ownerEmail,
       'latitude': latitude,
       'longitude': longitude,
       'areaRadiusMeters': areaRadiusMeters,
@@ -491,6 +501,12 @@ class Festival {
       primaryColor: Color(json['primaryColor'] as int? ?? 0xFF7C3AED),
       secondaryColor: Color(json['secondaryColor'] as int? ?? 0xFFFF2E93),
       isApprovedByAdmin: json['isApprovedByAdmin'] as bool? ?? true,
+      ownerType: (json['ownerType'] as String?)?.trim().isNotEmpty == true
+          ? (json['ownerType'] as String).trim().toLowerCase()
+          : 'admin',
+      ownerEmail: (json['ownerEmail'] as String?)?.trim().isNotEmpty == true
+          ? (json['ownerEmail'] as String).trim().toLowerCase()
+          : null,
       latitude: (json['latitude'] as num?)?.toDouble() ?? 51.4416,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 5.4697,
       areaRadiusMeters: (json['areaRadiusMeters'] as num?)?.toDouble() ??
@@ -711,6 +727,7 @@ class UserTicket {
     required this.ownerName,
     required this.purchasedAt,
     required this.securityHash,
+    this.accessToken = '',
     required this.includesFreeShuttlePass,
     required this.reusableCupTokenIncluded,
     this.checkedInAt,
@@ -725,15 +742,23 @@ class UserTicket {
   final String ownerName;
   final DateTime purchasedAt;
   final String securityHash;
+  final String accessToken;
   final bool includesFreeShuttlePass;
   final bool reusableCupTokenIncluded;
   final DateTime? checkedInAt;
+
+  /// Permanent non-expiring QR code payload scanned by the organizer gate scanner.
+  String get qrPayload {
+    final token = accessToken.trim().isNotEmpty ? accessToken.trim() : securityHash.trim();
+    return 'festivalbuddy://ticket/$token';
+  }
 
   UserTicket copyWith({
     String? festivalName,
     String? dates,
     String? city,
     String? ownerName,
+    String? accessToken,
     DateTime? checkedInAt,
   }) {
     return UserTicket(
@@ -746,6 +771,7 @@ class UserTicket {
       ownerName: ownerName ?? this.ownerName,
       purchasedAt: purchasedAt,
       securityHash: securityHash,
+      accessToken: accessToken ?? this.accessToken,
       includesFreeShuttlePass: includesFreeShuttlePass,
       reusableCupTokenIncluded: reusableCupTokenIncluded,
       checkedInAt: checkedInAt ?? this.checkedInAt,
@@ -763,6 +789,7 @@ class UserTicket {
       'ownerName': ownerName,
       'purchasedAt': purchasedAt.toIso8601String(),
       'securityHash': securityHash,
+      'accessToken': accessToken,
       'includesFreeShuttlePass': includesFreeShuttlePass,
       'reusableCupTokenIncluded': reusableCupTokenIncluded,
       'checkedInAt': checkedInAt?.toIso8601String(),
@@ -785,6 +812,7 @@ class UserTicket {
           ? (DateTime.tryParse(json['purchasedAt'] as String) ?? DateTime.now())
           : DateTime.now(),
       securityHash: json['securityHash'] as String? ?? '',
+      accessToken: (json['accessToken'] as String?) ?? '',
       includesFreeShuttlePass: rawShuttle == true || rawShuttle == 1,
       reusableCupTokenIncluded: rawCup == null ? true : (rawCup == true || rawCup == 1),
       checkedInAt: rawCheckedIn != null && rawCheckedIn.isNotEmpty

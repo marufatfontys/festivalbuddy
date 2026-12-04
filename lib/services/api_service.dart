@@ -787,9 +787,14 @@ class ApiService {
 
   // ---------------------- ACCOUNT-BOUND TICKETS & PROFILE ----------------------
 
-  static Future<List<UserTicket>?> fetchTickets({bool allScope = false}) async {
+  static Future<List<UserTicket>?> fetchTickets({
+    bool allScope = false,
+    bool organizerScope = false,
+  }) async {
     try {
-      final suffix = allScope ? '?scope=all' : '';
+      final suffix = organizerScope
+          ? '?scope=organizer'
+          : (allScope ? '?scope=all' : '');
       final uri = Uri.parse('$baseUrl/api/tickets$suffix');
       final response = await http
           .get(uri, headers: _headers())
@@ -802,6 +807,44 @@ class ApiService {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// Real-time QR-only gate verification against SQLite permanent access token.
+  static Future<({
+    bool valid,
+    String status,
+    String message,
+    UserTicket? ticket,
+    DateTime? checkedInAt,
+  })> verifyTicketQr(String qrPayload) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets/verify');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'qrPayload': qrPayload}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final ticketJson = data['ticket'] as Map<String, dynamic>?;
+      final rawChecked = data['checkedInAt'] as String?;
+      return (
+        valid: data['valid'] == true,
+        status: (data['status'] as String?) ?? 'invalid',
+        message: (data['message'] as String?) ?? 'Could not verify ticket.',
+        ticket: ticketJson != null ? UserTicket.fromJson(ticketJson) : null,
+        checkedInAt: rawChecked != null ? DateTime.tryParse(rawChecked) : null,
+      );
+    } catch (_) {
+      return (
+        valid: false,
+        status: 'network_error',
+        message: 'Could not reach verification server. Check your internet connection.',
+        ticket: null,
+        checkedInAt: null,
+      );
+    }
   }
 
   static Future<UserTicket?> createTicket(UserTicket ticket) async {

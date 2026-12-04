@@ -1022,19 +1022,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
   // ============================================================================
   Widget _buildOrganizerPublishedTab(BuildContext context) {
     final appState = widget.appState;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isAccountApproved = appState.isCurrentOrganizerApproved;
-    final allFestivals = appState.allFestivals;
 
-    // Filter festivals owned or published by this organizer
-    final orgName = appState.organizerName.toLowerCase();
-    final orgFestivals = allFestivals.where((f) {
-      return f.organizerName.toLowerCase().contains(orgName) ||
-          f.id.contains('custom') ||
-          f.id.contains('fest_greenpulse');
-    }).toList();
+    // Strictly only festivals bound to THIS organizer account (no admin/other organizer leakage)
+    final approved = appState.myOrganizerPublishedFestivals;
+    final pending = appState.myOrganizerPendingFestivals;
 
-    final approved = orgFestivals.where((f) => f.isApprovedByAdmin).toList();
-    final pending = orgFestivals.where((f) => !f.isApprovedByAdmin).toList();
+    final cardFill = ArcadeStyle.adaptiveCard(context);
+    final textPrimary = ArcadeStyle.adaptiveText(context);
+    final textSecondary = ArcadeStyle.adaptiveTextSecondary(context);
+    final accentYellow = ArcadeStyle.adaptiveYellow(context);
+    final accentMagenta = ArcadeStyle.adaptiveMagenta(context);
+    final accentGreen = ArcadeStyle.adaptiveGreen(context);
+    final accentAmber = isDark ? Colors.amber : ArcadeStyle.daylightYellow;
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -1045,25 +1046,25 @@ class _MainShellScreenState extends State<MainShellScreen> {
         children: [
           // Header Card
           PixelCard(
-            strokeColor: isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber,
+            strokeColor: isAccountApproved ? accentMagenta : accentAmber,
             strokeWidth: 2.0,
-            fillColor: const Color(0xFF131124),
+            fillColor: cardFill,
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: (isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber).withValues(alpha: 0.2),
+                    color: (isAccountApproved ? accentMagenta : accentAmber).withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber,
+                      color: isAccountApproved ? accentMagenta : accentAmber,
                       width: 1.2,
                     ),
                   ),
                   child: Icon(
                     isAccountApproved ? Icons.stadium_rounded : Icons.hourglass_top_rounded,
-                    color: isAccountApproved ? ArcadeStyle.magentaHot : Colors.amber,
+                    color: isAccountApproved ? accentMagenta : accentAmber,
                     size: 24,
                   ),
                 ),
@@ -1075,7 +1076,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       Text(
                         appState.organizerName,
                         style: ArcadeStyle.pixel(
-                          color: ArcadeStyle.yellow,
+                          color: accentYellow,
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
@@ -1086,7 +1087,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             ? 'Approved ✓ • ${approved.length} Live • ${pending.length} Pending'
                             : '⏳ Pending Admin Approval — Pull down to refresh',
                         style: ArcadeStyle.pixel(
-                          color: Colors.white70,
+                          color: textSecondary,
                           fontSize: 9,
                         ),
                       ),
@@ -1101,23 +1102,23 @@ class _MainShellScreenState extends State<MainShellScreen> {
           // If Organizer Account is NOT yet approved by Admin, show Pending Account Approval Notice
           if (!isAccountApproved) ...[
             PixelCard(
-              strokeColor: Colors.amber,
+              strokeColor: accentAmber,
               strokeWidth: 1.8,
-              fillColor: const Color(0xFF131124),
+              fillColor: cardFill,
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.pending_actions_rounded, color: Colors.amber, size: 20),
+                      Icon(Icons.pending_actions_rounded, color: accentAmber, size: 20),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'ORGANIZER PENDING APPROVAL',
                           style: ArcadeStyle.pixel(
                             fontSize: 10,
-                            color: Colors.amber,
+                            color: accentAmber,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -1127,7 +1128,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   const SizedBox(height: 10),
                   Text(
                     'Your KVK registration has been sent to the Admin Panel.\n\nYou can explore the app, but publishing new events will unlock once an administrator approves your organizer profile.',
-                    style: ArcadeStyle.body(fontSize: 12, color: Colors.white70),
+                    style: ArcadeStyle.body(fontSize: 12, color: textSecondary),
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
@@ -1145,7 +1146,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       icon: const Icon(Icons.refresh_rounded, size: 16),
                       label: Text(
                         'CHECK STATUS NOW',
-                        style: ArcadeStyle.pixel(fontSize: 9.5, fontWeight: FontWeight.bold),
+                        style: ArcadeStyle.pixel(
+                          fontSize: 9.5,
+                          color: ArcadeStyle.adaptiveCyan(context),
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
@@ -1158,13 +1163,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
           // Pending Approvals Section
           Row(
             children: [
-              const Icon(Icons.pending_actions_rounded, color: Colors.amber, size: 18),
+              Icon(Icons.pending_actions_rounded, color: accentAmber, size: 18),
               const SizedBox(width: 8),
               Text(
                 'PENDING APPROVAL (${pending.length})',
                 style: ArcadeStyle.pixel(
                   fontSize: 10.5,
-                  color: Colors.amber,
+                  color: accentAmber,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1173,21 +1178,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
           const SizedBox(height: 10),
           if (pending.isEmpty)
             PixelCard(
-              strokeColor:
-                  Theme.of(context).brightness == Brightness.dark
-                      ? ArcadeStyle.cyan.withValues(alpha: 0.4)
-                      : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
+              strokeColor: isDark
+                  ? ArcadeStyle.cyan.withValues(alpha: 0.4)
+                  : ArcadeStyle.daylightTicketYellow.withValues(alpha: 0.9),
               strokeWidth: 1.2,
-              fillColor: const Color(0xFF0D0B18),
+              fillColor: cardFill,
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  const Icon(Icons.check_circle_outline_rounded, color: ArcadeStyle.green, size: 20),
+                  Icon(Icons.check_circle_outline_rounded, color: accentGreen, size: 20),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'All your festivals have been verified and published to Discover!',
-                      style: ArcadeStyle.pixel(color: Colors.white70, fontSize: 9.5),
+                      'No events pending admin approval right now.',
+                      style: ArcadeStyle.pixel(color: textSecondary, fontSize: 9.5),
                     ),
                   ),
                 ],
@@ -1198,9 +1202,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
               (f) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: PixelCard(
-                  strokeColor: Colors.amber.withValues(alpha: 0.7),
+                  strokeColor: accentAmber.withValues(alpha: 0.75),
                   strokeWidth: 1.5,
-                  fillColor: const Color(0xFF131124),
+                  fillColor: cardFill,
                   padding: const EdgeInsets.all(12),
                   onTap: () => _openFestivalDetails(f),
                   child: Row(
@@ -1213,8 +1217,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           child: buildFestivalBannerImage(
                             f.bannerImagePath,
                             fallbackWidget: Container(
-                              color: Colors.amber.withValues(alpha: 0.2),
-                              child: const Icon(Icons.hourglass_top_rounded, color: Colors.amber),
+                              color: accentAmber.withValues(alpha: 0.2),
+                              child: Icon(Icons.hourglass_top_rounded, color: accentAmber),
                             ),
                           ),
                         ),
@@ -1228,14 +1232,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               f.name,
                               style: ArcadeStyle.pixel(
                                 fontSize: 11,
-                                color: ArcadeStyle.yellow,
+                                color: textPrimary,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               '${f.city} • ${f.dates} • €${f.priceEur.toStringAsFixed(0)}',
-                              style: ArcadeStyle.body(fontSize: 11, color: Colors.white60),
+                              style: ArcadeStyle.body(fontSize: 11, color: textSecondary),
                             ),
                           ],
                         ),
@@ -1243,13 +1247,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
+                          color: accentAmber.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.amber, width: 1),
+                          border: Border.all(color: accentAmber, width: 1),
                         ),
                         child: Text(
                           'PENDING',
-                          style: ArcadeStyle.pixel(fontSize: 8.5, color: Colors.amber, fontWeight: FontWeight.bold),
+                          style: ArcadeStyle.pixel(fontSize: 8.5, color: accentAmber, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -1263,13 +1267,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
           // Live Published Section
           Row(
             children: [
-              const Icon(Icons.verified_rounded, color: ArcadeStyle.green, size: 18),
+              Icon(Icons.verified_rounded, color: accentGreen, size: 18),
               const SizedBox(width: 8),
               Text(
                 'LIVE FESTIVALS (${approved.length})',
                 style: ArcadeStyle.pixel(
                   fontSize: 10.5,
-                  color: ArcadeStyle.green,
+                  color: accentGreen,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1278,14 +1282,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
           const SizedBox(height: 10),
           if (approved.isEmpty)
             PixelCard(
-              strokeColor: ArcadeStyle.magenta.withValues(alpha: 0.4),
+              strokeColor: accentMagenta.withValues(alpha: 0.45),
               strokeWidth: 1.2,
-              fillColor: const Color(0xFF0D0B18),
+              fillColor: cardFill,
               padding: const EdgeInsets.all(16),
               child: Center(
                 child: Text(
-                  'No published festivals yet. Tap "Create" tab to submit a new event!',
-                  style: ArcadeStyle.pixel(color: Colors.white70, fontSize: 9.5),
+                  'No published festivals yet for your account. Tap "Create" to submit a new event!',
+                  style: ArcadeStyle.pixel(color: textSecondary, fontSize: 9.5),
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -1295,9 +1299,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
               (f) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: PixelCard(
-                  strokeColor: ArcadeStyle.magenta,
+                  strokeColor: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
                   strokeWidth: 1.8,
-                  fillColor: const Color(0xFF131124),
+                  fillColor: cardFill,
                   padding: const EdgeInsets.all(12),
                   onTap: () => _openFestivalDetails(f),
                   child: Row(
@@ -1325,14 +1329,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               f.name,
                               style: ArcadeStyle.pixel(
                                 fontSize: 11.5,
-                                color: ArcadeStyle.yellow,
+                                color: textPrimary,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               '${f.city} • ${f.dates} • €${f.priceEur.toStringAsFixed(0)}',
-                              style: ArcadeStyle.body(fontSize: 11, color: Colors.white60),
+                              style: ArcadeStyle.body(fontSize: 11, color: textSecondary),
                             ),
                           ],
                         ),
@@ -1340,13 +1344,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: ArcadeStyle.green.withValues(alpha: 0.15),
+                          color: accentGreen.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: ArcadeStyle.green, width: 1),
+                          border: Border.all(color: accentGreen, width: 1),
                         ),
                         child: Text(
                           'LIVE',
-                          style: ArcadeStyle.pixel(fontSize: 8.5, color: ArcadeStyle.green, fontWeight: FontWeight.bold),
+                          style: ArcadeStyle.pixel(fontSize: 8.5, color: accentGreen, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
