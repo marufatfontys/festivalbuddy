@@ -737,6 +737,14 @@ class _CompanionViewState extends State<CompanionView> {
       ),
     );
 
+    // Keep the edge-to-edge fullscreen map ultra-clean under the iOS status bar
+    try {
+      await mapbox.scaleBar.updateSettings(mbx.ScaleBarSettings(enabled: false));
+      await mapbox.compass.updateSettings(
+        mbx.CompassSettings(marginTop: 58, marginRight: 14),
+      );
+    } catch (_) {}
+
     // Load the festival's bespoke Woov-style Mapbox Studio Style Spec v8 JSON
     _woovStyleRequested = true;
     _annotationsAttached = false;
@@ -1832,6 +1840,14 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       ),
     );
 
+    // Keep the edge-to-edge fullscreen map ultra-clean under the iOS status bar
+    try {
+      await mapbox.scaleBar.updateSettings(mbx.ScaleBarSettings(enabled: false));
+      await mapbox.compass.updateSettings(
+        mbx.CompassSettings(marginTop: 58, marginRight: 14),
+      );
+    } catch (_) {}
+
     // Load the festival's bespoke Woov-style Mapbox Studio Style Spec v8 JSON
     _fsWoovStyleRequested = true;
     _fsAnnotationsAttached = false;
@@ -1981,56 +1997,68 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0A14),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF131124),
-        title: Text(
-          '${fest.name} Venue Map',
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
-        ),
-      ),
-      body: Column(
+      extendBodyBehindAppBar: true,
+      body: Stack(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: const Color(0xFF161426),
-            child: const Row(
-              children: [
-                Icon(Icons.pinch_rounded, color: Color(0xFF00E5FF), size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Pinch or tap any icon for details',
-                  style: TextStyle(fontSize: 12, color: Colors.white70),
+          Positioned.fill(
+            child: Builder(builder: (_) {
+              final bp = getFestivalSiteBlueprint(widget.festival);
+              return mbx.MapWidget(
+                key: ValueKey('fullscreen_mapbox_${widget.festival.id}_${bp.id}_${widget.festival.latitude}_${widget.festival.longitude}'),
+                styleUri: _festivalMapStyleUri(widget.festival),
+                viewport: mbx.CameraViewportState(
+                  center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
+                  zoom: bp.zoom - 0.15,
+                  pitch: bp.pitch,
+                  bearing: bp.bearing,
                 ),
-              ],
+                onMapCreated: _onFullScreenMapboxCreated,
+                onCameraChangeListener: (ev) =>
+                    _handleFullScreenZoomScale(ev.cameraState.zoom, bp.zoom - 0.15),
+                onStyleLoadedListener: (_) {
+                  if (_fsWoovStyleRequested && !_fsAnnotationsAttached && _mapboxMap != null) {
+                    _fsAnnotationsAttached = true;
+                    _attachFullScreenAnnotations(_mapboxMap!, bp);
+                  }
+                },
+              );
+            }),
+          ),
+
+          // Immersive Floating Back Button (Woov-style overlay over edge-to-edge map)
+          Positioned(
+            top: 0,
+            left: 14,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Material(
+                  color: const Color(0xFF131124).withValues(alpha: 0.88),
+                  shape: CircleBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      width: 1.2,
+                    ),
+                  ),
+                  elevation: 6,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).pop(),
+                    child: const SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Builder(builder: (_) {
-                    final bp = getFestivalSiteBlueprint(widget.festival);
-                    return mbx.MapWidget(
-                      key: ValueKey('fullscreen_mapbox_${widget.festival.id}_${bp.id}_${widget.festival.latitude}_${widget.festival.longitude}'),
-                      styleUri: _festivalMapStyleUri(widget.festival),
-                      viewport: mbx.CameraViewportState(
-                        center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
-                        zoom: bp.zoom - 0.15,
-                        pitch: bp.pitch,
-                        bearing: bp.bearing,
-                      ),
-                      onMapCreated: _onFullScreenMapboxCreated,
-                      onCameraChangeListener: (ev) =>
-                          _handleFullScreenZoomScale(ev.cameraState.zoom, bp.zoom - 0.15),
-                      onStyleLoadedListener: (_) {
-                        if (_fsWoovStyleRequested && !_fsAnnotationsAttached && _mapboxMap != null) {
-                          _fsAnnotationsAttached = true;
-                          _attachFullScreenAnnotations(_mapboxMap!, bp);
-                        }
-                      },
-                    );
-                  }),
-                ),
 
                 // Woov-style Floating Right Controls: "me" (My Location) & "event" (Festival Center)
                 Positioned(
@@ -2403,9 +2431,6 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                     );
                   }),
                 ),
-              ],
-            ),
-          ),
         ],
       ),
     );
