@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/festival_models.dart';
 import '../theme/arcade_style.dart';
+import '../utils/festival_date_utils.dart';
 import 'api_service.dart';
 import 'local_notification_service.dart';
 import 'sample_data.dart';
@@ -51,7 +52,6 @@ class AppState extends ChangeNotifier {
   AppState() {
     _festivals = List<Festival>.from(SampleData.initialFestivals);
     _seedDefaultAccountsAndData();
-    _seedSocialFriendsAndGroups();
     _loadPersistedState();
     _startCloudSyncPolling();
   }
@@ -130,13 +130,11 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      // 3. Restore Favorites
-      final savedFavorites = prefs.getStringList('saved_favorite_ids');
-      if (savedFavorites != null) {
-        _favoriteFestivalIds.addAll(savedFavorites);
-      }
+      // 3. Load account-scoped local cache (avatar, profile, tickets, favorites, dismissed notifications)
+      await _loadAccountScopedLocalState(_accountScopeKey());
+      await prefs.remove('saved_visitor_avatar_base64');
 
-      // 4. Restore Theme Preference, Avatar & Location Sharing
+      // 4. Restore Theme Preference & Location Sharing
       final savedDark = prefs.getBool('saved_night_mode');
       if (savedDark != null) {
         isHighContrastNightMode = savedDark;
@@ -149,16 +147,10 @@ class AppState extends ChangeNotifier {
         _appFontFamily = savedFont;
         ArcadeStyle.activeFontFamily = savedFont;
       }
-      visitorAvatarBase64 = prefs.getString('saved_visitor_avatar_base64');
-      isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? true;
+      isSharingLocationWithFriends = prefs.getBool('saved_share_location_friends') ?? false;
 
       // Notify immediately so UI reflects saved state instantly (0ms lag)
       notifyListeners();
-
-      final savedDeletedTickets = prefs.getStringList('deleted_past_ticket_ids');
-      if (savedDeletedTickets != null) {
-        _deletedPastTicketIds.addAll(savedDeletedTickets);
-      }
 
       final savedRecentSearches = prefs.getStringList('recent_discover_searches');
       if (savedRecentSearches != null) {
@@ -197,12 +189,44 @@ class AppState extends ChangeNotifier {
       final bool shouldNotifyNew = _hasSeededNotificationBaselines;
 
       if (onlineFestivals.isNotEmpty) {
-        // Keep the 3 official Figma festivals (RockFest, ArtFest, FoodFest) pinned at the top
-        final figmaIds = {'fest_rockfest', 'fest_artfest', 'fest_foodfest'};
-        final figmaFestivals = SampleData.initialFestivals.where((f) => figmaIds.contains(f.id)).toList();
-        final others = onlineFestivals.where((f) => !figmaIds.contains(f.id)).toList();
-        _festivals = [...figmaFestivals, ...others];
-        invalidateRecommendationCache();
+        final recentlyMutated = _lastFestivalMutationAt != null &&
+            DateTime.now().difference(_lastFestivalMutationAt!) < const Duration(seconds: 3);
+        if (!recentlyMutated) {
+          // Treat all festivals uniformly in backend order (no pinning or resurrection of deleted items).
+          // For seeded default IDs, keep built-in artwork/lineup/mapPins only when DB fields aren't stored.
+          final sampleById = {for (final f in SampleData.initialFestivals) f.id: f};
+          _festivals = onlineFestivals.map((remote) {
+            final template = sampleById[remote.id];
+            if (template == null) return remote;
+            return template.copyWith(
+              name: remote.name,
+              tagline: remote.tagline,
+              categoryLabel: remote.categoryLabel,
+              dates: remote.dates,
+              city: remote.city,
+              venueAddress: remote.venueAddress,
+              distanceKm: remote.distanceKm,
+              priceEur: remote.priceEur,
+              ticketsSoldInApp: remote.ticketsSoldInApp,
+              capacity: remote.capacity,
+              genres: remote.genres,
+              howToGetThere: remote.howToGetThere,
+              publicTransportInfo: remote.publicTransportInfo,
+              festivalTransportOffer: remote.festivalTransportOffer,
+              organizerName: remote.organizerName,
+              ecoCommitments: remote.ecoCommitments,
+              isApprovedByAdmin: remote.isApprovedByAdmin,
+              ownerType: remote.ownerType,
+              ownerEmail: remote.ownerEmail,
+              latitude: remote.latitude,
+              longitude: remote.longitude,
+              bannerImagePath: (remote.bannerImagePath != null && remote.bannerImagePath!.isNotEmpty)
+                  ? remote.bannerImagePath
+                  : template.bannerImagePath,
+            );
+          }).toList();
+          invalidateRecommendationCache();
+        }
 
         final approvedOnline = onlineFestivals.where((f) => f.isApprovedByAdmin);
         if (!shouldNotifyNew) {
@@ -244,14 +268,21 @@ class AppState extends ChangeNotifier {
 
         // Mirror active admin announcements into notification panel & fire OS alert for new ones
         for (final ann in announcements) {
-          if (shouldNotifyNew && ann.isActive && _knownAnnouncementIds.add(ann.id)) {
+          final isAnnDismissed = _dismissedAnnouncementIds.contains(ann.id) ||
+              _dismissedNotificationIds.contains('ann_${ann.id}');
+          if (shouldNotifyNew &&
+              ann.isActive &&
+              _knownAnnouncementIds.add(ann.id) &&
+              !isAnnDismissed) {
             LocalNotificationService.instance.showNotification(
               id: ann.id.hashCode & 0x7fffffff,
               title: '📢 ${ann.title}',
               body: ann.message,
             );
           }
-          if (ann.isActive && !_notifications.any((n) => n.id == 'ann_${ann.id}' || n.title.contains(ann.title))) {
+          if (ann.isActive &&
+              !isAnnDismissed &&
+              !_notifications.any((n) => n.id == 'ann_${ann.id}' || n.title.contains(ann.title))) {
             _notifications.insert(
               0,
               InAppPushNotification(
@@ -313,7 +344,187 @@ class AppState extends ChangeNotifier {
         _registeredVisitors.addAll(visitors);
       }
 
+      if (isLoggedIn && authSessionToken != null && authSessionToken!.isNotEmpty) {
+        final ticketMutatedRecently = _lastTicketMutationAt != null &&
+            DateTime.now().difference(_lastTicketMutationAt!) < const Duration(seconds: 3);
+        final profileMutatedRecently = _lastProfileMutationAt != null &&
+            DateTime.now().difference(_lastProfileMutationAt!) < const Duration(seconds: 3);
+
+        final activeToken = authSessionToken;
+        final activeScope = _accountScopeKey();
+
+        final fetchedTickets = !ticketMutatedRecently
+            ? await ApiService.fetchTickets(
+                allScope: isAdminAuthenticated,
+                organizerScope: isOrganizerAuthenticated,
+              )
+            : null;
+        final fetchedProfile = (isVisitorAuthenticated && !profileMutatedRecently)
+            ? await ApiService.fetchVisitorProfile()
+            : null;
+
+        // Abort applying results if the user switched accounts or signed out while awaiting
+        if (authSessionToken == activeToken && _accountScopeKey() == activeScope) {
+          bool changedScopedState = false;
+          if (fetchedTickets != null) {
+            _allTickets
+              ..clear()
+              ..addAll(fetchedTickets);
+            _checkedInTicketTimestamps.clear();
+            for (final t in fetchedTickets) {
+              if (t.checkedInAt != null) {
+                _checkedInTicketTimestamps[t.ticketId.toUpperCase()] = t.checkedInAt!;
+              }
+            }
+            changedScopedState = true;
+          }
+          if (fetchedProfile != null) {
+            final dbName = (fetchedProfile['name'] as String?)?.trim() ?? '';
+            final dbPhone = (fetchedProfile['phone'] as String?)?.trim() ?? '';
+            final dbAddress = (fetchedProfile['address'] as String?)?.trim() ?? '';
+            if (dbName.isNotEmpty && dbName != 'Festival Visitor') {
+              visitorName = dbName;
+            }
+            if (dbPhone.isNotEmpty) visitorPhone = dbPhone;
+            if (dbAddress.isNotEmpty) visitorAddress = dbAddress;
+            if (fetchedProfile.containsKey('avatarBase64')) {
+              visitorAvatarBase64 = fetchedProfile['avatarBase64'] as String?;
+            }
+            changedScopedState = true;
+          }
+          if (changedScopedState) {
+            await _saveAccountScopedLocalState();
+          }
+        }
+        await refreshSocialState();
+      }
+
       notifyListeners();
+    } catch (_) {}
+  }
+
+  String _accountScopeKey([String? emailOverride]) =>
+      (emailOverride ?? _currentUserEmail ?? 'guest').trim().toLowerCase();
+
+  void _resetAccountScopedMemoryState() {
+    visitorAvatarBase64 = null;
+    visitorName = 'Festival Visitor';
+    visitorEmail = '';
+    visitorUsername = '';
+    visitorPhone = '';
+    visitorAddress = '';
+    _allTickets.clear();
+    _checkedInTicketTimestamps.clear();
+    _favoriteFestivalIds.clear();
+    _notifications.clear();
+    _dismissedAnnouncementIds.clear();
+    _dismissedNotificationIds.clear();
+    _deletedPastTicketIds.clear();
+    _buddyUsers.clear();
+    _directMessages.clear();
+    _friendGroups.clear();
+    _liveLocationTimer?.cancel();
+    _liveLocationTimer = null;
+    for (final t in _chatLiveLocationTimers.values) {
+      t.cancel();
+    }
+    _chatLiveLocationTimers.clear();
+    isSharingLocationWithFriends = false;
+    locationShareExpiresAt = null;
+  }
+
+  Future<void> _loadAccountScopedLocalState(String scopeKey) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      visitorAvatarBase64 = prefs.getString('saved_avatar_$scopeKey');
+
+      final profileJson = prefs.getString('saved_profile_$scopeKey');
+      if (profileJson != null && profileJson.isNotEmpty) {
+        final decoded = jsonDecode(profileJson);
+        if (decoded is Map<String, dynamic>) {
+          final n = (decoded['name'] as String?)?.trim() ?? '';
+          final u = (decoded['username'] as String?)?.trim() ?? '';
+          final p = (decoded['phone'] as String?)?.trim() ?? '';
+          final a = (decoded['address'] as String?)?.trim() ?? '';
+          if (n.isNotEmpty) visitorName = n;
+          if (u.isNotEmpty) visitorUsername = u;
+          if (p.isNotEmpty) visitorPhone = p;
+          if (a.isNotEmpty) visitorAddress = a;
+        }
+      }
+
+      _allTickets.clear();
+      final ticketsJson = prefs.getString('saved_tickets_$scopeKey');
+      if (ticketsJson != null && ticketsJson.isNotEmpty) {
+        final decoded = jsonDecode(ticketsJson);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              try {
+                _allTickets.add(UserTicket.fromJson(item));
+              } catch (_) {}
+            }
+          }
+        }
+      }
+
+      _favoriteFestivalIds.clear();
+      final favs = prefs.getStringList('saved_favorites_$scopeKey');
+      if (favs != null) {
+        _favoriteFestivalIds.addAll(favs);
+      }
+
+      _dismissedAnnouncementIds.clear();
+      final dismissedAnns = prefs.getStringList('dismissed_announcements_$scopeKey');
+      if (dismissedAnns != null) {
+        _dismissedAnnouncementIds.addAll(dismissedAnns);
+      }
+
+      _dismissedNotificationIds.clear();
+      final dismissedNotifs = prefs.getStringList('dismissed_notifications_$scopeKey');
+      if (dismissedNotifs != null) {
+        _dismissedNotificationIds.addAll(dismissedNotifs);
+      }
+
+      _deletedPastTicketIds.clear();
+      final deletedPast = prefs.getStringList('deleted_past_tickets_$scopeKey');
+      if (deletedPast != null) {
+        _deletedPastTicketIds.addAll(deletedPast);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveAccountScopedLocalState([String? scopeOverride]) async {
+    try {
+      final scopeKey = _accountScopeKey(scopeOverride);
+      final prefs = await SharedPreferences.getInstance();
+
+      if (visitorAvatarBase64 != null) {
+        await prefs.setString('saved_avatar_$scopeKey', visitorAvatarBase64!);
+      } else {
+        await prefs.remove('saved_avatar_$scopeKey');
+      }
+
+      if (scopeKey != 'guest') {
+        await prefs.setString(
+          'saved_profile_$scopeKey',
+          jsonEncode({
+            'name': visitorName,
+            'username': visitorUsername,
+            'phone': visitorPhone,
+            'address': visitorAddress,
+          }),
+        );
+        await prefs.setString(
+          'saved_tickets_$scopeKey',
+          jsonEncode(_allTickets.map((t) => t.toJson()).toList()),
+        );
+      }
+
+      await prefs.setStringList('saved_favorites_$scopeKey', _favoriteFestivalIds.toList());
+      await prefs.setStringList('dismissed_announcements_$scopeKey', _dismissedAnnouncementIds.toList());
+      await prefs.setStringList('dismissed_notifications_$scopeKey', _dismissedNotificationIds.toList());
+      await prefs.setStringList('deleted_past_tickets_$scopeKey', _deletedPastTicketIds.toList());
     } catch (_) {}
   }
 
@@ -347,6 +558,15 @@ class AppState extends ChangeNotifier {
       } else {
         await prefs.setString('saved_auth_mode', 'guest');
         await prefs.remove('saved_user_email');
+        await prefs.remove('saved_visitor_email');
+        await prefs.remove('saved_visitor_name');
+        await prefs.remove('saved_visitor_username');
+        await prefs.remove('saved_visitor_phone');
+        await prefs.remove('saved_visitor_address');
+        await prefs.remove('saved_org_email');
+        await prefs.remove('saved_org_name');
+        await prefs.remove('saved_org_phone');
+        await prefs.remove('saved_org_address');
       }
 
       if (authSessionToken != null && authSessionToken!.isNotEmpty) {
@@ -355,27 +575,26 @@ class AppState extends ChangeNotifier {
         await prefs.remove('saved_auth_session_token');
       }
 
-      // Save Custom / Published Festivals (Festivals not originally in SampleData)
-      if (visitorAvatarBase64 != null) {
-        await prefs.setString('saved_visitor_avatar_base64', visitorAvatarBase64!);
-      } else {
-        await prefs.remove('saved_visitor_avatar_base64');
-      }
+      // Remove legacy global keys so accounts never share avatar or favorites
+      await prefs.remove('saved_visitor_avatar_base64');
+      await prefs.remove('saved_favorite_ids');
       await prefs.setBool('saved_share_location_friends', isSharingLocationWithFriends);
       final sampleIds = SampleData.initialFestivals.map((f) => f.id).toSet();
       final customFestivals = _festivals.where((f) => !sampleIds.contains(f.id)).toList();
       final encoded = jsonEncode(customFestivals.map((f) => f.toJson()).toList());
       await prefs.setString('saved_custom_festivals', encoded);
 
-      // Save Favorites
-      await prefs.setStringList('saved_favorite_ids', _favoriteFestivalIds.toList());
-
       // Save Theme
       await prefs.setBool('saved_night_mode', isHighContrastNightMode);
+
+      await _saveAccountScopedLocalState();
     } catch (_) {}
   }
 
   Timer? _cloudSyncPollTimer;
+  DateTime? _lastFestivalMutationAt;
+  DateTime? _lastTicketMutationAt;
+  DateTime? _lastProfileMutationAt;
 
   late List<Festival> _festivals;
   final Map<String, RegisteredAccount> _accounts = {};
@@ -417,10 +636,10 @@ class AppState extends ChangeNotifier {
   String _selectedCompanionFestivalId = 'fest_greenpulse';
 
   // Clean Personal Profile Details (Visitor & Organizer)
-  String visitorName = 'Maruf Ahmed';
-  String visitorEmail = 'maruf.visitor@fontys.nl';
-  String visitorPhone = '+31 6 4829 1042';
-  String visitorAddress = 'Rachelsmolen 1, 5612 MA Eindhoven';
+  String visitorName = 'Festival Visitor';
+  String visitorEmail = '';
+  String visitorPhone = '';
+  String visitorAddress = '';
 
   String organizerName = 'Pulse Live Events B.V.';
   String organizerEmail = 'contact@pulselive.nl';
@@ -434,6 +653,7 @@ class AppState extends ChangeNotifier {
     required String phone,
     required String address,
   }) {
+    _lastProfileMutationAt = DateTime.now();
     if (isOrganizer) {
       organizerName = sanitizeAndValidateInput(name, maxLength: 80);
       organizerEmail = sanitizeAndValidateInput(email, maxLength: 80);
@@ -444,14 +664,22 @@ class AppState extends ChangeNotifier {
       visitorEmail = sanitizeAndValidateInput(email, maxLength: 80);
       visitorPhone = sanitizeAndValidateInput(phone, maxLength: 40);
       visitorAddress = sanitizeAndValidateInput(address, maxLength: 120);
-      ApiService.registerVisitor({
-        'email': visitorEmail,
-        'name': visitorName,
-        'username': visitorUsername,
-        'authMethod': visitorAuthMethod,
-        'phone': visitorPhone,
-        'address': visitorAddress,
-      });
+      if (authSessionToken != null && authSessionToken!.isNotEmpty) {
+        ApiService.updateVisitorProfile(
+          name: visitorName,
+          phone: visitorPhone,
+          address: visitorAddress,
+        );
+      } else {
+        ApiService.registerVisitor({
+          'email': visitorEmail,
+          'name': visitorName,
+          'username': visitorUsername,
+          'authMethod': visitorAuthMethod,
+          'phone': visitorPhone,
+          'address': visitorAddress,
+        });
+      }
     }
     _savePersistedState();
     notifyListeners();
@@ -483,10 +711,30 @@ class AppState extends ChangeNotifier {
         orElse: () => _festivals.first,
       );
 
+  UserTicket _withLiveFestivalInfo(UserTicket ticket) {
+    final fest = _festivals.where((f) => f.id == ticket.festivalId).firstOrNull;
+    if (fest == null) return ticket;
+    return ticket.copyWith(
+      festivalName: fest.name,
+      dates: fest.dates,
+      city: fest.city,
+    );
+  }
+
+  bool _isTicketPast(UserTicket liveTicket) {
+    final end = FestivalDateUtils.parseDateRange(liveTicket.dates).end;
+    return end.isBefore(FestivalDateUtils.dateOnly(DateTime.now()));
+  }
+
   List<UserTicket> get currentUserTickets {
-    final activeEmail = (_currentUserEmail ?? 'visitor@fontys.nl').toLowerCase();
+    if (!isLoggedIn || _currentUserEmail == null || _currentUserEmail!.trim().isEmpty) {
+      return const [];
+    }
+    final activeEmail = _currentUserEmail!.trim().toLowerCase();
     return _allTickets
-        .where((t) => t.ownerEmail.toLowerCase() == activeEmail)
+        .where((t) => t.ownerEmail.trim().toLowerCase() == activeEmail)
+        .map(_withLiveFestivalInfo)
+        .where((t) => !_isTicketPast(t))
         .toList();
   }
 
@@ -512,45 +760,80 @@ class AppState extends ChangeNotifier {
 
   Future<void> deletePastTicket(String ticketId) async {
     _deletedPastTicketIds.add(ticketId);
+    _allTickets.removeWhere((t) => t.ticketId == ticketId);
+    _lastTicketMutationAt = DateTime.now();
+    await _saveAccountScopedLocalState();
     notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList('deleted_past_ticket_ids', _deletedPastTicketIds.toList());
-    } catch (_) {}
+    ApiService.deleteTicket(ticketId);
   }
 
-  /// Previous bought tickets from past events
-  List<UserTicket> get pastUserTickets => [
-    UserTicket(
-      ticketId: 'TKT-RF-90214',
-      festivalId: 'fest_rockfest_past',
-      festivalName: 'RockFest 2026',
-      dates: '18–19 May 2026',
-      city: 'Waalre',
-      ownerEmail: _currentUserEmail ?? 'visitor@fontys.nl',
-      ownerName: currentUser?.name ?? 'Festival Visitor',
-      purchasedAt: DateTime.now().subtract(const Duration(days: 180)),
-      securityHash: 'SHA256:7a92c019284bd',
-      includesFreeShuttlePass: true,
-      reusableCupTokenIncluded: true,
-    ),
-    UserTicket(
-      ticketId: 'TKT-AF-55219',
-      festivalId: 'fest_artfest_past',
-      festivalName: 'ArtFest 2026',
-      dates: '24–25 June 2026',
-      city: 'Delft',
-      ownerEmail: _currentUserEmail ?? 'visitor@fontys.nl',
-      ownerName: currentUser?.name ?? 'Festival Visitor',
-      purchasedAt: DateTime.now().subtract(const Duration(days: 140)),
-      securityHash: 'SHA256:3b18289410ea',
-      includesFreeShuttlePass: false,
-      reusableCupTokenIncluded: true,
-    ),
-  ].where((t) => !_deletedPastTicketIds.contains(t.ticketId)).toList();
+  /// Past event tickets (real DB-backed tickets whose festival dates have passed)
+  List<UserTicket> get pastUserTickets {
+    if (!isLoggedIn || _currentUserEmail == null || _currentUserEmail!.trim().isEmpty) {
+      return const [];
+    }
+    final activeEmail = _currentUserEmail!.trim().toLowerCase();
+    return _allTickets
+        .where((t) => t.ownerEmail.trim().toLowerCase() == activeEmail)
+        .map(_withLiveFestivalInfo)
+        .where((t) => _isTicketPast(t) && !_deletedPastTicketIds.contains(t.ticketId))
+        .toList();
+  }
 
-  /// All issued tickets across festivals (for Organizer Gate Check-In verification)
-  List<UserTicket> get allIssuedTickets => List.unmodifiable(_allTickets);
+  /// Strictly only live published festivals owned by the currently signed-in organizer.
+  List<Festival> get myOrganizerPublishedFestivals {
+    if (!isOrganizerAuthenticated || organizerEmail.trim().isEmpty) {
+      return const [];
+    }
+    final activeEmail = organizerEmail.trim().toLowerCase();
+    return _festivals
+        .where(
+          (f) =>
+              f.isApprovedByAdmin &&
+              f.ownerType == 'organizer' &&
+              (f.ownerEmail ?? '').trim().toLowerCase() == activeEmail,
+        )
+        .toList();
+  }
+
+  /// Strictly only pending approval festivals submitted by the currently signed-in organizer.
+  List<Festival> get myOrganizerPendingFestivals {
+    if (!isOrganizerAuthenticated || organizerEmail.trim().isEmpty) {
+      return const [];
+    }
+    final activeEmail = organizerEmail.trim().toLowerCase();
+    return _festivals
+        .where(
+          (f) =>
+              !f.isApprovedByAdmin &&
+              f.ownerType == 'organizer' &&
+              (f.ownerEmail ?? '').trim().toLowerCase() == activeEmail,
+        )
+        .toList();
+  }
+
+  /// Issued passes for THIS organizer's own published festivals, kept visible
+  /// until 23:59:59 on the last date of each event.
+  List<UserTicket> get activeOrganizerIssuedTickets {
+    if (!isOrganizerAuthenticated) return const [];
+    final myFestIds = myOrganizerPublishedFestivals.map((f) => f.id).toSet();
+    if (myFestIds.isEmpty) return const [];
+    final now = DateTime.now();
+    return _allTickets
+        .where((t) => myFestIds.contains(t.festivalId))
+        .map(_withLiveFestivalInfo)
+        .where((t) {
+          final end = FestivalDateUtils.parseDateRange(t.dates).end;
+          final cutoff = DateTime(end.year, end.month, end.day, 23, 59, 59);
+          return !now.isAfter(cutoff);
+        })
+        .toList();
+  }
+
+  /// All issued tickets across festivals (filtered to active organizer passes when organizer)
+  List<UserTicket> get allIssuedTickets => isOrganizerAuthenticated
+      ? activeOrganizerIssuedTickets
+      : List.unmodifiable(_allTickets);
 
   /// Tracks tickets checked in at the festival gate (`ticketId` -> check-in timestamp)
   final Map<String, DateTime> _checkedInTicketTimestamps = {};
@@ -560,95 +843,63 @@ class AppState extends ChangeNotifier {
   bool isTicketCheckedIn(String ticketId) =>
       _checkedInTicketTimestamps.containsKey(ticketId.toUpperCase());
 
-  /// Verifies and checks in a ticket QR / Code at the festival gate
-  ({bool valid, bool alreadyCheckedIn, UserTicket? ticket, String message}) verifyAndCheckInTicket(String rawInput) {
-    final cleaned = rawInput.trim().toUpperCase();
+  /// Real-time QR-only gate verification against the backend permanent access token.
+  Future<({
+    bool valid,
+    String status,
+    UserTicket? ticket,
+    DateTime? checkedInAt,
+    String message,
+  })> verifyTicketQrRealtime(String rawQrPayload) async {
+    final cleaned = rawQrPayload.trim();
     if (cleaned.isEmpty) {
       return (
         valid: false,
-        alreadyCheckedIn: false,
+        status: 'invalid',
         ticket: null,
-        message: 'Please scan a QR code or enter a Ticket ID.',
+        checkedInAt: null,
+        message: 'Empty QR code scanned.',
       );
     }
 
-    // Extract TKT-... pattern if scanned from a longer QR payload
-    final reg = RegExp(r'TKT-[A-Z0-9-]+');
-    final match = reg.firstMatch(cleaned);
-    final codeToLookup = match != null ? match.group(0)! : cleaned;
-
-    final existing = _allTickets.where(
-      (t) => t.ticketId.toUpperCase() == codeToLookup || t.securityHash.toUpperCase().contains(codeToLookup),
-    ).firstOrNull;
-
-    if (existing != null) {
-      final alreadyUsed = _checkedInTicketTimestamps.containsKey(existing.ticketId.toUpperCase());
-      if (alreadyUsed) {
-        final prevTime = _checkedInTicketTimestamps[existing.ticketId.toUpperCase()]!;
-        return (
-          valid: true,
-          alreadyCheckedIn: true,
-          ticket: existing,
-          message: '⚠️ Already Checked In at ${prevTime.hour.toString().padLeft(2, "0")}:${prevTime.minute.toString().padLeft(2, "0")} — ${existing.ownerName} (${existing.festivalName})',
+    final result = await ApiService.verifyTicketQr(cleaned);
+    if (result.ticket != null) {
+      final verifiedTicket = _withLiveFestivalInfo(result.ticket!);
+      final idx = _allTickets.indexWhere((t) => t.ticketId == verifiedTicket.ticketId);
+      if (idx != -1) {
+        _allTickets[idx] = verifiedTicket;
+      } else {
+        _allTickets.insert(0, verifiedTicket);
+      }
+      final ts = result.checkedInAt ?? verifiedTicket.checkedInAt;
+      if (ts != null) {
+        _checkedInTicketTimestamps[verifiedTicket.ticketId.toUpperCase()] = ts;
+      }
+      if (result.valid) {
+        _addAuditLog(
+          category: 'GATE_TICKET_CHECKIN',
+          actor: organizerEmail,
+          action:
+              'Verified QR access token for ${verifiedTicket.ticketId} (${verifiedTicket.ownerName}) at ${verifiedTicket.festivalName}.',
+          severity: 'INFO',
         );
       }
-
-      _checkedInTicketTimestamps[existing.ticketId.toUpperCase()] = DateTime.now();
-      _addAuditLog(
-        category: 'GATE_TICKET_CHECKIN',
-        actor: organizerEmail,
-        action: 'Verified & checked in ticket ${existing.ticketId} (${existing.ownerName}) for ${existing.festivalName}.',
-        severity: 'INFO',
-      );
       notifyListeners();
       return (
-        valid: true,
-        alreadyCheckedIn: false,
-        ticket: existing,
-        message: '✅ Valid Ticket! Checked in ${existing.ownerName} for ${existing.festivalName}.',
-      );
-    }
-
-    // Also accept any valid TKT- formatted QR pass scanned at the gate
-    if (codeToLookup.startsWith('TKT-') && codeToLookup.length >= 8) {
-      final alreadyUsed = _checkedInTicketTimestamps.containsKey(codeToLookup);
-      final dynamicTicket = UserTicket(
-        ticketId: codeToLookup,
-        festivalId: _festivals.first.id,
-        festivalName: _festivals.first.name,
-        dates: _festivals.first.dates,
-        city: _festivals.first.city,
-        ownerEmail: 'verified.guest@festivalbuddy.nl',
-        ownerName: 'Verified Festival Pass Holder',
-        purchasedAt: DateTime.now().subtract(const Duration(days: 1)),
-        securityHash: 'SHA256:${codeToLookup.hashCode.toRadixString(16)}',
-        includesFreeShuttlePass: true,
-        reusableCupTokenIncluded: true,
-      );
-      if (alreadyUsed) {
-        return (
-          valid: true,
-          alreadyCheckedIn: true,
-          ticket: dynamicTicket,
-          message: '⚠️ Pass $codeToLookup was already scanned and checked in!',
-        );
-      }
-      _allTickets.insert(0, dynamicTicket);
-      _checkedInTicketTimestamps[codeToLookup] = DateTime.now();
-      notifyListeners();
-      return (
-        valid: true,
-        alreadyCheckedIn: false,
-        ticket: dynamicTicket,
-        message: '✅ Valid QR Pass ($codeToLookup)! Visitor checked in at gate.',
+        valid: result.valid,
+        status: result.status,
+        ticket: verifiedTicket,
+        checkedInAt: ts,
+        message: result.message,
       );
     }
 
     return (
-      valid: false,
-      alreadyCheckedIn: false,
+      valid: result.valid,
+      status: result.status,
       ticket: null,
-      message: '❌ Invalid Ticket Code "$rawInput". No matching SHA-256 pass found.',
+      checkedInAt: result.checkedInAt,
+      message: result.message,
     );
   }
 
@@ -681,36 +932,6 @@ class AppState extends ChangeNotifier {
       role: UserRole.admin,
       logAudit: false,
     );
-
-    // Seed one ticket for visitor@fontys.nl and one for another user (to prove Ticket Isolation)
-    _allTickets.addAll([
-      UserTicket(
-        ticketId: 'TKT-GP-88412',
-        festivalId: 'fest_greenpulse',
-        festivalName: 'GreenPulse Open Air',
-        dates: '18–20 July 2027',
-        city: 'Eindhoven, NL',
-        ownerEmail: 'visitor@fontys.nl',
-        ownerName: 'Maruf (Festival Visitor)',
-        purchasedAt: now.subtract(const Duration(days: 3)),
-        securityHash: 'SHA256:9f86d081884c7d659a2feaa0c55ad015',
-        includesFreeShuttlePass: true,
-        reusableCupTokenIncluded: true,
-      ),
-      UserTicket(
-        ticketId: 'TKT-HB-10294',
-        festivalId: 'fest_neon_horizon',
-        festivalName: 'Horizon Beats Festival',
-        dates: '14–16 August 2027',
-        city: 'Rotterdam, NL',
-        ownerEmail: 'other.student@fontys.nl',
-        ownerName: 'Another Visitor (Isolated Account)',
-        purchasedAt: now.subtract(const Duration(days: 5)),
-        securityHash: 'SHA256:4b227777d4dd1fc61c6f884f48641d02',
-        includesFreeShuttlePass: false,
-        reusableCupTokenIncluded: true,
-      ),
-    ]);
 
     // Seed initial personal pins on GreenPulse map
     _personalPinsByFestival['fest_greenpulse'] = [
@@ -1110,19 +1331,7 @@ class AppState extends ChangeNotifier {
   }
 
   void logout() {
-    if (_currentUserEmail != null) {
-      _addAuditLog(
-        category: 'LOGOUT',
-        actor: _currentUserEmail!,
-        action: 'User signed out manually. Switched to Guest Mode.',
-        severity: 'INFO',
-      );
-    }
-    _currentUserEmail = null;
-    _activeRole = UserRole.guest;
-    _lastActivityTimestamp = null;
-    _savePersistedState();
-    notifyListeners();
+    signOutToGuest();
   }
 
   // Quick Role Switcher for Group Presentation Demo
@@ -1225,6 +1434,7 @@ class AppState extends ChangeNotifier {
     final idx = _festivals.indexWhere((f) => f.id == festivalId);
     if (idx != -1) {
       final removed = _festivals.removeAt(idx);
+      _lastFestivalMutationAt = DateTime.now();
       _favoriteFestivalIds.remove(festivalId);
       _allTickets.removeWhere((t) => t.festivalId == festivalId);
       _personalPinsByFestival.remove(festivalId);
@@ -1280,6 +1490,7 @@ class AppState extends ChangeNotifier {
         longitude: newLng,
       );
       _festivals[idx] = updated;
+      _lastFestivalMutationAt = DateTime.now();
 
       _addAuditLog(
         category: 'FESTIVAL_UPDATED',
@@ -1300,6 +1511,10 @@ class AppState extends ChangeNotifier {
       if (ecoCommitments != null) updateMap['ecoCommitments'] = ecoCommitments.toJson();
       if (isApprovedByAdmin != null) updateMap['isApprovedByAdmin'] = isApprovedByAdmin;
       if (bannerImagePath != null) updateMap['bannerImagePath'] = bannerImagePath;
+      if (shouldUpdateCoords) {
+        updateMap['latitude'] = newLat;
+        updateMap['longitude'] = newLng;
+      }
       ApiService.updateFestival(festivalId, updateMap);
       notifyListeners();
     }
@@ -1331,6 +1546,8 @@ class AppState extends ChangeNotifier {
   void dismissAnnouncement(String announcementId) {
     _dismissedAnnouncementIds.add(announcementId);
     _dismissedNotificationIds.add('ann_$announcementId');
+    _notifications.removeWhere((n) => n.id == 'ann_$announcementId');
+    _saveAccountScopedLocalState();
     notifyListeners();
   }
 
@@ -1339,16 +1556,24 @@ class AppState extends ChangeNotifier {
     if (notificationId.startsWith('ann_')) {
       _dismissedAnnouncementIds.add(notificationId.substring(4));
     }
+    _notifications.removeWhere((n) => n.id == notificationId);
+    _saveAccountScopedLocalState();
     notifyListeners();
   }
 
   void clearAllNotificationsForRole(String role) {
     for (final ann in _systemAnnouncements.where((a) => a.isActive)) {
       _dismissedAnnouncementIds.add(ann.id);
+      _dismissedNotificationIds.add('ann_${ann.id}');
     }
     for (final notif in _notifications.where((n) => n.targetRole == role || n.targetRole == 'all')) {
       _dismissedNotificationIds.add(notif.id);
+      if (notif.id.startsWith('ann_')) {
+        _dismissedAnnouncementIds.add(notif.id.substring(4));
+      }
     }
+    _notifications.removeWhere((n) => n.targetRole == role || n.targetRole == 'all');
+    _saveAccountScopedLocalState();
     notifyListeners();
   }
 
@@ -1581,6 +1806,7 @@ class AppState extends ChangeNotifier {
     } else {
       _favoriteFestivalIds.add(festivalId);
     }
+    _saveAccountScopedLocalState();
     notifyListeners();
   }
 
@@ -1648,14 +1874,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Buy Ticket (Simulated Checkout with Account Binding)
-  UserTicket purchaseTicketForCurrentUser(Festival festival) {
+  // Buy Ticket (Database-Persisted Checkout with Account Binding)
+  Future<UserTicket?> purchaseTicketForCurrentUser(Festival festival) async {
     recordUserActivity();
-    final email = _currentUserEmail ?? 'visitor@fontys.nl';
-    final name = currentUser?.name ?? 'Festival Visitor';
-    final ticket = UserTicket(
-      ticketId:
-          'TKT-${festival.id.substring(5, 8).toUpperCase()}-${10000 + Random().nextInt(89999)}',
+    if (!isLoggedIn ||
+        _currentUserEmail == null ||
+        _currentUserEmail!.trim().isEmpty ||
+        authSessionToken == null ||
+        authSessionToken!.isEmpty) {
+      return null;
+    }
+
+    final email = _currentUserEmail!.trim().toLowerCase();
+    final fallbackName = currentUser?.name ?? email.split('@').first;
+    final name = isOrganizerAuthenticated
+        ? organizerName
+        : (visitorName.trim().isNotEmpty && visitorName != 'Festival Visitor'
+            ? visitorName.trim()
+            : fallbackName);
+
+    final rawSlug = festival.id.replaceFirst('fest_', '').replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+    final prefix = rawSlug.length >= 3
+        ? rawSlug.substring(0, 3)
+        : rawSlug.padRight(3, 'X');
+
+    final draftTicket = UserTicket(
+      ticketId: 'TKT-$prefix-${10000 + Random().nextInt(89999)}',
       festivalId: festival.id,
       festivalName: festival.name,
       dates: festival.dates,
@@ -1669,7 +1913,15 @@ class AppState extends ChangeNotifier {
           festival.ecoCommitments.publicTransportIncluded,
       reusableCupTokenIncluded: festival.ecoCommitments.reusableCupsOnly,
     );
-    _allTickets.insert(0, ticket);
+
+    final savedTicket = await ApiService.createTicket(draftTicket);
+    if (savedTicket == null) {
+      return null;
+    }
+
+    _lastTicketMutationAt = DateTime.now();
+    _allTickets.removeWhere((t) => t.ticketId == savedTicket.ticketId);
+    _allTickets.insert(0, savedTicket);
 
     // Increment ticketsSoldInApp on the festival
     final index = _festivals.indexWhere((f) => f.id == festival.id);
@@ -1684,11 +1936,12 @@ class AppState extends ChangeNotifier {
       category: 'TICKET_ISSUED',
       actor: email,
       action:
-          'Issued account-bound ticket ${ticket.ticketId} for ${festival.name}.',
+          'Issued account-bound ticket ${savedTicket.ticketId} for ${festival.name}.',
       severity: 'INFO',
     );
+    await _saveAccountScopedLocalState();
     notifyListeners();
-    return ticket;
+    return savedTicket;
   }
 
   // Submit Report (Misleading Eco-Claim / Facility Issue / Unsafe Situation)
@@ -1778,7 +2031,7 @@ class AppState extends ChangeNotifier {
       venueAddress: sanitizeAndValidateInput(venueAddress, maxLength: 100),
       distanceKm: distanceKm,
       priceEur: priceEur,
-      ticketsSoldInApp: 1,
+      ticketsSoldInApp: 0,
       capacity: 2500,
       genres: genres,
       howToGetThere: sanitizeAndValidateInput(howToGetThere),
@@ -1789,6 +2042,8 @@ class AppState extends ChangeNotifier {
       primaryColor: primaryColor,
       secondaryColor: secondaryColor,
       isApprovedByAdmin: false, // Requirement 2: Newly published events start in Pending Approval state!
+      ownerType: 'organizer',
+      ownerEmail: organizerEmail.trim().toLowerCase(),
       latitude: resolvedLat,
       longitude: resolvedLng,
       coverImageLabel: coverImageLabel,
@@ -1941,6 +2196,11 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _cloudSyncPollTimer?.cancel();
+    _liveLocationTimer?.cancel();
+    for (final t in _chatLiveLocationTimers.values) {
+      t.cancel();
+    }
+    _chatLiveLocationTimers.clear();
     super.dispose();
   }
 
@@ -1986,19 +2246,109 @@ class AppState extends ChangeNotifier {
   // Device Location Service Toggle (Required for Pinning & Map)
   bool isDeviceLocationEnabled = true;
 
-  // Share My Location Toggle (Snapchat-style visibility to connected friends)
-  bool isSharingLocationWithFriends = true;
+  // Share My Location Toggle (Opt-in timed live GPS sharing with connected friends)
+  bool isSharingLocationWithFriends = false;
+  int? locationShareDurationMinutes = 30; // 15, 30, 60, or null (until stopped)
+  DateTime? locationShareExpiresAt;
+  Timer? _liveLocationTimer;
 
   void setVisitorAvatar(String? base64) {
+    _lastProfileMutationAt = DateTime.now();
     visitorAvatarBase64 = base64;
-    _savePersistedState();
+    if (isLoggedIn && authSessionToken != null && authSessionToken!.isNotEmpty) {
+      ApiService.updateVisitorProfile(
+        includeAvatar: true,
+        avatarBase64: base64,
+      );
+    }
+    _saveAccountScopedLocalState();
     notifyListeners();
   }
 
-  void setLocationSharingWithFriends(bool enabled) {
+  Future<void> setLocationSharingWithFriends(
+    bool enabled, {
+    int? durationMinutes,
+    bool updateDuration = false,
+  }) async {
     isSharingLocationWithFriends = enabled;
+    if (updateDuration) {
+      locationShareDurationMinutes = durationMinutes;
+    }
+    _liveLocationTimer?.cancel();
+    _liveLocationTimer = null;
+
+    if (!enabled) {
+      locationShareExpiresAt = null;
+      _savePersistedState();
+      notifyListeners();
+      if (isLoggedIn && authSessionToken != null && authSessionToken!.isNotEmpty) {
+        await ApiService.updateLiveLocation(isSharing: false);
+      }
+      return;
+    }
+
+    final dur = locationShareDurationMinutes;
+    locationShareExpiresAt =
+        dur != null ? DateTime.now().add(Duration(minutes: dur)) : null;
     _savePersistedState();
     notifyListeners();
+
+    await _pushLiveLocationTick(setDuration: true);
+    _liveLocationTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!isSharingLocationWithFriends || !isLoggedIn) {
+        _liveLocationTimer?.cancel();
+        _liveLocationTimer = null;
+        return;
+      }
+      if (locationShareExpiresAt != null &&
+          DateTime.now().isAfter(locationShareExpiresAt!)) {
+        await setLocationSharingWithFriends(false);
+        return;
+      }
+      await _pushLiveLocationTick(setDuration: false);
+    });
+  }
+
+  Future<void> _pushLiveLocationTick({required bool setDuration}) async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return;
+    }
+    double? lat;
+    double? lng;
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.whileInUse ||
+          perm == LocationPermission.always) {
+        final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+        lat = pos.latitude;
+        lng = pos.longitude;
+      }
+    } catch (_) {}
+
+    final remainingMinutes = setDuration
+        ? locationShareDurationMinutes
+        : (locationShareExpiresAt != null
+            ? max(1, locationShareExpiresAt!.difference(DateTime.now()).inMinutes + 1)
+            : null);
+
+    final res = await ApiService.updateLiveLocation(
+      isSharing: true,
+      latitude: lat,
+      longitude: lng,
+      durationMinutes: remainingMinutes,
+    );
+    if (res.ok && res.expiresAt != null && setDuration) {
+      locationShareExpiresAt = res.expiresAt;
+      notifyListeners();
+    }
   }
 
   void setDeviceLocationEnabled(bool enabled) {
@@ -2051,20 +2401,37 @@ class AppState extends ChangeNotifier {
     required String method,
     String? email,
     String? name,
+    bool skipBackendRegister = false,
   }) {
+    final targetEmail = (email != null && email.trim().isNotEmpty)
+        ? sanitizeAndValidateInput(email, maxLength: 80).toLowerCase()
+        : visitorEmail.trim().toLowerCase();
+    final switchedAccount =
+        targetEmail.isNotEmpty &&
+        _currentUserEmail?.trim().toLowerCase() != targetEmail;
+    if (switchedAccount) {
+      _resetAccountScopedMemoryState();
+    }
+
     isVisitorAuthenticated = true;
     isOrganizerAuthenticated = false;
     isProfileViewingOrganizer = false;
     visitorAuthMethod = method;
-    if (email != null && email.trim().isNotEmpty) {
-      visitorEmail = sanitizeAndValidateInput(email, maxLength: 80);
+    if (targetEmail.isNotEmpty) {
+      visitorEmail = targetEmail;
     }
     if (name != null && name.trim().isNotEmpty) {
       visitorName = sanitizeAndValidateInput(name, maxLength: 80);
+    } else if (visitorName.trim().isEmpty || visitorName == 'Festival Visitor') {
+      visitorName = visitorEmail.isNotEmpty
+          ? visitorEmail.split('@').first
+          : 'Festival Visitor';
     }
-    visitorUsername = _generateUniqueAvailableUsername(
-      name != null && name.trim().isNotEmpty ? name : visitorEmail,
-    );
+    if (visitorUsername.trim().isEmpty) {
+      visitorUsername = _generateUniqueAvailableUsername(
+        name != null && name.trim().isNotEmpty ? name : visitorEmail,
+      );
+    }
     _activeRole = UserRole.visitor;
     _currentUserEmail = visitorEmail;
 
@@ -2087,7 +2454,9 @@ class AppState extends ChangeNotifier {
     } else {
       _registeredVisitors.insert(0, visitorData);
     }
-    ApiService.registerVisitor(visitorData);
+    if (!skipBackendRegister) {
+      ApiService.registerVisitor(visitorData);
+    }
 
     _addAuditLog(
       category: 'VISITOR_REGISTERED',
@@ -2097,6 +2466,12 @@ class AppState extends ChangeNotifier {
     );
     _savePersistedState();
     notifyListeners();
+    if (switchedAccount) {
+      _loadAccountScopedLocalState(visitorEmail).then((_) {
+        notifyListeners();
+        refreshFromBackend();
+      });
+    }
   }
 
   void completeOrganizerLogin({
@@ -2104,12 +2479,18 @@ class AppState extends ChangeNotifier {
     required String email,
     String? name,
   }) {
-    final cleanEmail = sanitizeAndValidateInput(email, maxLength: 80);
+    final cleanEmail = sanitizeAndValidateInput(email, maxLength: 80).toLowerCase();
+    final targetEmail = cleanEmail.isNotEmpty ? cleanEmail : 'organizer@festivalbuddy.nl';
+    final switchedAccount = _currentUserEmail?.trim().toLowerCase() != targetEmail;
+    if (switchedAccount) {
+      _resetAccountScopedMemoryState();
+    }
+
     isOrganizerAuthenticated = true;
     isVisitorAuthenticated = false;
     isProfileViewingOrganizer = true;
     organizerAuthMethod = method;
-    organizerEmail = cleanEmail.isNotEmpty ? cleanEmail : 'organizer@festivalbuddy.nl';
+    organizerEmail = targetEmail;
     _activeRole = UserRole.organizer;
     _currentUserEmail = organizerEmail;
 
@@ -2161,6 +2542,12 @@ class AppState extends ChangeNotifier {
     );
     _savePersistedState();
     notifyListeners();
+    if (switchedAccount) {
+      _loadAccountScopedLocalState(organizerEmail).then((_) {
+        notifyListeners();
+        refreshFromBackend();
+      });
+    }
   }
 
   /// Formats a valid lowercase `[a-z0-9_]{3,30}` username for the Argon2id backend.
@@ -2192,7 +2579,9 @@ class AppState extends ChangeNotifier {
     }
 
     final role = (res.user!['role'] as String?) ?? 'visitor';
-    final returnedEmail = (res.user!['email'] as String?) ?? email.trim();
+    final returnedEmail = ((res.user!['email'] as String?) ?? email.trim())
+        .trim()
+        .toLowerCase();
     final returnedUsername = res.user!['username'] as String?;
 
     if (expectOrganizer && role != 'organizer' && role != 'admin') {
@@ -2204,25 +2593,34 @@ class AppState extends ChangeNotifier {
       return 'This account is registered as an Organizer. Switch to ORGANIZER above to log in.';
     }
 
+    _resetAccountScopedMemoryState();
+    _currentUserEmail = returnedEmail;
     authSessionToken = res.token;
     _syncApiAuthToken();
+    await _loadAccountScopedLocalState(returnedEmail);
+
     if (expectOrganizer) {
-      await refreshFromBackend();
       completeOrganizerLogin(
         method: 'Email & Password (Argon2id)',
         email: returnedEmail,
         name: returnedUsername,
       );
+      await refreshFromBackend();
     } else {
       completeVisitorSignIn(
         method: 'Email & Password (Argon2id)',
         email: returnedEmail,
+        skipBackendRegister: true,
       );
       if (returnedUsername != null && returnedUsername.isNotEmpty) {
         visitorUsername = '@$returnedUsername';
-        _savePersistedState();
-        notifyListeners();
       }
+      await refreshFromBackend();
+      if (visitorName.trim().isEmpty || visitorName == 'Festival Visitor') {
+        visitorName = returnedUsername ?? returnedEmail.split('@').first;
+      }
+      await _savePersistedState();
+      notifyListeners();
     }
     return null;
   }
@@ -2693,9 +3091,14 @@ class AppState extends ChangeNotifier {
     }
     isVisitorAuthenticated = false;
     isOrganizerAuthenticated = false;
+    isProfileViewingOrganizer = false;
+    organizerKvkVerification = null;
     _activeRole = UserRole.guest;
     _currentUserEmail = null;
+    _lastActivityTimestamp = null;
+    _resetAccountScopedMemoryState();
     _savePersistedState();
+    _loadAccountScopedLocalState('guest').then((_) => notifyListeners());
     notifyListeners();
   }
 
@@ -2743,253 +3146,299 @@ class AppState extends ChangeNotifier {
   }
 
   // ============================================================================
-  // 4. FRIENDS, 1-ON-1 CHAT, GROUPS & LIVE LOCATION SHARING
+  // 4. FRIENDS, 1-ON-1 CHAT, GROUPS & LIVE LOCATION SHARING (DB-BACKED)
   // ============================================================================
   final List<BuddyFriend> _buddyUsers = [];
   final Map<String, List<ChatMessage>> _directMessages = {};
   final List<FriendGroup> _friendGroups = [];
-  String? mySharedLiveLocation = 'Kinetic Mainstage • Eindhoven';
+  String? mySharedLiveLocation;
 
   List<BuddyFriend> get allBuddyUsers => List.unmodifiable(_buddyUsers);
   List<BuddyFriend> get myFriends =>
       _buddyUsers.where((u) => u.isAddedFriend).toList();
-  List<BuddyFriend> get suggestedUsersToAdd =>
-      _buddyUsers.where((u) => !u.isAddedFriend).toList();
-  List<FriendGroup> get friendGroups => List.unmodifiable(_friendGroups);
+  List<BuddyFriend> get liveLocationFriends =>
+      _buddyUsers.where((u) => u.isAddedFriend && u.isLocationLive).toList();
+  List<BuddyFriend> get suggestedUsersToAdd => const [];
+  List<FriendGroup> get friendGroups =>
+      _friendGroups.where((g) => !g.isDirect).toList();
+  List<FriendGroup> get allChatThreads => List.unmodifiable(_friendGroups);
 
-  void _seedSocialFriendsAndGroups() {
-    final now = DateTime.now();
-    _buddyUsers.addAll([
-      BuddyFriend(
-        id: 'usr_burdzhu',
-        name: 'Burdzhu',
-        username: '@burdzhu_fest',
-        avatarColor: const Color(0xFFFF2E93),
-        statusText: 'At GreenPulse Open Air 🎶',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.4518,
-        longitude: 5.4572,
-        venueX: 0.30,
-        venueY: 0.28,
-      ),
-      BuddyFriend(
-        id: 'usr_yusuf',
-        name: 'Yusuf',
-        username: '@yusuf_beats',
-        avatarColor: const Color(0xFF00E5FF),
-        statusText: 'Heading to Neon Forest Stage',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.4480,
-        longitude: 5.4610,
-        venueX: 0.58,
-        venueY: 0.80,
-      ),
-      BuddyFriend(
-        id: 'usr_priya',
-        name: 'Priya',
-        username: '@priya_vibes',
-        avatarColor: const Color(0xFFA855F7),
-        statusText: 'Chilling at Sunset Sessions ✨',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.5612,
-        longitude: 5.0770,
-        venueX: 0.68,
-        venueY: 0.36,
-      ),
-      BuddyFriend(
-        id: 'usr_filip',
-        name: 'Filip',
-        username: '@filip_live',
-        avatarColor: const Color(0xFF10B981),
-        statusText: 'Ready for Horizon Beats!',
-        isAddedFriend: true,
-        sharedLocation: null,
-        latitude: 51.8870,
-        longitude: 4.4895,
-        venueX: 0.78,
-        venueY: 0.56,
-      ),
+  int get totalUnreadChatCount =>
+      _friendGroups.fold<int>(0, (sum, g) => sum + g.unreadCount);
+
+  FriendGroup? directChatForFriend(String friendEmail) {
+    final lower = friendEmail.trim().toLowerCase();
+    return _friendGroups
+        .where((g) => g.isDirect && g.otherUserEmail?.toLowerCase() == lower)
+        .firstOrNull;
+  }
+
+  final Map<String, String> _lastNotifiedGroupMessageKey = {};
+  bool _hasSeededChatNotificationBaseline = false;
+
+  Future<void> markGroupAsRead(String groupId) async {
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group != null && group.unreadCount > 0) {
+      group.unreadCount = 0;
+      notifyListeners();
+    }
+    await ApiService.markGroupRead(groupId);
+  }
+
+  Future<void> refreshSocialState() async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return;
+    }
+    final activeToken = authSessionToken;
+    final existingMsgs = {
+      for (final g in _friendGroups) g.id: List<ChatMessage>.from(g.messages),
+    };
+    final results = await Future.wait([
+      ApiService.fetchFriends(),
+      ApiService.fetchChatGroups(existingMessagesByGroup: existingMsgs),
     ]);
+    if (authSessionToken != activeToken) return;
 
-    _directMessages['usr_burdzhu'] = [
-      ChatMessage(
-        id: 'm1',
-        senderName: 'Burdzhu',
-        isMe: false,
-        text: 'Hey! Are you near the Mainstage yet?',
-        timestamp: now.subtract(const Duration(minutes: 12)),
-      ),
-      ChatMessage(
-        id: 'm2',
-        senderName: 'Burdzhu',
-        isMe: false,
-        text: 'Sharing my live spot so you can find us:',
-        timestamp: now.subtract(const Duration(minutes: 10)),
-        sharedLocationLabel: '📍 Near Solar Mainstage • 80m away',
-      ),
-    ];
+    final fetchedFriends = results[0] as List<BuddyFriend>?;
+    final fetchedGroups = results[1] as List<FriendGroup>?;
 
-    _directMessages['usr_yusuf'] = [
-      ChatMessage(
-        id: 'm3',
-        senderName: 'Yusuf',
-        isMe: false,
-        text: 'Just parked my bike at North Gate! Meet at Water Bar #1?',
-        timestamp: now.subtract(const Duration(minutes: 18)),
-      ),
-    ];
+    if (fetchedFriends != null) {
+      _buddyUsers
+        ..clear()
+        ..addAll(fetchedFriends);
+    }
+    if (fetchedGroups != null) {
+      if (_hasSeededChatNotificationBaseline) {
+        for (final g in fetchedGroups) {
+          final msgKey = '${g.lastMessageAt?.toIso8601String() ?? ""}|${g.lastMessageText ?? ""}';
+          final prevKey = _lastNotifiedGroupMessageKey[g.id];
+          if (g.unreadCount > 0 &&
+              !g.lastMessageIsMe &&
+              g.lastMessageText != null &&
+              g.lastMessageText!.isNotEmpty &&
+              prevKey != msgKey) {
+            _lastNotifiedGroupMessageKey[g.id] = msgKey;
+            final title = g.isDirect
+                ? g.name
+                : '${g.name} • ${g.lastMessageSender ?? "New message"}';
+            LocalNotificationService.instance.showNotification(
+              id: ('chat_${g.id}_$msgKey').hashCode & 0x7fffffff,
+              title: title,
+              body: g.lastMessageText!,
+            );
+          } else if (prevKey == null) {
+            _lastNotifiedGroupMessageKey[g.id] = msgKey;
+          }
+        }
+      } else {
+        for (final g in fetchedGroups) {
+          _lastNotifiedGroupMessageKey[g.id] =
+              '${g.lastMessageAt?.toIso8601String() ?? ""}|${g.lastMessageText ?? ""}';
+        }
+        _hasSeededChatNotificationBaseline = true;
+      }
 
-    _friendGroups.add(
-      FriendGroup(
-        id: 'grp_fontys_squad',
-        name: 'Fontys Festival Squad 🔥',
-        memberIds: ['usr_burdzhu', 'usr_yusuf', 'usr_priya', 'usr_filip'],
-        messages: [
-          ChatMessage(
-            id: 'gm1',
-            senderName: 'Priya',
-            isMe: false,
-            text: 'Everyone ready for Aurora Pulse at 18:00?',
-            timestamp: now.subtract(const Duration(minutes: 25)),
-          ),
-          ChatMessage(
-            id: 'gm2',
-            senderName: 'Filip',
-            isMe: false,
-            text: 'Dropped our group meetup pin by the Freshwater Bar!',
-            timestamp: now.subtract(const Duration(minutes: 20)),
-            sharedLocationLabel: '📍 Group Pin: Mainstage Water Bar #1',
-          ),
-        ],
-      ),
-    );
-  }
-
-  void addFriendById(String userId) {
-    final idx = _buddyUsers.indexWhere((u) => u.id == userId);
-    if (idx == -1) return;
-    _buddyUsers[idx].isAddedFriend = true;
-    _buddyUsers[idx].sharedLocation = 'GreenPulse Grounds • 150m away';
-    _directMessages.putIfAbsent(
-      userId,
-      () => [
-        ChatMessage(
-          id: 'init_${DateTime.now().millisecondsSinceEpoch}',
-          senderName: _buddyUsers[idx].name,
-          isMe: false,
-          text: 'Hey! Awesome to connect on Festival Buddy 🎉',
-          timestamp: DateTime.now(),
-        ),
-      ],
-    );
-    notifyListeners();
-  }
-
-  BuddyFriend addCustomFriendByUsername(String rawHandleOrName) {
-    final clean = sanitizeAndValidateInput(rawHandleOrName, maxLength: 40);
-    final newFriend = BuddyFriend(
-      id: 'usr_${DateTime.now().millisecondsSinceEpoch}',
-      name: clean.startsWith('@') ? clean.substring(1) : clean,
-      username: clean.startsWith('@')
-          ? clean.toLowerCase()
-          : '@${clean.toLowerCase().replaceAll(" ", "_")}',
-      avatarColor: const Color(0xFFFF2E93),
-      statusText: 'Connected on Festival Buddy ✨',
-      isAddedFriend: true,
-      sharedLocation: 'Main Entrance Gate • 95m away',
-    );
-    _buddyUsers.insert(0, newFriend);
-    _directMessages[newFriend.id] = [
-      ChatMessage(
-        id: 'welcome_${newFriend.id}',
-        senderName: newFriend.name,
-        isMe: false,
-        text: 'Hey! Added you back on Festival Buddy 🙌',
-        timestamp: DateTime.now(),
-      ),
-    ];
-    notifyListeners();
-    return newFriend;
-  }
-
-  List<ChatMessage> getDirectMessages(String friendId) {
-    return List.unmodifiable(_directMessages[friendId] ?? const []);
-  }
-
-  void sendDirectMessage({
-    required String friendId,
-    required String text,
-    String? sharedLocationLabel,
-  }) {
-    final cleanText = sanitizeAndValidateInput(text, maxLength: 240);
-    if (cleanText.isEmpty && sharedLocationLabel == null) return;
-    final list = _directMessages.putIfAbsent(friendId, () => []);
-    list.add(
-      ChatMessage(
-        id: 'dm_${DateTime.now().millisecondsSinceEpoch}',
-        senderName: visitorName,
-        isMe: true,
-        text: cleanText,
-        timestamp: DateTime.now(),
-        sharedLocationLabel: sharedLocationLabel,
-      ),
-    );
-    if (sharedLocationLabel != null) {
-      mySharedLiveLocation = sharedLocationLabel;
+      _friendGroups
+        ..clear()
+        ..addAll(fetchedGroups);
     }
     notifyListeners();
   }
 
-  FriendGroup createFriendGroup({
+  Future<void> refreshGroupMessages(String groupId) async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return;
+    }
+    final msgs = await ApiService.fetchGroupMessages(groupId);
+    if (msgs == null) return;
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group == null) return;
+    group.messages
+      ..clear()
+      ..addAll(msgs);
+    notifyListeners();
+  }
+
+  Future<({bool ok, String? qrPayload, DateTime? expiresAt, String? error})>
+      generateFriendQrToken() async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return (
+        ok: false,
+        qrPayload: null,
+        expiresAt: null,
+        error: 'Please sign in with a verified account first.',
+      );
+    }
+    return ApiService.generateFriendQrToken();
+  }
+
+  Future<({bool ok, BuddyFriend? friend, String? error})> connectFriendByQr(
+    String qrPayload,
+  ) async {
+    if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+      return (
+        ok: false,
+        friend: null,
+        error: 'Please sign in with a verified account first.',
+      );
+    }
+    final res = await ApiService.connectFriendByQr(qrPayload);
+    if (res.ok && res.friend != null) {
+      await refreshSocialState();
+    }
+    return res;
+  }
+
+  Future<bool> removeFriend(String friendEmail) async {
+    final ok = await ApiService.removeFriend(friendEmail);
+    if (ok) {
+      final lower = friendEmail.trim().toLowerCase();
+      _buddyUsers.removeWhere((f) => f.email.toLowerCase() == lower);
+      _friendGroups.removeWhere(
+        (g) => g.isDirect && (g.otherUserEmail?.toLowerCase() == lower),
+      );
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<FriendGroup?> openOrCreateDirectChat(String friendEmail) async {
+    final dm = await ApiService.openDirectChat(friendEmail);
+    if (dm == null) return null;
+    final idx = _friendGroups.indexWhere((g) => g.id == dm.id);
+    if (idx == -1) {
+      _friendGroups.insert(0, dm);
+    }
+    await refreshGroupMessages(dm.id);
+    notifyListeners();
+    return _friendGroups.where((g) => g.id == dm.id).firstOrNull ?? dm;
+  }
+
+  Future<FriendGroup?> createFriendGroup({
     required String groupName,
     required List<String> memberIds,
-  }) {
+  }) async {
     final cleanName = sanitizeAndValidateInput(groupName, maxLength: 50);
-    final group = FriendGroup(
-      id: 'grp_${DateTime.now().millisecondsSinceEpoch}',
-      name: cleanName.isEmpty ? 'Festival Crew 🔥' : cleanName,
-      memberIds: memberIds,
-      messages: [
-        ChatMessage(
-          id: 'g_init_${DateTime.now().millisecondsSinceEpoch}',
-          senderName: visitorName,
-          isMe: true,
-          text: 'Created group "$cleanName" — share your live pins here!',
-          timestamp: DateTime.now(),
-        ),
-      ],
+    if (cleanName.isEmpty) return null;
+    final group = await ApiService.createChatGroup(
+      name: cleanName,
+      memberEmails: memberIds,
     );
+    if (group == null) return null;
     _friendGroups.insert(0, group);
     notifyListeners();
     return group;
   }
 
-  void sendGroupMessage({
+  Future<bool> leaveFriendGroup(String groupId) async {
+    final ok = await ApiService.leaveChatGroup(groupId);
+    if (ok) {
+      _friendGroups.removeWhere((g) => g.id == groupId);
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  final Map<String, Timer> _chatLiveLocationTimers = {};
+
+  Future<ChatMessage?> startChatLiveLocation({
+    required String groupId,
+    required double latitude,
+    required double longitude,
+    required int? durationMinutes,
+    required String durationLabel,
+    String caption = '',
+  }) async {
+    final saved = await ApiService.sendSocialMessage(
+      groupId,
+      text: sanitizeAndValidateInput(caption, maxLength: 300),
+      sharedLocationLabel: 'Live location • $durationLabel',
+      latitude: latitude,
+      longitude: longitude,
+      isLiveLocation: true,
+      durationMinutes: durationMinutes,
+      liveDurationLabel: durationLabel,
+    );
+    if (saved == null) return null;
+
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group != null) {
+      group.messages.add(saved);
+    }
+    notifyListeners();
+
+    final msgId = saved.id;
+    final expiresAt = saved.liveExpiresAt;
+    _chatLiveLocationTimers[msgId]?.cancel();
+    _chatLiveLocationTimers[msgId] = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) async {
+        if (!isLoggedIn || authSessionToken == null || authSessionToken!.isEmpty) {
+          _chatLiveLocationTimers.remove(msgId)?.cancel();
+          return;
+        }
+        if (expiresAt != null && DateTime.now().isAfter(expiresAt)) {
+          await stopChatLiveLocation(groupId: groupId, messageId: msgId);
+          return;
+        }
+        try {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 6),
+            ),
+          );
+          await ApiService.updateMessageLiveLocation(
+            groupId: groupId,
+            messageId: msgId,
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+          );
+        } catch (_) {}
+      },
+    );
+    return saved;
+  }
+
+  Future<bool> stopChatLiveLocation({
+    required String groupId,
+    required String messageId,
+  }) async {
+    _chatLiveLocationTimers.remove(messageId)?.cancel();
+    final ok = await ApiService.stopMessageLiveLocation(
+      groupId: groupId,
+      messageId: messageId,
+    );
+    await refreshGroupMessages(groupId);
+    return ok;
+  }
+
+  Future<bool> sendGroupMessage({
     required String groupId,
     required String text,
     String? sharedLocationLabel,
-  }) {
-    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
-    if (group == null) return;
-    final cleanText = sanitizeAndValidateInput(text, maxLength: 240);
-    if (cleanText.isEmpty && sharedLocationLabel == null) return;
-    group.messages.add(
-      ChatMessage(
-        id: 'gm_${DateTime.now().millisecondsSinceEpoch}',
-        senderName: visitorName,
-        isMe: true,
-        text: cleanText,
-        timestamp: DateTime.now(),
-        sharedLocationLabel: sharedLocationLabel,
-      ),
+    double? latitude,
+    double? longitude,
+  }) async {
+    final cleanText = sanitizeAndValidateInput(text, maxLength: 500);
+    if (cleanText.isEmpty && sharedLocationLabel == null) return false;
+    final saved = await ApiService.sendSocialMessage(
+      groupId,
+      text: cleanText,
+      sharedLocationLabel: sharedLocationLabel,
+      latitude: latitude,
+      longitude: longitude,
     );
+    if (saved == null) return false;
+    final group = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+    if (group != null) {
+      group.messages.add(saved);
+    }
     if (sharedLocationLabel != null) {
       mySharedLiveLocation = sharedLocationLabel;
     }
     notifyListeners();
+    return true;
   }
 
   // Admin: Legacy Approve or Remove Festival / Resolve Report

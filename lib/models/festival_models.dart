@@ -302,8 +302,12 @@ class Festival {
     required this.primaryColor,
     required this.secondaryColor,
     this.isApprovedByAdmin = true,
+    this.ownerType = 'admin',
+    this.ownerEmail,
     this.latitude = 51.4416,
     this.longitude = 5.4697,
+    this.areaRadiusMeters = 350.0,
+    this.isNightFestival = false,
     this.coverImageLabel = 'Neon Laser Mainstage Cover',
     this.coverIcon = Icons.wb_iridescent_rounded,
     this.bannerImagePath,
@@ -336,8 +340,12 @@ class Festival {
   final Color primaryColor;
   final Color secondaryColor;
   final bool isApprovedByAdmin;
+  final String ownerType;
+  final String? ownerEmail;
   final double latitude;
   final double longitude;
+  final double areaRadiusMeters;
+  final bool isNightFestival;
   final String coverImageLabel;
   final IconData coverIcon;
   final String? bannerImagePath; // Local file path or asset URI for custom uploaded banner
@@ -364,8 +372,12 @@ class Festival {
     String? festivalTransportOffer,
     String? organizerName,
     bool? isApprovedByAdmin,
+    String? ownerType,
+    String? ownerEmail,
     double? latitude,
     double? longitude,
+    double? areaRadiusMeters,
+    bool? isNightFestival,
     EcoCommitments? ecoCommitments,
     String? coverImageLabel,
     IconData? coverIcon,
@@ -400,8 +412,12 @@ class Festival {
       primaryColor: primaryColor,
       secondaryColor: secondaryColor,
       isApprovedByAdmin: isApprovedByAdmin ?? this.isApprovedByAdmin,
+      ownerType: ownerType ?? this.ownerType,
+      ownerEmail: ownerEmail ?? this.ownerEmail,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
+      areaRadiusMeters: areaRadiusMeters ?? this.areaRadiusMeters,
+      isNightFestival: isNightFestival ?? this.isNightFestival,
       coverImageLabel: coverImageLabel ?? this.coverImageLabel,
       coverIcon: coverIcon ?? this.coverIcon,
       bannerImagePath: bannerImagePath ?? this.bannerImagePath,
@@ -436,8 +452,12 @@ class Festival {
       'primaryColor': primaryColor.toARGB32(),
       'secondaryColor': secondaryColor.toARGB32(),
       'isApprovedByAdmin': isApprovedByAdmin,
+      'ownerType': ownerType,
+      'ownerEmail': ownerEmail,
       'latitude': latitude,
       'longitude': longitude,
+      'areaRadiusMeters': areaRadiusMeters,
+      'isNightFestival': isNightFestival,
       'coverImageLabel': coverImageLabel,
       'coverIconCodePoint': coverIcon.codePoint,
       'bannerImagePath': bannerImagePath,
@@ -481,8 +501,28 @@ class Festival {
       primaryColor: Color(json['primaryColor'] as int? ?? 0xFF7C3AED),
       secondaryColor: Color(json['secondaryColor'] as int? ?? 0xFFFF2E93),
       isApprovedByAdmin: json['isApprovedByAdmin'] as bool? ?? true,
+      ownerType: (json['ownerType'] as String?)?.trim().isNotEmpty == true
+          ? (json['ownerType'] as String).trim().toLowerCase()
+          : 'admin',
+      ownerEmail: (json['ownerEmail'] as String?)?.trim().isNotEmpty == true
+          ? (json['ownerEmail'] as String).trim().toLowerCase()
+          : null,
       latitude: (json['latitude'] as num?)?.toDouble() ?? 51.4416,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 5.4697,
+      areaRadiusMeters: (json['areaRadiusMeters'] as num?)?.toDouble() ??
+          _defaultDemoRadius(
+            json['id'] as String? ?? '',
+            json['capacity'] as int? ?? 5000,
+          ),
+      isNightFestival: json['isNightFestival'] as bool? ??
+          _inferNightFestival(
+            json['name'] as String? ?? '',
+            json['categoryLabel'] as String? ?? '',
+            (json['genres'] as List<dynamic>?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const [],
+          ),
       coverImageLabel: json['coverImageLabel'] as String? ?? 'Custom Cover',
       coverIcon: Icons.wb_iridescent_rounded,
       bannerImagePath: json['bannerImagePath'] as String?,
@@ -519,6 +559,143 @@ class Festival {
       ],
     );
   }
+
+  static double _defaultDemoRadius(String id, int capacity) {
+    final base = capacity >= 15000
+        ? 480.0
+        : capacity >= 8000
+            ? 380.0
+            : 280.0;
+    final jitter = (id.hashCode.abs() % 5) * 25.0;
+    return base + jitter;
+  }
+
+  static bool _inferNightFestival(
+    String name,
+    String category,
+    List<String> genres,
+  ) {
+    final text = '$name $category ${genres.join(' ')}'.toLowerCase();
+    const nightKeywords = [
+      'night',
+      'rave',
+      'techno',
+      'edm',
+      'electronic',
+      'club',
+      'neon',
+      'after',
+      'rock',
+      'laser',
+    ];
+    return nightKeywords.any(text.contains);
+  }
+
+  /// Ensures every published festival has demo Water Refill Spots,
+  /// Garbage / Recycling Cans, Stage, and First Aid inside its circular area.
+  List<MapPinPoint> get effectiveMapPins {
+    final pins = List<MapPinPoint>.from(mapPins);
+    final seed = id.hashCode.abs();
+    final rot = (seed % 4) * 0.04;
+
+    final waterCount =
+        pins.where((p) => p.category == MapPinCategory.water).length;
+    if (waterCount < 3) {
+      final demoWater = [
+        MapPinPoint(
+          id: '${id}_water_n',
+          title: 'Free Water Bar North',
+          category: MapPinCategory.water,
+          x: 0.34 + rot,
+          y: 0.28,
+          subtitle: 'Chilled tap water refill station',
+        ),
+        MapPinPoint(
+          id: '${id}_water_e',
+          title: 'Free Water Bar East',
+          category: MapPinCategory.water,
+          x: 0.72,
+          y: 0.44 + rot,
+          subtitle: 'Free reusable bottle & cup refills',
+        ),
+        MapPinPoint(
+          id: '${id}_water_sw',
+          title: 'Free Water Point South',
+          category: MapPinCategory.water,
+          x: 0.38,
+          y: 0.72 - rot,
+          subtitle: 'Zero-queue drinking water taps',
+        ),
+      ];
+      for (final w in demoWater) {
+        if (pins.where((p) => p.category == MapPinCategory.water).length >= 3) {
+          break;
+        }
+        pins.add(w);
+      }
+    }
+
+    final garbageCount =
+        pins.where((p) => p.category == MapPinCategory.recycling).length;
+    if (garbageCount < 4) {
+      final demoBins = [
+        MapPinPoint(
+          id: '${id}_bin_nw',
+          title: 'Eco Garbage & Recycling #1',
+          category: MapPinCategory.recycling,
+          x: 0.26,
+          y: 0.42 + rot,
+          subtitle: 'Cups, plastic & general waste bins',
+        ),
+        MapPinPoint(
+          id: '${id}_bin_ne',
+          title: 'Eco Garbage & Recycling #2',
+          category: MapPinCategory.recycling,
+          x: 0.66 - rot,
+          y: 0.28,
+          subtitle: 'Cup deposit return & recycling bins',
+        ),
+        MapPinPoint(
+          id: '${id}_bin_se',
+          title: 'Eco Garbage & Recycling #3',
+          category: MapPinCategory.recycling,
+          x: 0.68,
+          y: 0.68 - rot,
+          subtitle: 'Sorted waste & compost station',
+        ),
+        MapPinPoint(
+          id: '${id}_bin_s',
+          title: 'Eco Garbage & Recycling #4',
+          category: MapPinCategory.recycling,
+          x: 0.50 + rot,
+          y: 0.76,
+          subtitle: 'Main exit garbage & cup drop-off',
+        ),
+      ];
+      for (final b in demoBins) {
+        if (pins.where((p) => p.category == MapPinCategory.recycling).length >=
+            4) {
+          break;
+        }
+        pins.add(b);
+      }
+    }
+
+    if (!pins.any((p) => p.category == MapPinCategory.stage)) {
+      pins.add(
+        MapPinPoint(
+          id: '${id}_main_stage',
+          title: '$name Main Stage',
+          category: MapPinCategory.stage,
+          x: 0.50,
+          y: 0.46,
+          subtitle: 'Primary festival stage & sound arena',
+        ),
+      );
+    }
+
+    return pins;
+  }
 }
 
 class RecommendationResult {
@@ -550,8 +727,10 @@ class UserTicket {
     required this.ownerName,
     required this.purchasedAt,
     required this.securityHash,
+    this.accessToken = '',
     required this.includesFreeShuttlePass,
     required this.reusableCupTokenIncluded,
+    this.checkedInAt,
   });
 
   final String ticketId;
@@ -563,8 +742,84 @@ class UserTicket {
   final String ownerName;
   final DateTime purchasedAt;
   final String securityHash;
+  final String accessToken;
   final bool includesFreeShuttlePass;
   final bool reusableCupTokenIncluded;
+  final DateTime? checkedInAt;
+
+  /// Permanent non-expiring QR code payload scanned by the organizer gate scanner.
+  String get qrPayload {
+    final token = accessToken.trim().isNotEmpty ? accessToken.trim() : securityHash.trim();
+    return 'festivalbuddy://ticket/$token';
+  }
+
+  UserTicket copyWith({
+    String? festivalName,
+    String? dates,
+    String? city,
+    String? ownerName,
+    String? accessToken,
+    DateTime? checkedInAt,
+  }) {
+    return UserTicket(
+      ticketId: ticketId,
+      festivalId: festivalId,
+      festivalName: festivalName ?? this.festivalName,
+      dates: dates ?? this.dates,
+      city: city ?? this.city,
+      ownerEmail: ownerEmail,
+      ownerName: ownerName ?? this.ownerName,
+      purchasedAt: purchasedAt,
+      securityHash: securityHash,
+      accessToken: accessToken ?? this.accessToken,
+      includesFreeShuttlePass: includesFreeShuttlePass,
+      reusableCupTokenIncluded: reusableCupTokenIncluded,
+      checkedInAt: checkedInAt ?? this.checkedInAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'ticketId': ticketId,
+      'festivalId': festivalId,
+      'festivalName': festivalName,
+      'dates': dates,
+      'city': city,
+      'ownerEmail': ownerEmail,
+      'ownerName': ownerName,
+      'purchasedAt': purchasedAt.toIso8601String(),
+      'securityHash': securityHash,
+      'accessToken': accessToken,
+      'includesFreeShuttlePass': includesFreeShuttlePass,
+      'reusableCupTokenIncluded': reusableCupTokenIncluded,
+      'checkedInAt': checkedInAt?.toIso8601String(),
+    };
+  }
+
+  factory UserTicket.fromJson(Map<String, dynamic> json) {
+    final rawShuttle = json['includesFreeShuttlePass'];
+    final rawCup = json['reusableCupTokenIncluded'];
+    final rawCheckedIn = json['checkedInAt'] as String?;
+    return UserTicket(
+      ticketId: json['ticketId'] as String,
+      festivalId: json['festivalId'] as String,
+      festivalName: json['festivalName'] as String? ?? 'Festival',
+      dates: json['dates'] as String? ?? 'Summer 2027',
+      city: json['city'] as String? ?? 'Netherlands',
+      ownerEmail: json['ownerEmail'] as String? ?? '',
+      ownerName: json['ownerName'] as String? ?? 'Festival Visitor',
+      purchasedAt: json['purchasedAt'] != null
+          ? (DateTime.tryParse(json['purchasedAt'] as String) ?? DateTime.now())
+          : DateTime.now(),
+      securityHash: json['securityHash'] as String? ?? '',
+      accessToken: (json['accessToken'] as String?) ?? '',
+      includesFreeShuttlePass: rawShuttle == true || rawShuttle == 1,
+      reusableCupTokenIncluded: rawCup == null ? true : (rawCup == true || rawCup == 1),
+      checkedInAt: rawCheckedIn != null && rawCheckedIn.isNotEmpty
+          ? DateTime.tryParse(rawCheckedIn)
+          : null,
+    );
+  }
 }
 
 class FacilityOrClaimReport {
@@ -628,25 +883,76 @@ class BuddyFriend {
     required this.username,
     required this.avatarColor,
     required this.statusText,
+    this.email = '',
+    this.avatarBase64,
     this.isAddedFriend = true,
+    this.isLocationLive = false,
     this.sharedLocation,
     this.latitude = 51.4510,
     this.longitude = 5.4565,
+    this.locationUpdatedAt,
+    this.locationExpiresAt,
     this.venueX = 0.38,
     this.venueY = 0.30,
   });
 
   final String id;
+  final String email;
   final String name;
   final String username;
+  final String? avatarBase64;
   final Color avatarColor;
   final String statusText;
   bool isAddedFriend;
+  final bool isLocationLive;
   String? sharedLocation;
   final double latitude;
   final double longitude;
+  final DateTime? locationUpdatedAt;
+  final DateTime? locationExpiresAt;
   final double venueX;
   final double venueY;
+
+  factory BuddyFriend.fromJson(Map<String, dynamic> json) {
+    final email = (json['email'] as String? ?? json['id'] as String? ?? '').trim().toLowerCase();
+    final name = (json['name'] as String? ?? email.split('@').first).trim();
+    final rawUsername = (json['username'] as String? ?? '@${email.split('@').first}').trim();
+    final isLive = json['isLocationLive'] == true || json['isLocationLive'] == 1;
+    final lat = (json['latitude'] as num?)?.toDouble() ?? 51.4510;
+    final lng = (json['longitude'] as num?)?.toDouble() ?? 5.4565;
+    final updatedAt = json['locationUpdatedAt'] != null
+        ? DateTime.tryParse(json['locationUpdatedAt'] as String)
+        : null;
+    final expiresAt = json['locationExpiresAt'] != null
+        ? DateTime.tryParse(json['locationExpiresAt'] as String)
+        : null;
+
+    const palette = [
+      Color(0xFFFF2E93),
+      Color(0xFF00E5FF),
+      Color(0xFF7C3AED),
+      Color(0xFF10B981),
+      Color(0xFFF59E0B),
+    ];
+    final color = palette[email.hashCode.abs() % palette.length];
+
+    return BuddyFriend(
+      id: email,
+      email: email,
+      name: name.isNotEmpty ? name : email.split('@').first,
+      username: rawUsername.startsWith('@') ? rawUsername : '@$rawUsername',
+      avatarBase64: json['avatarBase64'] as String?,
+      avatarColor: color,
+      statusText: isLive ? 'Sharing live location' : 'Connected via QR',
+      isAddedFriend: true,
+      isLocationLive: isLive,
+      sharedLocation: isLive ? 'Live GPS (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})' : null,
+      latitude: lat,
+      longitude: lng,
+      locationUpdatedAt: updatedAt,
+      locationExpiresAt: expiresAt,
+    );
+  }
 }
 
 class ChatMessage {
@@ -656,15 +962,68 @@ class ChatMessage {
     required this.isMe,
     required this.text,
     required this.timestamp,
+    this.senderEmail = '',
     this.sharedLocationLabel,
+    this.latitude,
+    this.longitude,
+    this.isLiveLocation = false,
+    this.isLiveActive = false,
+    this.liveExpiresAt,
+    this.liveStoppedAt,
+    this.liveDurationLabel,
   });
 
   final String id;
+  final String senderEmail;
   final String senderName;
   final bool isMe;
   final String text;
   final DateTime timestamp;
   final String? sharedLocationLabel;
+  final double? latitude;
+  final double? longitude;
+  final bool isLiveLocation;
+  final bool isLiveActive;
+  final DateTime? liveExpiresAt;
+  final DateTime? liveStoppedAt;
+  final String? liveDurationLabel;
+
+  bool get isCurrentlyLive {
+    if (!isLiveLocation || liveStoppedAt != null) return false;
+    if (liveExpiresAt == null) return isLiveActive;
+    return liveExpiresAt!.isAfter(DateTime.now());
+  }
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final isLive = json['isLiveLocation'] == true || json['isLiveLocation'] == 1;
+    final expiresAt = json['liveExpiresAt'] != null
+        ? DateTime.tryParse(json['liveExpiresAt'] as String)
+        : null;
+    final stoppedAt = json['liveStoppedAt'] != null
+        ? DateTime.tryParse(json['liveStoppedAt'] as String)
+        : null;
+    final active = json['isLiveActive'] == true ||
+        (isLive && stoppedAt == null && (expiresAt == null || expiresAt.isAfter(DateTime.now())));
+
+    return ChatMessage(
+      id: json['id'] as String? ?? '',
+      senderEmail: json['senderEmail'] as String? ?? '',
+      senderName: json['senderName'] as String? ?? 'Friend',
+      isMe: json['isMe'] == true,
+      text: json['text'] as String? ?? '',
+      timestamp: json['timestamp'] != null
+          ? (DateTime.tryParse(json['timestamp'] as String) ?? DateTime.now())
+          : DateTime.now(),
+      sharedLocationLabel: json['sharedLocationLabel'] as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      isLiveLocation: isLive,
+      isLiveActive: active,
+      liveExpiresAt: expiresAt,
+      liveStoppedAt: stoppedAt,
+      liveDurationLabel: json['liveDurationLabel'] as String?,
+    );
+  }
 }
 
 class FriendGroup {
@@ -673,12 +1032,50 @@ class FriendGroup {
     required this.name,
     required this.memberIds,
     required this.messages,
+    this.isDirect = false,
+    this.otherUserEmail,
+    this.lastMessageText,
+    this.lastMessageSender,
+    this.lastMessageIsMe = false,
+    this.lastMessageAt,
+    this.unreadCount = 0,
   });
 
   final String id;
   final String name;
   final List<String> memberIds;
   final List<ChatMessage> messages;
+  final bool isDirect;
+  final String? otherUserEmail;
+  final String? lastMessageText;
+  final String? lastMessageSender;
+  final bool lastMessageIsMe;
+  final DateTime? lastMessageAt;
+  int unreadCount;
+
+  factory FriendGroup.fromJson(
+    Map<String, dynamic> json, {
+    List<ChatMessage> existingMessages = const [],
+  }) {
+    return FriendGroup(
+      id: json['id'] as String,
+      name: json['name'] as String? ?? 'Chat',
+      memberIds: (json['memberIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      messages: List<ChatMessage>.from(existingMessages),
+      isDirect: json['isDirect'] == true || json['isDirect'] == 1,
+      otherUserEmail: json['otherUserEmail'] as String?,
+      lastMessageText: json['lastMessageText'] as String?,
+      lastMessageSender: json['lastMessageSender'] as String?,
+      lastMessageIsMe: json['lastMessageIsMe'] == true,
+      lastMessageAt: json['lastMessageAt'] != null
+          ? DateTime.tryParse(json['lastMessageAt'] as String)
+          : null,
+      unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 // =============================================================================

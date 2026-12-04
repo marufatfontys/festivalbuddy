@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/festival_models.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import 'festival_banner_image.dart';
-import 'ticket_qr_painter.dart';
 
 class DigitalPassSheet extends StatelessWidget {
   const DigitalPassSheet({
@@ -34,6 +34,8 @@ class DigitalPassSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final fest = festival;
+    final displayDates = fest.id == ticket.festivalId ? fest.dates : ticket.dates;
+    final displayName = fest.id == ticket.festivalId ? fest.name : ticket.festivalName;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.90,
@@ -150,7 +152,7 @@ class DigitalPassSheet extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  ticket.dates,
+                                  displayDates,
                                   style: ArcadeStyle.pixel(
                                     fontSize: 11,
                                     color: ArcadeStyle.yellow,
@@ -179,7 +181,7 @@ class DigitalPassSheet extends StatelessWidget {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              ticket.festivalName,
+                              displayName,
                               style: ArcadeStyle.pixel(
                                 fontSize: 15,
                                 color: Colors.white,
@@ -195,10 +197,10 @@ class DigitalPassSheet extends StatelessWidget {
 
                 const SizedBox(height: 24),
 
-                // Large Central Retro Neon QR Code Section
+                // Large Central Permanent Scannable Gate QR Code Section
                 Center(
                   child: PixelCard(
-                    strokeColor: ArcadeStyle.magentaHot,
+                    strokeColor: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                     strokeWidth: 2.2,
                     fillColor: Colors.transparent,
                     stepSize: 6.0,
@@ -206,19 +208,44 @@ class DigitalPassSheet extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CustomPaint(
-                          size: const Size(200, 200),
-                          painter: TicketQrCodePainter(
-                            seed: ticket.ticketId.hashCode,
-                            isDark: isDark,
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan)
+                                    .withValues(alpha: 0.25),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: QrImageView(
+                            data: ticket.qrPayload,
+                            version: QrVersions.auto,
+                            size: 196,
+                            backgroundColor: Colors.white,
+                            eyeStyle: const QrEyeStyle(
+                              eyeShape: QrEyeShape.square,
+                              color: Color(0xFF0F172A),
+                            ),
+                            dataModuleStyle: const QrDataModuleStyle(
+                              dataModuleShape: QrDataModuleShape.square,
+                              color: Color(0xFF0F172A),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          'HOLD NEAR GATE SCANNER',
+                          ticket.checkedInAt != null
+                              ? 'CHECKED IN AT GATE'
+                              : 'PERMANENT GATE QR PASS',
                           style: ArcadeStyle.pixel(
                             fontSize: 10,
-                            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                            color: ticket.checkedInAt != null
+                                ? (isDark ? ArcadeStyle.green : ArcadeStyle.daylightGreen)
+                                : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan),
                             fontWeight: FontWeight.bold,
                           ),
                         ),

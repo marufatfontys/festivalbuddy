@@ -7,7 +7,8 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = require('node:crypto');
+const crypto = require('node:crypto');
+const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = crypto;
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -325,9 +326,13 @@ async function ensureDbInitialized() {
           authMethod TEXT,
           phone TEXT,
           address TEXT,
+          avatarBase64 TEXT,
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      try {
+        await dbRun('ALTER TABLE visitor_accounts ADD COLUMN avatarBase64 TEXT');
+      } catch (_) {}
 
       // 2. Approved Organizer Accounts Database
       await dbRun(`
@@ -391,9 +396,17 @@ async function ensureDbInitialized() {
           longitude REAL,
           coverImageLabel TEXT,
           bannerImagePath TEXT,
+          ownerType TEXT DEFAULT 'admin',
+          ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live',
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      for (const colSql of [
+        "ALTER TABLE published_events ADD COLUMN ownerType TEXT DEFAULT 'admin'",
+        "ALTER TABLE published_events ADD COLUMN ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live'",
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
 
       // 5. Pending Event Approvals Database (Awaiting Admin Approval)
       await dbRun(`
@@ -422,9 +435,17 @@ async function ensureDbInitialized() {
           longitude REAL,
           coverImageLabel TEXT,
           bannerImagePath TEXT,
+          ownerType TEXT DEFAULT 'admin',
+          ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live',
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      for (const colSql of [
+        "ALTER TABLE published_events ADD COLUMN ownerType TEXT DEFAULT 'admin'",
+        "ALTER TABLE published_events ADD COLUMN ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live'",
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
 
       // Auto-repair any legacy octet-stream image data URLs to valid image/jpeg
       try {
@@ -542,6 +563,115 @@ async function ensureDbInitialized() {
         )
       `);
 
+      // 12. Account-Bound Festival Tickets Table
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS tickets (
+          ticketId TEXT PRIMARY KEY,
+          festivalId TEXT NOT NULL,
+          festivalName TEXT NOT NULL,
+          dates TEXT NOT NULL,
+          city TEXT NOT NULL,
+          ownerEmail TEXT NOT NULL,
+          ownerName TEXT NOT NULL,
+          purchasedAt TEXT NOT NULL,
+          securityHash TEXT NOT NULL,
+          includesFreeShuttlePass INTEGER NOT NULL DEFAULT 1,
+          reusableCupTokenIncluded INTEGER NOT NULL DEFAULT 1,
+          checkedInAt TEXT,
+          accessToken TEXT
+        )
+      `);
+      try {
+        await dbRun('ALTER TABLE tickets ADD COLUMN accessToken TEXT');
+      } catch (_) {}
+      for (const colSql of [
+        "ALTER TABLE pending_event_approvals ADD COLUMN ownerType TEXT DEFAULT 'organizer'",
+        "ALTER TABLE pending_event_approvals ADD COLUMN ownerEmail TEXT",
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
+      try {
+        await dbRun('CREATE INDEX IF NOT EXISTS idx_tickets_owner_email ON tickets(LOWER(ownerEmail))');
+        await dbRun('CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_access_token ON tickets(accessToken)');
+      } catch (_) {}
+
+      // 13. Social: QR Friend Tokens, Friendships, Direct & Group Chats, Live Locations
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS friend_qr_tokens (
+          token TEXT PRIMARY KEY,
+          userEmail TEXT NOT NULL,
+          expiresAt INTEGER NOT NULL,
+          createdAt INTEGER NOT NULL
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS friendships (
+          userEmail TEXT NOT NULL,
+          friendEmail TEXT NOT NULL,
+          createdAt TEXT NOT NULL,
+          PRIMARY KEY (userEmail, friendEmail)
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS chat_groups (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          isDirect INTEGER NOT NULL DEFAULT 0,
+          createdBy TEXT NOT NULL,
+          createdAt TEXT NOT NULL
+        )
+      `);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS chat_group_members (
+          groupId TEXT NOT NULL,
+          userEmail TEXT NOT NULL,
+          joinedAt TEXT NOT NULL,
+          lastReadAt TEXT,
+          PRIMARY KEY (groupId, userEmail)
+        )
+      `);
+      try {
+        await dbRun('ALTER TABLE chat_group_members ADD COLUMN lastReadAt TEXT');
+      } catch (_) {}
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id TEXT PRIMARY KEY,
+          groupId TEXT NOT NULL,
+          senderEmail TEXT NOT NULL,
+          senderName TEXT NOT NULL,
+          text TEXT NOT NULL,
+          sharedLocationLabel TEXT,
+          latitude REAL,
+          longitude REAL,
+          isLiveLocation INTEGER NOT NULL DEFAULT 0,
+          liveExpiresAt INTEGER,
+          liveStoppedAt TEXT,
+          liveDurationLabel TEXT,
+          createdAt TEXT NOT NULL
+        )
+      `);
+      for (const colSql of [
+        'ALTER TABLE chat_messages ADD COLUMN isLiveLocation INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE chat_messages ADD COLUMN liveExpiresAt INTEGER',
+        'ALTER TABLE chat_messages ADD COLUMN liveStoppedAt TEXT',
+        'ALTER TABLE chat_messages ADD COLUMN liveDurationLabel TEXT',
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
+      try {
+        await dbRun('CREATE INDEX IF NOT EXISTS idx_chat_messages_group ON chat_messages(groupId, createdAt)');
+      } catch (_) {}
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS user_locations (
+          userEmail TEXT PRIMARY KEY,
+          isSharing INTEGER NOT NULL DEFAULT 0,
+          latitude REAL,
+          longitude REAL,
+          expiresAt INTEGER,
+          updatedAt TEXT
+        )
+      `);
+
       const defaultAdmins = [
         [
           'admin_maruf',
@@ -652,30 +782,30 @@ async function ensureDbInitialized() {
         const initialFestivals = [
           [
             'fest_rockfest', 'RockFest', 'RockFest brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
-            'Music', '18-19 May', 'Waalre', 'Waalre, Netherlands',
+            'Music', '18-19 May', 'Eindhoven / Waalre', 'Genneper Parken, Anton Coolenlaan, Eindhoven',
             6, 35.0, 944, 1000, JSON.stringify(['Music', 'Rock', 'Live Music']),
-            'Location · Waalre, Netherlands\nPublic transport · Trains and buses nearby\nFestival shuttle · Available from Eindhoven Station\nParking · Limited spaces available',
-            'Trains and buses nearby',
-            'Festival shuttle available from Eindhoven Station',
-            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.3867, 5.4450, 'RockFest Banner', null
+            'Location · Genneper Parken (Open Park Grounds), Anton Coolenlaan, Eindhoven / Waalre\nPublic transport · Bus 7, 17, or 407 from Eindhoven Centraal to Genneper Parken (10 mins)\nFestival shuttle · Free electric shuttle every 15 mins from Eindhoven Station\nBikes & Parking · Guarded bike hub at Main Entrance & P+R Gennep',
+            'Bus 7 / 17 / 407 from Eindhoven Centraal to Genneper Parken',
+            'Free electric festival shuttle every 15 mins from Eindhoven Station',
+            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.4192, 5.4798, 'RockFest Banner', null
           ],
           [
             'fest_artfest', 'ArtFest', 'Visual arts, interactive sculptures, illuminated galleries & night market.',
-            'Arts', '24-25 June', 'Delft', 'Delft, Netherlands',
+            'Arts', '24-25 June', 'Delft', 'Delftse Hout Park, Korftlaan, Delft',
             42, 25.0, 750, 1000, JSON.stringify(['Arts', 'Creative', 'Sculpture']),
-            'Location · Delft, Netherlands\nPublic transport · NS Train to Delft Centraal\nBikes & walking · 5 min walk from station',
-            'Delft Centraal station 5-min walk',
-            'Free guarded bicycle parking included',
-            'Delft Arts Foundation', defaultEco, 0xFFFFCC00, 0xFF00FFFF, 1, 52.0116, 4.3571, 'ArtFest Banner', null
+            'Location · Delftse Hout Lakeside Park, Korftlaan, Delft\nPublic transport · NS Train to Delft Centraal, then Bus 60 or 62 to Delftse Hout (8 mins)\nBikes & walking · 10-min scenic canal cycle from Delft Centraal, free guarded bike park',
+            'NS Train to Delft Centraal + Bus 60/62 to Delftse Hout',
+            'Free guarded bicycle parking at Park Entrance',
+            'Delft Arts Foundation', defaultEco, 0xFF7C3AED, 0xFF0EA5E9, 1, 52.0178, 4.3845, 'ArtFest Banner', null
           ],
           [
             'fest_foodfest', 'FoodFest', 'Artisan street food trucks, world flavors & acoustic live sessions.',
-            'Food', '1-2-3 July', 'Amsterdam', 'Amsterdam, Netherlands',
+            'Food', '1-2-3 July', 'Amsterdam', 'Westerpark Event Lawn, Klönneplein, Amsterdam',
             110, 25.0, 1250, 1500, JSON.stringify(['Food', 'Street Food', 'Culinary']),
-            'Location · Amsterdam, Netherlands\nPublic transport · Metro 52 or Tram 4\nBikes · Dedicated canal bike route',
-            'Metro 52 stops directly at North Gate',
-            'City transit discount pass with ticket',
-            'Amsterdam Culinary Beats', defaultEco, 0xFFFFCC00, 0xFFFF2E93, 1, 52.3676, 4.9041, 'FoodFest Banner', null
+            'Location · Westerpark / Westergas Event Lawn, Klönneplein, Amsterdam\nPublic transport · Bus 21 from Amsterdam Centraal (7 mins) or Tram 3 to Van Limburg Stirumplein\nBikes · Direct Haarlemmerweg bike lane with free bike racks at North Gate',
+            'Bus 21 from Amsterdam Centraal stops at Westerpark North Gate',
+            'GVB city transit discount pass included with ticket',
+            'Amsterdam Culinary Beats', defaultEco, 0xFFEA580C, 0xFFE11D48, 1, 52.3869, 4.8722, 'FoodFest Banner', null
           ]
         ];
 
@@ -712,7 +842,9 @@ function formatEventRow(row, isApproved) {
     ...row,
     genres: row.genres ? JSON.parse(row.genres) : [],
     ecoCommitments: row.ecoCommitments ? JSON.parse(row.ecoCommitments) : null,
-    isApprovedByAdmin: isApproved
+    isApprovedByAdmin: isApproved,
+    ownerType: row.ownerType || 'admin',
+    ownerEmail: row.ownerEmail || null
   };
 }
 
@@ -759,7 +891,9 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
 // ============================================================================
 app.get('/api/visitors', async (req, res) => {
   try {
-    const rows = await dbAll('SELECT * FROM visitor_accounts ORDER BY createdAt DESC');
+    const rows = await dbAll(
+      'SELECT email, name, username, authMethod, phone, address, createdAt FROM visitor_accounts ORDER BY createdAt DESC'
+    );
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -768,20 +902,152 @@ app.get('/api/visitors', async (req, res) => {
 
 app.post('/api/visitors/register', async (req, res) => {
   try {
-    const v = req.body;
-    await dbRun(
-      `INSERT OR REPLACE INTO visitor_accounts (email, name, username, authMethod, phone, address)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        v.email,
-        v.name || 'Festival Visitor',
-        v.username || '@visitor',
-        v.authMethod || 'Email',
-        v.phone || '',
-        v.address || ''
-      ]
+    const v = req.body || {};
+    const email = String(v.email || '').trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+    const existing = await dbGet(
+      'SELECT email, name, username, authMethod, phone, address FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
     );
-    res.status(201).json({ message: 'Visitor saved to visitor_accounts database', email: v.email });
+    const incomingName = typeof v.name === 'string' ? v.name.trim() : '';
+    const incomingUsername = typeof v.username === 'string' ? v.username.trim() : '';
+    const incomingAuth = typeof v.authMethod === 'string' ? v.authMethod.trim() : '';
+    const incomingPhone = typeof v.phone === 'string' ? v.phone.trim() : '';
+    const incomingAddress = typeof v.address === 'string' ? v.address.trim() : '';
+
+    if (existing) {
+      await dbRun(
+        `UPDATE visitor_accounts SET
+          name = CASE WHEN name IS NULL OR TRIM(name) = '' OR name = 'Festival Visitor' THEN COALESCE(NULLIF(?, ''), name) ELSE name END,
+          username = CASE WHEN username IS NULL OR TRIM(username) = '' OR username = '@visitor' THEN COALESCE(NULLIF(?, ''), username) ELSE username END,
+          authMethod = COALESCE(NULLIF(?, ''), authMethod),
+          phone = CASE WHEN (phone IS NULL OR TRIM(phone) = '') AND ? != '' THEN ? ELSE phone END,
+          address = CASE WHEN (address IS NULL OR TRIM(address) = '') AND ? != '' THEN ? ELSE address END
+        WHERE email = ?`,
+        [
+          incomingName,
+          incomingUsername,
+          incomingAuth,
+          incomingPhone,
+          incomingPhone,
+          incomingAddress,
+          incomingAddress,
+          existing.email
+        ]
+      );
+    } else {
+      await dbRun(
+        `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          email,
+          incomingName || 'Festival Visitor',
+          incomingUsername || '@visitor',
+          incomingAuth || 'Email',
+          incomingPhone,
+          incomingAddress
+        ]
+      );
+    }
+    res.status(201).json({ message: 'Visitor saved to visitor_accounts database', email });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/visitors/profile', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const row = await dbGet(
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+       FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
+      [user.email]
+    );
+    if (!row) {
+      return res.json({
+        email: user.email,
+        name: user.username || '',
+        username: user.username ? `@${user.username}` : '',
+        authMethod: 'Email',
+        phone: '',
+        address: '',
+        avatarBase64: null
+      });
+    }
+    res.json(row);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/visitors/profile', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const body = req.body || {};
+    const hasAvatar = Object.prototype.hasOwnProperty.call(body, 'avatarBase64');
+    if (hasAvatar && body.avatarBase64 !== null) {
+      if (typeof body.avatarBase64 !== 'string' || body.avatarBase64.length > 2 * 1024 * 1024) {
+        return res.status(400).json({ error: 'Avatar image is invalid or exceeds 2MB limit.' });
+      }
+    }
+
+    const email = String(user.email || '').trim().toLowerCase();
+    const existing = await dbGet(
+      'SELECT email, name, username, authMethod, phone, address, avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
+    );
+
+    const nextName = typeof body.name === 'string' && body.name.trim()
+      ? body.name.trim()
+      : (existing?.name || user.username || 'Festival Visitor');
+    const nextPhone = typeof body.phone === 'string'
+      ? body.phone.trim()
+      : (existing?.phone || '');
+    const nextAddress = typeof body.address === 'string'
+      ? body.address.trim()
+      : (existing?.address || '');
+    const nextAvatar = hasAvatar ? body.avatarBase64 : (existing?.avatarBase64 ?? null);
+
+    if (existing) {
+      await dbRun(
+        `UPDATE visitor_accounts SET
+          name = ?,
+          phone = ?,
+          address = ?,
+          avatarBase64 = ?
+        WHERE email = ?`,
+        [nextName, nextPhone, nextAddress, nextAvatar, existing.email]
+      );
+    } else {
+      await dbRun(
+        `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          email,
+          nextName,
+          user.username ? `@${user.username}` : '@visitor',
+          'Email',
+          nextPhone,
+          nextAddress,
+          nextAvatar
+        ]
+      );
+    }
+
+    const updated = await dbGet(
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+       FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
+      [email]
+    );
+    res.json({ ok: true, profile: updated });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -961,24 +1227,49 @@ app.post('/api/festivals', async (req, res) => {
   try {
     const f = req.body;
     const isApproved = Boolean(f.isApprovedByAdmin);
-    if (isApproved) {
-      const existingPublished = await dbGet(
-        'SELECT id FROM published_events WHERE id = ?',
-        [f.id]
-      );
-      if (!existingPublished) {
-        const user = await resolveAuthenticatedUser(req);
-        if (!user) {
-          return res.status(401).json({ error: 'You must be logged in.' });
-        }
-        if (user.role !== 'admin') {
-          return res.status(403).json({
-            error: 'You do not have permission to perform this action.',
-          });
-        }
+    const authUser = await resolveAuthenticatedUser(req);
+    const existingPublished = await dbGet(
+      'SELECT id, ownerType, ownerEmail FROM published_events WHERE id = ?',
+      [f.id]
+    );
+    const existingPending = await dbGet(
+      'SELECT id, ownerType, ownerEmail FROM pending_event_approvals WHERE id = ?',
+      [f.id]
+    );
+    if (isApproved && !existingPublished) {
+      if (!authUser) {
+        return res.status(401).json({ error: 'You must be logged in.' });
+      }
+      if (authUser.role !== 'admin') {
+        return res.status(403).json({
+          error: 'You do not have permission to perform this action.',
+        });
       }
     }
     const targetTable = isApproved ? 'published_events' : 'pending_event_approvals';
+
+    // Determine exact ownership: bind organizer-created events to the exact organizer,
+    // and admin-created events to the admin account. Preserve existing ownership on edit.
+    const existingOwnerType = existingPublished?.ownerType || existingPending?.ownerType || null;
+    const existingOwnerEmail = existingPublished?.ownerEmail || existingPending?.ownerEmail || null;
+    let ownerType = existingOwnerType;
+    let ownerEmail = existingOwnerEmail;
+    if (!ownerType || !ownerEmail) {
+      if (authUser && authUser.role === 'organizer') {
+        ownerType = 'organizer';
+        ownerEmail = String(authUser.email).trim().toLowerCase();
+      } else if (authUser && authUser.role === 'admin') {
+        ownerType = (f.ownerType === 'organizer' && f.ownerEmail) ? 'organizer' : 'admin';
+        ownerEmail = (f.ownerType === 'organizer' && f.ownerEmail)
+          ? String(f.ownerEmail).trim().toLowerCase()
+          : String(authUser.email).trim().toLowerCase();
+      } else {
+        ownerType = f.ownerType === 'organizer' ? 'organizer' : (isApproved ? 'admin' : 'organizer');
+        ownerEmail = typeof f.ownerEmail === 'string' && f.ownerEmail.trim()
+          ? f.ownerEmail.trim().toLowerCase()
+          : (ownerType === 'admin' ? 'admin@festivalbuddy.live' : null);
+      }
+    }
 
     // If it is being approved, remove it from pending_event_approvals
     if (isApproved) {
@@ -991,8 +1282,9 @@ app.post('/api/festivals', async (req, res) => {
         distanceKm, priceEur, ticketsSoldInApp, capacity, genres,
         howToGetThere, publicTransportInfo, festivalTransportOffer,
         organizerName, ecoCommitments, primaryColor, secondaryColor,
-        isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath,
+        ownerType, ownerEmail
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const values = [
@@ -1005,7 +1297,7 @@ app.post('/api/festivals', async (req, res) => {
       f.venueAddress || '',
       f.distanceKm ?? 25,
       f.priceEur ?? 65.0,
-      f.ticketsSoldInApp ?? 1,
+      f.ticketsSoldInApp ?? 0,
       f.capacity ?? 5000,
       JSON.stringify(f.genres || []),
       f.howToGetThere || '',
@@ -1019,11 +1311,19 @@ app.post('/api/festivals', async (req, res) => {
       f.latitude || 51.4416,
       f.longitude || 5.4697,
       f.coverImageLabel || 'Custom Cover',
-      f.bannerImagePath || null
+      f.bannerImagePath || null,
+      ownerType,
+      ownerEmail
     ];
 
     await dbRun(query, values);
-    res.status(201).json({ message: `Festival saved in ${targetTable}`, id: f.id, table: targetTable });
+    res.status(201).json({
+      message: `Festival saved in ${targetTable}`,
+      id: f.id,
+      table: targetTable,
+      ownerType,
+      ownerEmail
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1041,8 +1341,9 @@ app.post('/api/festivals/:id/approve', requireRole('admin'), async (req, res) =>
           distanceKm, priceEur, ticketsSoldInApp, capacity, genres,
           howToGetThere, publicTransportInfo, festivalTransportOffer,
           organizerName, ecoCommitments, primaryColor, secondaryColor,
-          isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+          isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath,
+          ownerType, ownerEmail
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
         [
           pending.id, pending.name, pending.tagline, pending.categoryLabel,
           pending.dates, pending.city, pending.venueAddress, pending.distanceKm,
@@ -1050,7 +1351,9 @@ app.post('/api/festivals/:id/approve', requireRole('admin'), async (req, res) =>
           pending.howToGetThere, pending.publicTransportInfo, pending.festivalTransportOffer,
           pending.organizerName, pending.ecoCommitments, pending.primaryColor,
           pending.secondaryColor, pending.latitude, pending.longitude,
-          pending.coverImageLabel, pending.bannerImagePath
+          pending.coverImageLabel, pending.bannerImagePath,
+          pending.ownerType || 'organizer',
+          pending.ownerEmail || null
         ]
       );
       await dbRun('DELETE FROM pending_event_approvals WHERE id = ?', [festivalId]);
@@ -1113,6 +1416,15 @@ app.put('/api/festivals/:id', requireRole('admin'), async (req, res) => {
       );
     }
 
+    await dbRun(
+      `UPDATE tickets SET
+        festivalName = COALESCE(?, festivalName),
+        dates = COALESCE(?, dates),
+        city = COALESCE(?, city)
+      WHERE festivalId = ?`,
+      [f.name ?? null, f.dates ?? null, f.city ?? null, festivalId]
+    );
+
     res.json({ message: 'Festival updated successfully', id: festivalId });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1126,6 +1438,947 @@ app.delete('/api/festivals/:id', requireRole('admin'), async (req, res) => {
     await dbRun('DELETE FROM pending_event_approvals WHERE id = ?', [festivalId]);
     await dbRun('DELETE FROM published_events WHERE id = ?', [festivalId]);
     res.json({ message: 'Festival deleted from databases', id: festivalId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------------- TICKET ROUTES ----------------------
+
+const TICKETS_SELECT_SQL = `
+  SELECT
+    t.ticketId,
+    t.festivalId,
+    COALESCE(p.name, pe.name, t.festivalName) AS festivalName,
+    COALESCE(p.dates, pe.dates, t.dates) AS dates,
+    COALESCE(p.city, pe.city, t.city) AS city,
+    t.ownerEmail,
+    t.ownerName,
+    t.purchasedAt,
+    t.securityHash,
+    t.includesFreeShuttlePass,
+    t.reusableCupTokenIncluded,
+    t.checkedInAt,
+    t.accessToken,
+    COALESCE(p.ownerType, pe.ownerType, 'admin') AS festivalOwnerType,
+    COALESCE(p.ownerEmail, pe.ownerEmail) AS festivalOwnerEmail
+  FROM tickets t
+  LEFT JOIN published_events p ON p.id = t.festivalId
+  LEFT JOIN pending_event_approvals pe ON pe.id = t.festivalId
+`;
+
+function formatTicketRow(r) {
+  return {
+    ticketId: r.ticketId,
+    festivalId: r.festivalId,
+    festivalName: r.festivalName,
+    dates: r.dates,
+    city: r.city,
+    ownerEmail: r.ownerEmail,
+    ownerName: r.ownerName,
+    purchasedAt: r.purchasedAt,
+    securityHash: r.securityHash,
+    accessToken: r.accessToken || r.securityHash || r.ticketId,
+    includesFreeShuttlePass: Boolean(r.includesFreeShuttlePass),
+    reusableCupTokenIncluded: Boolean(r.reusableCupTokenIncluded),
+    checkedInAt: r.checkedInAt || null,
+    festivalOwnerType: r.festivalOwnerType || 'admin',
+    festivalOwnerEmail: r.festivalOwnerEmail || null
+  };
+}
+
+app.get('/api/tickets', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    let rows;
+    if (user.role === 'organizer' && (req.query.scope === 'organizer' || req.query.scope === 'all')) {
+      // Strictly ONLY tickets issued for THIS organizer's own published festivals
+      rows = await dbAll(
+        `${TICKETS_SELECT_SQL}
+         WHERE COALESCE(p.ownerType, pe.ownerType) = 'organizer'
+           AND LOWER(COALESCE(p.ownerEmail, pe.ownerEmail)) = LOWER(?)
+         ORDER BY t.purchasedAt DESC`,
+        [user.email]
+      );
+    } else if (user.role === 'admin' && req.query.scope === 'all') {
+      rows = await dbAll(`${TICKETS_SELECT_SQL} ORDER BY t.purchasedAt DESC`);
+    } else {
+      rows = await dbAll(
+        `${TICKETS_SELECT_SQL} WHERE LOWER(t.ownerEmail) = LOWER(?) ORDER BY t.purchasedAt DESC`,
+        [user.email]
+      );
+    }
+    res.json(rows.map(formatTicketRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/tickets/verify -> Real-time QR-only ticket verification & single-use check-in
+app.post('/api/tickets/verify', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user || (user.role !== 'organizer' && user.role !== 'admin')) {
+      return res.status(403).json({
+        valid: false,
+        status: 'unauthorized',
+        message: 'Only authenticated organizers can scan and verify festival tickets.',
+      });
+    }
+
+    const rawInput = String(req.body?.qrPayload || req.body?.accessToken || '').trim();
+    if (!rawInput) {
+      return res.status(400).json({
+        valid: false,
+        status: 'invalid',
+        message: 'Empty QR code scanned.',
+      });
+    }
+
+    // Extract permanent access token from `festivalbuddy://ticket/<token>` or raw token
+    let token = rawInput;
+    if (rawInput.toLowerCase().startsWith('festivalbuddy://ticket/')) {
+      token = rawInput.slice('festivalbuddy://ticket/'.length).trim();
+    } else if (rawInput.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawInput);
+        if (parsed && typeof parsed.accessToken === 'string') {
+          token = parsed.accessToken.trim();
+        }
+      } catch (_) {}
+    }
+
+    const row = await dbGet(
+      `${TICKETS_SELECT_SQL} WHERE t.accessToken = ? OR t.securityHash = ?`,
+      [token, token]
+    );
+
+    if (!row) {
+      return res.status(404).json({
+        valid: false,
+        status: 'invalid',
+        message: 'Invalid Ticket QR — pass not found in database.',
+      });
+    }
+
+    // Strict ownership check for organizers (only their own published festivals)
+    if (user.role === 'organizer') {
+      const festOwnerType = String(row.festivalOwnerType || 'admin').toLowerCase();
+      const festOwnerEmail = String(row.festivalOwnerEmail || '').toLowerCase();
+      if (festOwnerType !== 'organizer' || festOwnerEmail !== String(user.email).toLowerCase()) {
+        return res.status(403).json({
+          valid: false,
+          status: 'wrong_organizer',
+          message: `Ticket belongs to "${row.festivalName}", which is not managed by your organizer account.`,
+        });
+      }
+    }
+
+    // Single-use check-in protection
+    if (row.checkedInAt) {
+      return res.json({
+        valid: false,
+        status: 'already_checked_in',
+        message: 'Already Checked In — duplicate entry blocked.',
+        checkedInAt: row.checkedInAt,
+        ticket: formatTicketRow(row),
+      });
+    }
+
+    const checkedInAt = new Date().toISOString();
+    await dbRun(
+      'UPDATE tickets SET checkedInAt = ? WHERE ticketId = ?',
+      [checkedInAt, row.ticketId]
+    );
+    const updatedRow = await dbGet(
+      `${TICKETS_SELECT_SQL} WHERE t.ticketId = ?`,
+      [row.ticketId]
+    );
+
+    return res.json({
+      valid: true,
+      status: 'valid',
+      message: `Valid Pass — Checked In (${updatedRow.ownerName})!`,
+      checkedInAt,
+      ticket: formatTicketRow(updatedRow),
+    });
+  } catch (err) {
+    res.status(500).json({ valid: false, status: 'error', message: err.message });
+  }
+});
+
+app.post('/api/tickets', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Please sign in to purchase a festival pass.' });
+    }
+    const body = req.body || {};
+    const festivalId = String(body.festivalId || '').trim();
+    if (!festivalId) {
+      return res.status(400).json({ error: 'festivalId is required.' });
+    }
+
+    let festivalRow = await dbGet(
+      'SELECT id, name, dates, city FROM published_events WHERE id = ?',
+      [festivalId]
+    );
+    if (!festivalRow) {
+      festivalRow = await dbGet(
+        'SELECT id, name, dates, city FROM pending_event_approvals WHERE id = ?',
+        [festivalId]
+      );
+    }
+    if (!festivalRow) {
+      return res.status(404).json({ error: 'Festival not found.' });
+    }
+
+    const rawId = typeof body.ticketId === 'string' && body.ticketId.trim()
+      ? body.ticketId.trim()
+      : `TKT-${festivalId.replace(/^fest_/, '').slice(0, 3).toUpperCase() || 'FES'}-${Math.floor(10000 + Math.random() * 89999)}`;
+    const ownerEmail = String(user.email).trim().toLowerCase();
+    const ownerName = typeof body.ownerName === 'string' && body.ownerName.trim()
+      ? body.ownerName.trim()
+      : (user.name || user.username || ownerEmail.split('@')[0]);
+    const purchasedAt = new Date().toISOString();
+    const accessToken = `fbt_${crypto.randomBytes(24).toString('hex')}`;
+    const securityHash = typeof body.securityHash === 'string' && body.securityHash.trim()
+      ? body.securityHash.trim()
+      : `SHA256:${crypto.createHash('sha256').update(accessToken).digest('hex').slice(0, 16)}`;
+    const includesFreeShuttlePass = body.includesFreeShuttlePass === false ? 0 : 1;
+    const reusableCupTokenIncluded = body.reusableCupTokenIncluded === false ? 0 : 1;
+
+    await dbRun(
+      `INSERT INTO tickets (
+        ticketId, festivalId, festivalName, dates, city,
+        ownerEmail, ownerName, purchasedAt, securityHash,
+        includesFreeShuttlePass, reusableCupTokenIncluded, accessToken
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        rawId,
+        festivalRow.id,
+        festivalRow.name,
+        festivalRow.dates,
+        festivalRow.city,
+        ownerEmail,
+        ownerName,
+        purchasedAt,
+        securityHash,
+        includesFreeShuttlePass,
+        reusableCupTokenIncluded,
+        accessToken
+      ]
+    );
+
+    await dbRun(
+      'UPDATE published_events SET ticketsSoldInApp = COALESCE(ticketsSoldInApp, 0) + 1 WHERE id = ?',
+      [festivalRow.id]
+    );
+
+    const savedRow = await dbGet(`${TICKETS_SELECT_SQL} WHERE t.ticketId = ?`, [rawId]);
+    res.status(201).json(formatTicketRow(savedRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/tickets/:ticketId', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const ticketId = req.params.ticketId;
+    if (user.role === 'admin') {
+      await dbRun('DELETE FROM tickets WHERE ticketId = ?', [ticketId]);
+    } else {
+      await dbRun(
+        'DELETE FROM tickets WHERE ticketId = ? AND LOWER(ownerEmail) = LOWER(?)',
+        [ticketId, user.email]
+      );
+    }
+    res.json({ ok: true, ticketId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets/:ticketId/checkin', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    if (user.role !== 'organizer' && user.role !== 'admin') {
+      return res.status(403).json({ error: 'You do not have permission to perform this action.' });
+    }
+    const ticketId = req.params.ticketId;
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      'UPDATE tickets SET checkedInAt = COALESCE(checkedInAt, ?) WHERE ticketId = ?',
+      [nowIso, ticketId]
+    );
+    const updatedRow = await dbGet(`${TICKETS_SELECT_SQL} WHERE t.ticketId = ?`, [ticketId]);
+    if (!updatedRow) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    res.json(formatTicketRow(updatedRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------------- SOCIAL, QR FRIENDS, CHAT & LIVE LOCATION ROUTES ----------------------
+
+async function buildFriendProfilePayload(friendEmail) {
+  const email = String(friendEmail || '').trim().toLowerCase();
+  const authRow = await dbGet(
+    'SELECT id, email, username, role, status FROM auth_users WHERE LOWER(email) = LOWER(?)',
+    [email]
+  );
+  const visitorRow = await dbGet(
+    'SELECT name, username, avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+    [email]
+  );
+  const locRow = await dbGet(
+    'SELECT isSharing, latitude, longitude, expiresAt, updatedAt FROM user_locations WHERE LOWER(userEmail) = LOWER(?)',
+    [email]
+  );
+
+  const now = Date.now();
+  const isLocationLive = Boolean(
+    locRow &&
+    Number(locRow.isSharing) === 1 &&
+    locRow.latitude != null &&
+    locRow.longitude != null &&
+    (locRow.expiresAt == null || Number(locRow.expiresAt) > now)
+  );
+
+  const displayName = (visitorRow?.name && visitorRow.name !== 'Festival Visitor')
+    ? visitorRow.name
+    : (authRow?.username || email.split('@')[0]);
+  const rawUsername = visitorRow?.username || (authRow?.username ? `@${authRow.username}` : `@${email.split('@')[0]}`);
+  const username = rawUsername.startsWith('@') ? rawUsername : `@${rawUsername}`;
+
+  return {
+    id: email,
+    email,
+    name: displayName,
+    username,
+    avatarBase64: visitorRow?.avatarBase64 || null,
+    isLocationLive,
+    latitude: isLocationLive ? Number(locRow.latitude) : null,
+    longitude: isLocationLive ? Number(locRow.longitude) : null,
+    locationUpdatedAt: isLocationLive ? locRow.updatedAt : null,
+    locationExpiresAt: isLocationLive && locRow.expiresAt != null
+      ? new Date(Number(locRow.expiresAt)).toISOString()
+      : null,
+  };
+}
+
+// Generate short-lived (10-min) QR token for verified users
+app.post('/api/social/qr-token', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const email = String(user.email).trim().toLowerCase();
+    const now = Date.now();
+    const expiresAt = now + 10 * 60 * 1000;
+    const token = crypto.randomBytes(18).toString('hex');
+
+    await dbRun('DELETE FROM friend_qr_tokens WHERE expiresAt <= ? OR LOWER(userEmail) = LOWER(?)', [now, email]);
+    await dbRun(
+      'INSERT INTO friend_qr_tokens (token, userEmail, expiresAt, createdAt) VALUES (?, ?, ?, ?)',
+      [token, email, expiresAt, now]
+    );
+
+    res.status(201).json({
+      token,
+      qrPayload: `FB-FRIEND:${token}`,
+      expiresAt: new Date(expiresAt).toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Connect two verified accounts immediately by scanning QR payload
+app.post('/api/social/friends/connect-qr', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const body = req.body || {};
+    const raw = String(body.qrPayload || body.token || '').trim();
+    const token = raw.startsWith('FB-FRIEND:') ? raw.slice('FB-FRIEND:'.length).trim() : raw;
+    if (!token) {
+      return res.status(400).json({ error: 'Invalid friend QR code.' });
+    }
+
+    const row = await dbGet(
+      'SELECT token, userEmail, expiresAt FROM friend_qr_tokens WHERE token = ?',
+      [token]
+    );
+    if (!row) {
+      return res.status(404).json({ error: 'QR code not found or already replaced.' });
+    }
+    if (Number(row.expiresAt) <= Date.now()) {
+      await dbRun('DELETE FROM friend_qr_tokens WHERE token = ?', [token]);
+      return res.status(410).json({ error: 'This friend QR code has expired. Ask your friend to refresh it.' });
+    }
+
+    const myEmail = String(user.email).trim().toLowerCase();
+    const friendEmail = String(row.userEmail).trim().toLowerCase();
+    if (myEmail === friendEmail) {
+      return res.status(400).json({ error: 'You cannot scan your own QR code.' });
+    }
+
+    const friendAuth = await dbGet(
+      'SELECT id, status FROM auth_users WHERE LOWER(email) = LOWER(?)',
+      [friendEmail]
+    );
+    if (!friendAuth || friendAuth.status !== 'active') {
+      return res.status(403).json({ error: 'This account is not verified/active.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      'INSERT OR IGNORE INTO friendships (userEmail, friendEmail, createdAt) VALUES (?, ?, ?)',
+      [myEmail, friendEmail, nowIso]
+    );
+    await dbRun(
+      'INSERT OR IGNORE INTO friendships (userEmail, friendEmail, createdAt) VALUES (?, ?, ?)',
+      [friendEmail, myEmail, nowIso]
+    );
+
+    const friendProfile = await buildFriendProfilePayload(friendEmail);
+    res.status(201).json({ ok: true, friend: friendProfile });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// List connected friends + live location (when actively sharing & not expired)
+app.get('/api/social/friends', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const rows = await dbAll(
+      'SELECT friendEmail FROM friendships WHERE LOWER(userEmail) = LOWER(?) ORDER BY createdAt DESC',
+      [myEmail]
+    );
+    const friends = [];
+    for (const r of rows) {
+      friends.push(await buildFriendProfilePayload(r.friendEmail));
+    }
+    res.json(friends);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Unfriend mutually (immediately revokes DM & live location visibility)
+app.delete('/api/social/friends/:friendEmail', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const friendEmail = decodeURIComponent(req.params.friendEmail || '').trim().toLowerCase();
+    await dbRun(
+      'DELETE FROM friendships WHERE (LOWER(userEmail) = ? AND LOWER(friendEmail) = ?) OR (LOWER(userEmail) = ? AND LOWER(friendEmail) = ?)',
+      [myEmail, friendEmail, friendEmail, myEmail]
+    );
+    res.json({ ok: true, friendEmail });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// List user's chat groups & 1-on-1 direct chats
+app.get('/api/social/groups', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groups = await dbAll(
+      `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt, m.lastReadAt
+       FROM chat_groups g
+       INNER JOIN chat_group_members m ON m.groupId = g.id
+       WHERE LOWER(m.userEmail) = ?
+       ORDER BY g.createdAt DESC`,
+      [myEmail]
+    );
+
+    const out = [];
+    for (const g of groups) {
+      const members = await dbAll(
+        'SELECT userEmail FROM chat_group_members WHERE groupId = ?',
+        [g.id]
+      );
+      const memberEmails = members.map(m => String(m.userEmail).toLowerCase());
+      const isDirect = Number(g.isDirect) === 1;
+      let otherUserEmail = null;
+      let displayName = g.name;
+
+      if (isDirect) {
+        otherUserEmail = memberEmails.find(e => e !== myEmail) || null;
+        if (otherUserEmail) {
+          const stillFriends = await dbGet(
+            'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+            [myEmail, otherUserEmail]
+          );
+          if (!stillFriends) continue;
+          const profile = await buildFriendProfilePayload(otherUserEmail);
+          displayName = profile.name;
+        }
+      }
+
+      const lastMsg = await dbGet(
+        'SELECT text, sharedLocationLabel, senderEmail, senderName, createdAt FROM chat_messages WHERE groupId = ? ORDER BY createdAt DESC LIMIT 1',
+        [g.id]
+      );
+
+      const unreadRow = g.lastReadAt
+        ? await dbGet(
+            `SELECT COUNT(*) AS count FROM chat_messages
+             WHERE groupId = ? AND LOWER(senderEmail) != ? AND createdAt > ?`,
+            [g.id, myEmail, g.lastReadAt]
+          )
+        : await dbGet(
+            `SELECT COUNT(*) AS count FROM chat_messages
+             WHERE groupId = ? AND LOWER(senderEmail) != ?`,
+            [g.id, myEmail]
+          );
+
+      out.push({
+        id: g.id,
+        name: displayName,
+        isDirect,
+        otherUserEmail,
+        memberIds: memberEmails,
+        lastMessageText: lastMsg ? (lastMsg.text || lastMsg.sharedLocationLabel || '') : null,
+        lastMessageSender: lastMsg ? lastMsg.senderName : null,
+        lastMessageIsMe: lastMsg ? String(lastMsg.senderEmail).toLowerCase() === myEmail : false,
+        lastMessageAt: lastMsg ? lastMsg.createdAt : g.createdAt,
+        unreadCount: unreadRow ? Number(unreadRow.count) : 0,
+      });
+    }
+
+    out.sort((a, b) => String(b.lastMessageAt || '').localeCompare(String(a.lastMessageAt || '')));
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Create multi-friend group or open/create 1-on-1 direct chat
+app.post('/api/social/groups', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const body = req.body || {};
+    const nowIso = new Date().toISOString();
+
+    if (body.isDirect) {
+      const friendEmail = String(body.friendEmail || '').trim().toLowerCase();
+      if (!friendEmail || friendEmail === myEmail) {
+        return res.status(400).json({ error: 'Valid friendEmail is required.' });
+      }
+      const isFriend = await dbGet(
+        'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+        [myEmail, friendEmail]
+      );
+      if (!isFriend) {
+        return res.status(403).json({ error: 'You can only message connected friends.' });
+      }
+      const pair = [myEmail, friendEmail].sort();
+      const dmHash = crypto.createHash('sha256').update(pair.join('|')).digest('hex').slice(0, 16);
+      const dmId = `dm_${dmHash}`;
+
+      const existing = await dbGet('SELECT id FROM chat_groups WHERE id = ?', [dmId]);
+      if (!existing) {
+        await dbRun(
+          'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt) VALUES (?, ?, 1, ?, ?)',
+          [dmId, 'Direct Chat', myEmail, nowIso]
+        );
+      }
+      await dbRun(
+        'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+        [dmId, myEmail, nowIso]
+      );
+      await dbRun(
+        'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+        [dmId, friendEmail, nowIso]
+      );
+
+      const profile = await buildFriendProfilePayload(friendEmail);
+      return res.status(200).json({
+        id: dmId,
+        name: profile.name,
+        isDirect: true,
+        otherUserEmail: friendEmail,
+        memberIds: pair,
+        lastMessageText: null,
+        lastMessageAt: nowIso,
+      });
+    }
+
+    const groupName = String(body.name || '').trim().slice(0, 50);
+    if (!groupName) {
+      return res.status(400).json({ error: 'Group name is required.' });
+    }
+    const rawMembers = Array.isArray(body.memberEmails) ? body.memberEmails : [];
+    const validMembers = new Set([myEmail]);
+    for (const m of rawMembers) {
+      const candidate = String(m || '').trim().toLowerCase();
+      if (!candidate || candidate === myEmail) continue;
+      const isFriend = await dbGet(
+        'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+        [myEmail, candidate]
+      );
+      if (isFriend) validMembers.add(candidate);
+    }
+
+    const groupId = `grp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    await dbRun(
+      'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt) VALUES (?, ?, 0, ?, ?)',
+      [groupId, groupName, myEmail, nowIso]
+    );
+    for (const email of validMembers) {
+      await dbRun(
+        'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+        [groupId, email, nowIso]
+      );
+    }
+
+    res.status(201).json({
+      id: groupId,
+      name: groupName,
+      isDirect: false,
+      otherUserEmail: null,
+      memberIds: Array.from(validMembers),
+      lastMessageText: null,
+      lastMessageAt: nowIso,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Mark a group or DM as read for the current user
+app.post('/api/social/groups/:groupId/read', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      'UPDATE chat_group_members SET lastReadAt = ? WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [nowIso, groupId, myEmail]
+    );
+    res.json({ ok: true, groupId, lastReadAt: nowIso });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Leave a group chat (deletes group & messages if empty)
+app.delete('/api/social/groups/:groupId/leave', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    await dbRun(
+      'DELETE FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    const remaining = await dbGet(
+      'SELECT COUNT(*) AS count FROM chat_group_members WHERE groupId = ?',
+      [groupId]
+    );
+    if (!remaining || Number(remaining.count) === 0) {
+      await dbRun('DELETE FROM chat_messages WHERE groupId = ?', [groupId]);
+      await dbRun('DELETE FROM chat_groups WHERE id = ?', [groupId]);
+    }
+    res.json({ ok: true, groupId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get messages for a group or DM
+app.get('/api/social/groups/:groupId/messages', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    const isMember = await dbGet(
+      'SELECT 1 FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    if (!isMember) {
+      return res.status(403).json({ error: 'You are not a member of this chat.' });
+    }
+    const rows = await dbAll(
+      `SELECT id, groupId, senderEmail, senderName, text, sharedLocationLabel,
+              latitude, longitude, isLiveLocation, liveExpiresAt, liveStoppedAt,
+              liveDurationLabel, createdAt
+       FROM chat_messages
+       WHERE groupId = ?
+       ORDER BY createdAt ASC`,
+      [groupId]
+    );
+    const nowMs = Date.now();
+    res.json(rows.map(r => {
+      const isLive = Number(r.isLiveLocation) === 1;
+      const isLiveActive = Boolean(
+        isLive &&
+        !r.liveStoppedAt &&
+        (r.liveExpiresAt == null || Number(r.liveExpiresAt) > nowMs)
+      );
+      return {
+        id: r.id,
+        groupId: r.groupId,
+        senderEmail: r.senderEmail,
+        senderName: r.senderName,
+        isMe: String(r.senderEmail).toLowerCase() === myEmail,
+        text: r.text,
+        sharedLocationLabel: r.sharedLocationLabel || null,
+        latitude: r.latitude != null ? Number(r.latitude) : null,
+        longitude: r.longitude != null ? Number(r.longitude) : null,
+        isLiveLocation: isLive,
+        isLiveActive,
+        liveExpiresAt: r.liveExpiresAt != null ? new Date(Number(r.liveExpiresAt)).toISOString() : null,
+        liveStoppedAt: r.liveStoppedAt || null,
+        liveDurationLabel: r.liveDurationLabel || null,
+        timestamp: r.createdAt,
+      };
+    }));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Send a text or location-pin / live-location message
+app.post('/api/social/groups/:groupId/messages', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const groupId = req.params.groupId;
+    const isMember = await dbGet(
+      'SELECT 1 FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    if (!isMember) {
+      return res.status(403).json({ error: 'You are not a member of this chat.' });
+    }
+
+    const groupRow = await dbGet('SELECT isDirect FROM chat_groups WHERE id = ?', [groupId]);
+    if (groupRow && Number(groupRow.isDirect) === 1) {
+      const other = await dbGet(
+        'SELECT userEmail FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) != ?',
+        [groupId, myEmail]
+      );
+      if (other) {
+        const stillFriends = await dbGet(
+          'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+          [myEmail, String(other.userEmail).toLowerCase()]
+        );
+        if (!stillFriends) {
+          return res.status(403).json({ error: 'You are no longer connected with this user.' });
+        }
+      }
+    }
+
+    const body = req.body || {};
+    const text = String(body.text || '').trim().slice(0, 600);
+    const sharedLocationLabel = typeof body.sharedLocationLabel === 'string' && body.sharedLocationLabel.trim()
+      ? body.sharedLocationLabel.trim().slice(0, 120)
+      : null;
+    const latitude = body.latitude != null ? Number(body.latitude) : null;
+    const longitude = body.longitude != null ? Number(body.longitude) : null;
+    const isLiveLocation = Boolean(body.isLiveLocation);
+    const durationMinutes = body.durationMinutes != null ? Number(body.durationMinutes) : null;
+    const liveDurationLabel = typeof body.liveDurationLabel === 'string' && body.liveDurationLabel.trim()
+      ? body.liveDurationLabel.trim().slice(0, 40)
+      : (isLiveLocation ? (durationMinutes ? `${durationMinutes} min` : 'Until stopped') : null);
+    const nowMs = Date.now();
+    const liveExpiresAt = (isLiveLocation && durationMinutes != null && durationMinutes > 0)
+      ? nowMs + durationMinutes * 60 * 1000
+      : null;
+
+    if (!text && !sharedLocationLabel && !isLiveLocation) {
+      return res.status(400).json({ error: 'Message text or location is required.' });
+    }
+
+    const visitorRow = await dbGet(
+      'SELECT name FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [myEmail]
+    );
+    const senderName = (visitorRow?.name && visitorRow.name !== 'Festival Visitor')
+      ? visitorRow.name
+      : (user.name || user.username || myEmail.split('@')[0]);
+
+    const msgId = `msg_${nowMs}_${crypto.randomBytes(4).toString('hex')}`;
+    const nowIso = new Date(nowMs).toISOString();
+
+    await dbRun(
+      `INSERT INTO chat_messages (
+         id, groupId, senderEmail, senderName, text, sharedLocationLabel,
+         latitude, longitude, isLiveLocation, liveExpiresAt, liveStoppedAt, liveDurationLabel, createdAt
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [
+        msgId,
+        groupId,
+        myEmail,
+        senderName,
+        text,
+        sharedLocationLabel,
+        latitude,
+        longitude,
+        isLiveLocation ? 1 : 0,
+        liveExpiresAt,
+        liveDurationLabel,
+        nowIso
+      ]
+    );
+
+    res.status(201).json({
+      id: msgId,
+      groupId,
+      senderEmail: myEmail,
+      senderName,
+      isMe: true,
+      text,
+      sharedLocationLabel,
+      latitude,
+      longitude,
+      isLiveLocation,
+      isLiveActive: isLiveLocation,
+      liveExpiresAt: liveExpiresAt != null ? new Date(liveExpiresAt).toISOString() : null,
+      liveStoppedAt: null,
+      liveDurationLabel,
+      timestamp: nowIso,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update coordinates for an active per-chat live location message
+app.put('/api/social/groups/:groupId/messages/:messageId/location', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId, messageId } = req.params;
+    const body = req.body || {};
+    const latitude = body.latitude != null ? Number(body.latitude) : null;
+    const longitude = body.longitude != null ? Number(body.longitude) : null;
+    if (latitude == null || longitude == null) {
+      return res.status(400).json({ error: 'latitude and longitude are required.' });
+    }
+    await dbRun(
+      `UPDATE chat_messages
+       SET latitude = ?, longitude = ?
+       WHERE id = ? AND groupId = ? AND LOWER(senderEmail) = ? AND isLiveLocation = 1 AND liveStoppedAt IS NULL`,
+      [latitude, longitude, messageId, groupId, myEmail]
+    );
+    res.json({ ok: true, messageId, latitude, longitude });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Stop sharing a per-chat live location message
+app.post('/api/social/groups/:groupId/messages/:messageId/stop-live', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId, messageId } = req.params;
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      `UPDATE chat_messages
+       SET liveStoppedAt = COALESCE(liveStoppedAt, ?)
+       WHERE id = ? AND groupId = ? AND LOWER(senderEmail) = ? AND isLiveLocation = 1`,
+      [nowIso, messageId, groupId, myEmail]
+    );
+    res.json({ ok: true, messageId, liveStoppedAt: nowIso });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update user's live location sharing state & coordinates (durationMinutes: 15, 30, 60, or null)
+app.put('/api/social/location', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'You must be logged in.' });
+    }
+    const myEmail = String(user.email).trim().toLowerCase();
+    const body = req.body || {};
+    const isSharing = Boolean(body.isSharing);
+    const latitude = body.latitude != null ? Number(body.latitude) : null;
+    const longitude = body.longitude != null ? Number(body.longitude) : null;
+    const durationMinutes = body.durationMinutes != null ? Number(body.durationMinutes) : null;
+    const now = Date.now();
+    const expiresAt = (isSharing && durationMinutes != null && durationMinutes > 0)
+      ? now + durationMinutes * 60 * 1000
+      : null;
+    const updatedAt = new Date(now).toISOString();
+
+    await dbRun(
+      `INSERT INTO user_locations (userEmail, isSharing, latitude, longitude, expiresAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(userEmail) DO UPDATE SET
+         isSharing = excluded.isSharing,
+         latitude = COALESCE(excluded.latitude, user_locations.latitude),
+         longitude = COALESCE(excluded.longitude, user_locations.longitude),
+         expiresAt = excluded.expiresAt,
+         updatedAt = excluded.updatedAt`,
+      [myEmail, isSharing ? 1 : 0, latitude, longitude, expiresAt, updatedAt]
+    );
+
+    res.json({
+      ok: true,
+      isSharing,
+      expiresAt: expiresAt != null ? new Date(expiresAt).toISOString() : null,
+      updatedAt,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2638,27 +3891,38 @@ app.post('/api/chat', async (req, res) => {
       return res.status(400).json({ error: 'Message is required' });
     }
 
-    // 1. Forward to Python Flask chatbot microservice (defaults to localhost:5000 outside Vercel)
-    const chatbotUrl =
+    // When configured, send chat to the current Flask chatbot service.
+    // Set CHATBOT_URL to the Flask service's full /chat endpoint in production.
+    const chatbotApiUrl =
       process.env.CHATBOT_URL ||
+      process.env.CHATBOT_API_URL ||
       (!process.env.VERCEL ? 'http://127.0.0.1:5000/chat' : '');
-    if (chatbotUrl) {
+    if (chatbotApiUrl) {
       try {
-        const pyRes = await fetch(chatbotUrl, {
+        const chatbotRes = await fetch(chatbotApiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message }),
-          signal: AbortSignal.timeout(12000)
+          body: JSON.stringify({
+            message,
+            role: typeof req.body.role === 'string' ? req.body.role : 'guest',
+            userName: typeof req.body.userName === 'string' ? req.body.userName : null,
+            conversation_history: Array.isArray(req.body.conversation_history)
+              ? req.body.conversation_history.slice(-12)
+              : [],
+          }),
+          signal: AbortSignal.timeout(75000),
         });
-        if (pyRes.ok) {
-          const pyData = await pyRes.json();
-          return res.json(pyData);
+        const chatbotData = await chatbotRes.json().catch(() => ({}));
+        if (chatbotRes.ok && typeof chatbotData.reply === 'string' && chatbotData.reply.trim()) {
+          return res.json(chatbotData);
         }
-      } catch (_) {}
+      } catch (chatbotError) {
+        console.warn('Flask chatbot unavailable:', chatbotError.message);
+      }
     }
 
-    // 2. Direct Google Gemini API call using GEMINI_API_KEY
-    const geminiKey = process.env.GEMINI_API_KEY || 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
+    // Keep Gemini credentials on the server and configure GEMINI_API_KEY there.
+    const geminiKey = process.env.GEMINI_API_KEY;
     if (geminiKey) {
       const geminiModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
@@ -2693,7 +3957,7 @@ User: ${message}`;
       }
     }
 
-    // 3. Smart local offline fallback response
+    // Smart local fallback when Gemini is unavailable.
     const lower = message.toLowerCase();
     let localReply = "Hey! I'm Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!";
     if (lower.includes('more') || lower.includes('next') || lower.includes('future') || lower.includes('when')) {

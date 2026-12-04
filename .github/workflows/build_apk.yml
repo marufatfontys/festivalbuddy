@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Shorebird Android APK
 
 on:
   push:
@@ -28,16 +28,28 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Set up Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+
       - name: Get Flutter Packages
         run: flutter pub get
 
-      - name: Build Release APK
-        run: flutter build apk --release --android-skip-build-dependency-validation
+      - name: Build Shorebird Release APK (OTA-enabled)
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -n "$SHOREBIRD_TOKEN" ]; then
+            echo "Building Shorebird OTA-enabled Android APK..."
+            shorebird release android --artifact apk --no-confirm -- --android-skip-build-dependency-validation
+          else
+            echo "::warning::SHOREBIRD_TOKEN secret is not set. Falling back to standard Flutter APK. Run 'shorebird login:ci' and add SHOREBIRD_TOKEN in GitHub Repo Settings -> Secrets -> Actions for Shorebird OTA builds."
+            flutter build apk --release --android-skip-build-dependency-validation
+          fi
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: festivalbuddy-android-apk
+          name: festivalbuddy-shorebird-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - name: Publish Android APK to GitHub Releases
@@ -46,8 +58,8 @@ jobs:
         with:
           tag_name: v1.0.0-android
           target_commitish: ${{ github.sha }}
-          name: "Festival Buddy Android APK"
-          body: "🚀 Latest Android release build of Festival Buddy. Download `app-release.apk` below and install directly onto any Android phone."
+          name: "Festival Buddy Shorebird Android APK"
+          body: "🚀 Latest Shorebird OTA-enabled Android release build of Festival Buddy. Download `app-release.apk` below and install directly onto any Android phone."
           files: build/app/outputs/flutter-apk/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

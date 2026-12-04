@@ -78,7 +78,7 @@ class ApiService {
   static Future<List<Festival>> fetchFestivals() async {
     try {
       final uri = Uri.parse('$baseUrl/api/festivals');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((json) => Festival.fromJson(json as Map<String, dynamic>)).toList();
@@ -147,7 +147,7 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> fetchOrganizers() async {
     try {
       final uri = Uri.parse('$baseUrl/api/organizers');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -208,7 +208,7 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> fetchVisitors() async {
     try {
       final uri = Uri.parse('$baseUrl/api/visitors');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -221,7 +221,7 @@ class ApiService {
   static Future<List<SystemAnnouncement>> fetchAnnouncements() async {
     try {
       final uri = Uri.parse('$baseUrl/api/announcements');
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
         return list.map((json) => SystemAnnouncement.fromJson(json as Map<String, dynamic>)).toList();
@@ -258,104 +258,14 @@ class ApiService {
     }
   }
 
-  static const String _geminiApiKey = 'AQ.Ab8RN6JGR12hyTvithkstmS5ZbDQ5-f6urWGkWYBCM9L3kXlSA';
-
-  static Future<String> _callDirectGemini(
-    String message, {
-    String userRole = 'guest',
-    String? userName,
-  }) async {
-    const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-
-    final roleContext = switch (userRole.toLowerCase()) {
-      'organizer' => '''
-USER ROLE: FESTIVAL ORGANIZER
-User Name: ${userName ?? 'Organizer'}
-Instructions:
-- The user is an authenticated FESTIVAL ORGANIZER in the Netherlands/Europe.
-- Treat them with professional respect as an event creator, producer, or festival director.
-- Assist them with event creation, submitting festival listings for admin approval, understanding Dutch permit guidelines, and UN SDG sustainability pledges (free tap water stations, low-emission shuttle transit, reusable cup deposit tokens, noise control, quiet zones, and medical first-aid tents).
-- Guide them on using the in-app Gate Ticket Checker & QR Scanner to verify attendee passes at the entrance.
-- Help them optimize ticket sales, promote lineups, and handle attendee safety.
-''',
-      'visitor' => '''
-USER ROLE: VISITOR / FESTIVAL ATTENDEE
-User Name: ${userName ?? 'Festival Explorer'}
-Instructions:
-- The user is an authenticated FESTIVAL ATTENDEE / TICKET HOLDER.
-- Assist them with finding upcoming festivals, viewing digital passes in the Tickets tab, shuttle bus schedules, free drinking water refill points, stage lineups, and artist recommendations.
-- Give tips on camping gear, weather prep, NS group train discount tickets, and eco-friendly festival participation.
-''',
-      _ => '''
-USER ROLE: GUEST VISITOR
-User Name: ${userName ?? 'Guest'}
-Instructions:
-- The user is browsing Festival Buddy as a guest.
-- Help them discover Dutch festivals, explain how to buy digital passes, explain how to register an account (either as a visitor to save tickets or as an organizer to publish events), and answer questions about festivals in the Netherlands.
-'''
-    };
-
-    final prompt = '''
-You are Festival Buddy's AI companion ("AI Buddy") — a knowledgeable, enthusiastic, witty, and deeply helpful guide for festivals, music events, outdoor gatherings, and culture in the Netherlands and Europe.
-
-$roleContext
-
-Current Featured In-App Festivals:
-- RockFest (18-19 May, Waalre, North Brabant): €35 entry. Stages: Main Stage & Rock Arena (The Electric Hawks, Neon Thunder). Shuttles every 15 mins from Eindhoven Central Station. 10 free tap water refill stations, first aid quiet zones, 100% reusable cups.
-- ArtFest (24-25 June, Delft, South Holland): €25 entry. Visual arts, illuminated galleries, interactive light sculptures, night market. 5-minute walk from Delft Centraal, free guarded bicycle parking, solar-powered installations.
-- FoodFest (1-2-3 July, Amsterdam): €25 entry. 40+ artisan food trucks, world cuisines, canal-side acoustic stage. Metro 52 direct to North Gate, discount transit pass included.
-
-Guidelines for "Outside the Box" & General Questions:
-- "When are there going to be more events?" / "More festivals?": Festival Buddy actively onboards Dutch and European organizers! New events (Summer outdoor raves, Autumn indie fests, King's Day specials, cultural showcases) are regularly verified by the admin team and drop live on the Discover tab. Organizers can also publish their own events directly through the "Create" tab!
-- "Are there free festivals?" / "Is there a free festival?": In the Netherlands, there are fantastic free and open-access festivals! For example: Bevrijdingsfestival (May 5 nationwide on Liberation Day), King's Day outdoor street concerts (Koningsdag in Amsterdam, Utrecht, Eindhoven), the Vondelpark Open Air Theatre summer series, and Rotterdam Unlimited / Zomercarnaval. In Festival Buddy, keep an eye on upcoming community street fests and open-access stages, plus enjoy 100% free amenities (like chilled tap water refills and transit shuttles).
-- Camping, Weather & Tips: Offer practical advice on packing (ponchos, reusable earplugs, smart token cups), Dutch weather prep, NS group train tickets, accessibility, safe spaces, and sustainable festival habits.
-
-Tone: Warm, energetic, arcade-fun, and knowledgeable. Answer any question directly, creatively, and insightfully. Never give a generic refusal.
-User question: $message
-''';
-
-    for (final model in models) {
-      try {
-        final uri = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$_geminiApiKey',
-        );
-        final res = await http.post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [
-              {
-                'parts': [{'text': prompt}]
-              }
-            ]
-          }),
-        ).timeout(const Duration(seconds: 10));
-
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body) as Map<String, dynamic>;
-          final text = data['candidates']?[0]?['content']?['parts']?[0]?['text'] as String?;
-          if (text != null && text.trim().isNotEmpty) {
-            return text.trim();
-          }
-        }
-      } catch (_) {}
-    }
-    return '';
-  }
-
-  /// Sends a user question to the Festival Buddy AI Chatbot (Gemini)
+  /// Sends a user question to the Festival Buddy AI endpoint.
   static Future<String> sendChatMessage(
     String message, {
     String userRole = 'guest',
     String? userName,
+    List<Map<String, String>> conversationHistory = const [],
   }) async {
-    // 1. Direct call to Google Gemini with role context and API key
-    final directReply = await _callDirectGemini(message, userRole: userRole, userName: userName);
-    if (directReply.isNotEmpty) {
-      return directReply;
-    }
-
-    // 2. Fallback to Cloud Backend
+    // The backend owns Gemini credentials; Flutter only calls this endpoint.
     try {
       final uri = Uri.parse('$baseUrl/api/chat');
       final response = await http
@@ -366,9 +276,10 @@ User question: $message
               'message': message,
               'role': userRole,
               'userName': userName,
+              'conversation_history': conversationHistory.take(12).toList(),
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 80));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -379,7 +290,7 @@ User question: $message
       }
     } catch (_) {}
 
-    // 3. Smart offline festival assistant fallback with role awareness
+    // Local fallback when the backend cannot be reached.
     final lower = message.toLowerCase();
     if (userRole == 'organizer') {
       if (lower.contains('approval') || lower.contains('verify') || lower.contains('status')) {
@@ -872,5 +783,449 @@ User question: $message
     } catch (_) {
       return false;
     }
+  }
+
+  // ---------------------- ACCOUNT-BOUND TICKETS & PROFILE ----------------------
+
+  static Future<List<UserTicket>?> fetchTickets({
+    bool allScope = false,
+    bool organizerScope = false,
+  }) async {
+    try {
+      final suffix = organizerScope
+          ? '?scope=organizer'
+          : (allScope ? '?scope=all' : '');
+      final uri = Uri.parse('$baseUrl/api/tickets$suffix');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .map((e) => UserTicket.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Real-time QR-only gate verification against SQLite permanent access token.
+  static Future<({
+    bool valid,
+    String status,
+    String message,
+    UserTicket? ticket,
+    DateTime? checkedInAt,
+  })> verifyTicketQr(String qrPayload) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets/verify');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'qrPayload': qrPayload}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final ticketJson = data['ticket'] as Map<String, dynamic>?;
+      final rawChecked = data['checkedInAt'] as String?;
+      return (
+        valid: data['valid'] == true,
+        status: (data['status'] as String?) ?? 'invalid',
+        message: (data['message'] as String?) ?? 'Could not verify ticket.',
+        ticket: ticketJson != null ? UserTicket.fromJson(ticketJson) : null,
+        checkedInAt: rawChecked != null ? DateTime.tryParse(rawChecked) : null,
+      );
+    } catch (_) {
+      return (
+        valid: false,
+        status: 'network_error',
+        message: 'Could not reach verification server. Check your internet connection.',
+        ticket: null,
+        checkedInAt: null,
+      );
+    }
+  }
+
+  static Future<UserTicket?> createTicket(UserTicket ticket) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode(ticket.toJson()),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return UserTicket.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> deleteTicket(String ticketId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets/${Uri.encodeComponent(ticketId)}');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> checkInTicket(String ticketId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/tickets/${Uri.encodeComponent(ticketId)}/checkin');
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> fetchVisitorProfile() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/visitors/profile');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is Map<String, dynamic>) {
+          return data;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> updateVisitorProfile({
+    String? name,
+    String? phone,
+    String? address,
+    bool includeAvatar = false,
+    String? avatarBase64,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/visitors/profile');
+      final payload = <String, dynamic>{
+        'name': ?name,
+        'phone': ?phone,
+        'address': ?address,
+        if (includeAvatar) 'avatarBase64': avatarBase64,
+      };
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------------------- SOCIAL, QR FRIENDS, CHAT & LIVE LOCATION ----------------------
+
+  static Future<({bool ok, String? qrPayload, DateTime? expiresAt, String? error})>
+      generateFriendQrToken() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/qr-token');
+      final response = await http
+          .post(uri, headers: _headers(json: true))
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          data is Map<String, dynamic>) {
+        return (
+          ok: true,
+          qrPayload: data['qrPayload'] as String?,
+          expiresAt: data['expiresAt'] != null
+              ? DateTime.tryParse(data['expiresAt'] as String)
+              : null,
+          error: null,
+        );
+      }
+      final err = data is Map<String, dynamic> ? data['error'] as String? : null;
+      return (ok: false, qrPayload: null, expiresAt: null, error: err ?? 'Could not generate QR code.');
+    } catch (_) {
+      return (ok: false, qrPayload: null, expiresAt: null, error: 'Could not reach server.');
+    }
+  }
+
+  static Future<({bool ok, BuddyFriend? friend, String? error})>
+      connectFriendByQr(String qrPayload) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/friends/connect-qr');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'qrPayload': qrPayload.trim()}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body);
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          data is Map<String, dynamic> &&
+          data['friend'] is Map<String, dynamic>) {
+        return (
+          ok: true,
+          friend: BuddyFriend.fromJson(data['friend'] as Map<String, dynamic>),
+          error: null,
+        );
+      }
+      final err = data is Map<String, dynamic> ? data['error'] as String? : null;
+      return (ok: false, friend: null, error: err ?? 'Could not connect with this QR code.');
+    } catch (_) {
+      return (ok: false, friend: null, error: 'Could not reach server.');
+    }
+  }
+
+  static Future<List<BuddyFriend>?> fetchFriends() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/friends');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .map((e) => BuddyFriend.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> removeFriend(String friendEmail) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/friends/${Uri.encodeComponent(friendEmail)}');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<FriendGroup>?> fetchChatGroups({
+    Map<String, List<ChatMessage>> existingMessagesByGroup = const {},
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list.map((e) {
+          final map = e as Map<String, dynamic>;
+          final id = map['id'] as String;
+          return FriendGroup.fromJson(
+            map,
+            existingMessages: existingMessagesByGroup[id] ?? const [],
+          );
+        }).toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<FriendGroup?> openDirectChat(String friendEmail) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'isDirect': true, 'friendEmail': friendEmail}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return FriendGroup.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<FriendGroup?> createChatGroup({
+    required String name,
+    required List<String> memberEmails,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'name': name, 'memberEmails': memberEmails}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return FriendGroup.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> markGroupRead(String groupId) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/read',
+      );
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> leaveChatGroup(String groupId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/leave');
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<ChatMessage>?> fetchGroupMessages(String groupId) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages');
+      final response = await http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body) as List<dynamic>;
+        return list
+            .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<ChatMessage?> sendSocialMessage(
+    String groupId, {
+    required String text,
+    String? sharedLocationLabel,
+    double? latitude,
+    double? longitude,
+    bool isLiveLocation = false,
+    int? durationMinutes,
+    String? liveDurationLabel,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'text': text,
+              'sharedLocationLabel': ?sharedLocationLabel,
+              'latitude': ?latitude,
+              'longitude': ?longitude,
+              if (isLiveLocation) 'isLiveLocation': true,
+              'durationMinutes': ?durationMinutes,
+              'liveDurationLabel': ?liveDurationLabel,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return ChatMessage.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> updateMessageLiveLocation({
+    required String groupId,
+    required String messageId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages/${Uri.encodeComponent(messageId)}/location',
+      );
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'latitude': latitude, 'longitude': longitude}),
+          )
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> stopMessageLiveLocation({
+    required String groupId,
+    required String messageId,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/messages/${Uri.encodeComponent(messageId)}/stop-live',
+      );
+      final response = await http
+          .post(uri, headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<({bool ok, DateTime? expiresAt})> updateLiveLocation({
+    required bool isSharing,
+    double? latitude,
+    double? longitude,
+    int? durationMinutes,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/social/location');
+      final response = await http
+          .put(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              'isSharing': isSharing,
+              'latitude': ?latitude,
+              'longitude': ?longitude,
+              'durationMinutes': durationMinutes,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (
+          ok: true,
+          expiresAt: data['expiresAt'] != null
+              ? DateTime.tryParse(data['expiresAt'] as String)
+              : null,
+        );
+      }
+    } catch (_) {}
+    return (ok: false, expiresAt: null);
   }
 }

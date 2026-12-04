@@ -1,0 +1,13 @@
+server/
+android/
+ios/
+lib/
+test/
+chatbot/
+cloudflare-mail-worker/
+docs/
+assets/
+web/
+build_web_for_vercel.sh
+pubspec.yaml
+pubspec.lock
