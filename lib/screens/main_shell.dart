@@ -876,6 +876,16 @@ Row(
                         child: RepaintBoundary(
                           child: AnimatedAiBuddy(
                             size: 40,
+                            userRole: widget.appState.isOrganizerAuthenticated
+                                ? 'organizer'
+                                : widget.appState.isVisitorAuthenticated
+                                    ? 'visitor'
+                                    : 'guest',
+                            userName: widget.appState.isOrganizerAuthenticated
+                                ? widget.appState.organizerName
+                                : widget.appState.isVisitorAuthenticated
+                                    ? widget.appState.visitorName
+                                    : null,
                             onTap: () {
                               AiBuddyChatSheet.show(
                                 context,

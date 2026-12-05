@@ -3881,6 +3881,37 @@ app.post('/api/mail/inbound', async (req, res) => {
 });
 
 // ============================================================================
+// 7a. AI BUDDY SPEECH BUBBLES (`/api/chat/bubbles`) -> Flask /bubbles
+app.post('/api/chat/bubbles', async (req, res) => {
+  const chatUrl =
+    process.env.CHATBOT_URL ||
+    process.env.CHATBOT_API_URL ||
+    (!process.env.VERCEL ? 'http://127.0.0.1:5000/chat' : '');
+  if (!chatUrl) return res.status(503).json({ error: 'Chatbot not configured' });
+  const bubblesUrl = chatUrl.replace(/\/chat\/?$/, '/bubbles');
+  try {
+    const r = await fetch(bubblesUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role: typeof req.body.role === 'string' ? req.body.role : 'guest',
+        userName: typeof req.body.userName === 'string' ? req.body.userName : null,
+        count: Number(req.body.count) || 6,
+        avoid: Array.isArray(req.body.avoid) ? req.body.avoid.slice(-30) : [],
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok && Array.isArray(data.messages) && data.messages.length) {
+      return res.json({ messages: data.messages });
+    }
+    return res.status(502).json({ error: data.error || 'No bubble messages' });
+  } catch (e) {
+    return res.status(502).json({ error: e.message });
+  }
+});
+
+// ============================================================================
 // 7. AI CHATBOT ROUTE (`/api/chat`)
 // Connects to Gemini 2.5 Flash / Chatbot Microservice
 // ============================================================================

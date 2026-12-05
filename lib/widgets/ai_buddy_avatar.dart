@@ -1,22 +1,48 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../services/api_service.dart';
 import '../theme/arcade_style.dart';
 
 /// Transparent pixel-art Buddy sprite that walks Mario-style left and right
 /// along the ground, emits rising musical notes (♪ ♪ ♪) while walking, and
-/// periodically pauses to look forward, blink, and wave. Tapping opens AI chat.
+/// stops 3 times each way (corner, middle, corner) to wave with a retro
+/// pixel speech bubble beside it. Tapping opens AI chat.
 class AnimatedAiBuddy extends StatefulWidget {
   const AnimatedAiBuddy({
     super.key,
     this.onTap,
     this.size = 44,
+    this.userRole = 'guest',
+    this.userName,
   });
 
   final VoidCallback? onTap;
   final double size;
 
+  /// 'visitor', 'organizer' or 'guest' — used to personalize Gemini bubbles.
+  final String userRole;
+  final String? userName;
+
   @override
   State<AnimatedAiBuddy> createState() => _AnimatedAiBuddyState();
+}
+
+/// One patrol segment: either walking between two positions or waving at a stop.
+class _PatrolSegment {
+  const _PatrolSegment.walk(this.length, this.from, this.to)
+      : bubbleSide = 0,
+        isStop = false;
+  const _PatrolSegment.stop(this.length, this.from, this.bubbleSide)
+      : to = from,
+        isStop = true;
+
+  final double length;
+  final double from;
+  final double to;
+  final bool isStop;
+
+  /// +1 = bubble on Buddy's right, -1 = on Buddy's left.
+  final int bubbleSide;
 }
 
 class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
@@ -25,15 +51,48 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
   late final AnimationController _stepController;
   late final AnimationController _notesController;
   bool _isPressed = false;
-  bool _showHint = true;
+
+  // Walk → stop (middle, bubble right) → walk → stop (right corner, bubble
+  // left) → walk → stop (middle, bubble left) → walk → stop (left corner,
+  // bubble right). Lengths sum to 1.0.
+  static const _walk = 0.16;
+  static const _stop = 0.09;
+  static const List<_PatrolSegment> _segments = [
+    _PatrolSegment.walk(_walk, 0.0, 0.5),
+    _PatrolSegment.stop(_stop, 0.5, 1),
+    _PatrolSegment.walk(_walk, 0.5, 1.0),
+    _PatrolSegment.stop(_stop, 1.0, -1),
+    _PatrolSegment.walk(_walk, 1.0, 0.5),
+    _PatrolSegment.stop(_stop, 0.5, -1),
+    _PatrolSegment.walk(_walk, 0.5, 0.0),
+    _PatrolSegment.stop(_stop, 0.0, 1),
+  ];
+
+  // ── Speech bubble messages ────────────────────────────────────────────────
+  static const List<String> _staticMessages = [
+    'Hey! Need help? 👋',
+    "Lost? I've got the map 🗺️",
+    'Your tickets live here 🎟️',
+    "Who's on next? Ask me!",
+    "Rain or shine? I'll check ☀️",
+    'Tap me for festival tips ✨',
+  ];
+
+  final math.Random _rng = math.Random();
+  final List<String> _queue = List.of(_staticMessages);
+  final List<String> _seen = [];
+  int _shownCount = 0;
+  bool _fetching = false;
+  int _activeStop = -1;
+  String _currentMessage = _staticMessages.first;
 
   @override
   void initState() {
     super.initState();
-    // 18s full cycle: walk right -> pause & wave -> walk left -> pause & wave
+    // 30s full cycle with 4 stops (each ~2.7s of waving + bubble).
     _patrolController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 18),
+      duration: const Duration(seconds: 30),
     )..repeat();
 
     // Crisp Mario-style leg stride cadence
@@ -57,33 +116,115 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
     super.dispose();
   }
 
-  /// Computes horizontal position (0..1), facing/pose state, and wave progress.
-  ({double pos, _BuddyPose pose, double wave, double blink}) _evaluatePatrol(
-      double t) {
-    // 0.00 -> 0.38: walk right
-    if (t < 0.38) {
-      final p = t / 0.38;
-      return (pos: p, pose: _BuddyPose.walkRight, wave: 0.0, blink: 0.0);
+  /// Called once each time Buddy arrives at a stop: picks the next unique line.
+  void _advanceMessage() {
+    if (_queue.isEmpty) {
+      // Out of lines and Gemini hasn't delivered: reshuffle the static ones,
+      // avoiding an immediate repeat of the last line.
+      final pool = List.of(_staticMessages)..shuffle(_rng);
+      if (pool.first == _currentMessage) pool.add(pool.removeAt(0));
+      _queue.addAll(pool);
     }
-    // 0.38 -> 0.50: pause on right, look forward, blink & wave
-    if (t < 0.50) {
-      final local = (t - 0.38) / 0.12;
-      final blink = (local > 0.25 && local < 0.45)
-          ? math.sin(((local - 0.25) / 0.20) * math.pi)
-          : 0.0;
-      return (pos: 1.0, pose: _BuddyPose.frontWave, wave: local, blink: blink);
+    _currentMessage = _queue.removeAt(0);
+    _seen.add(_currentMessage);
+    _shownCount++;
+
+    // Once the user is about to have seen all 6 static lines, prefetch a
+    // fresh personalized batch from Gemini so the next ones are unique.
+    if (_shownCount >= _staticMessages.length - 2 && _queue.length <= 2) {
+      _fetchGeminiBubbles();
     }
-    // 0.50 -> 0.88: walk left
-    if (t < 0.88) {
-      final p = 1.0 - (t - 0.50) / 0.38;
-      return (pos: p, pose: _BuddyPose.walkLeft, wave: 0.0, blink: 0.0);
+  }
+
+  Future<void> _fetchGeminiBubbles() async {
+    if (_fetching) return;
+    _fetching = true;
+    try {
+      final lines = await ApiService.fetchBuddyBubbles(
+        userRole: widget.userRole,
+        userName: widget.userName,
+        count: 6,
+        avoid: _seen,
+      );
+      final fresh = lines
+          .where((l) => l.length <= 40 && !_seen.contains(l) && !_queue.contains(l))
+          .toList();
+      if (fresh.isNotEmpty && mounted) _queue.addAll(fresh);
+    } finally {
+      _fetching = false;
     }
-    // 0.88 -> 1.00: pause on left, look forward, blink & wave
-    final local = (t - 0.88) / 0.12;
-    final blink = (local > 0.25 && local < 0.45)
-        ? math.sin(((local - 0.25) / 0.20) * math.pi)
-        : 0.0;
-    return (pos: 0.0, pose: _BuddyPose.frontWave, wave: local, blink: blink);
+  }
+
+  /// Computes horizontal position (0..1), pose, wave progress, and bubble info.
+  ({
+    double pos,
+    _BuddyPose pose,
+    double wave,
+    double blink,
+    int segment,
+    int bubbleSide,
+  }) _evaluatePatrol(double t) {
+    var start = 0.0;
+    for (var i = 0; i < _segments.length; i++) {
+      final seg = _segments[i];
+      final end = start + seg.length;
+      if (t < end || i == _segments.length - 1) {
+        final local = ((t - start) / seg.length).clamp(0.0, 1.0);
+        if (!seg.isStop) {
+          final pos = seg.from + (seg.to - seg.from) * local;
+          return (
+            pos: pos,
+            pose: seg.to > seg.from ? _BuddyPose.walkRight : _BuddyPose.walkLeft,
+            wave: 0.0,
+            blink: 0.0,
+            segment: i,
+            bubbleSide: 0,
+          );
+        }
+        final blink = (local > 0.25 && local < 0.45)
+            ? math.sin(((local - 0.25) / 0.20) * math.pi)
+            : 0.0;
+        return (
+          pos: seg.from,
+          pose: _BuddyPose.frontWave,
+          wave: local,
+          blink: blink,
+          segment: i,
+          bubbleSide: seg.bubbleSide,
+        );
+      }
+      start = end;
+    }
+    return (
+      pos: 0.0,
+      pose: _BuddyPose.frontWave,
+      wave: 0.0,
+      blink: 0.0,
+      segment: 0,
+      bubbleSide: 0,
+    );
+  }
+
+  /// Retro stepped pop-in (no smooth tween — snaps through pixel sizes),
+  /// then a stepped fade-out just before Buddy walks off.
+  ({double scale, double opacity}) _bubbleAnim(double local) {
+    final scale = local < 0.03
+        ? 0.0
+        : local < 0.06
+            ? 0.4
+            : local < 0.09
+                ? 0.75
+                : local < 0.12
+                    ? 1.1
+                    : 1.0;
+    final opacity = local > 0.96
+        ? 0.0
+        : local > 0.92
+            ? 0.35
+            : local > 0.88
+                ? 0.7
+                : 1.0;
+    return (scale: scale, opacity: opacity);
   }
 
   @override
@@ -117,52 +258,25 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
               final notesT = _notesController.value;
               final isWalking = state.pose != _BuddyPose.frontWave;
 
-              final hintWidth = math.min(132.0, math.max(0.0, totalWidth - 16.0));
-              final hintLeft = (leftOffset + avatarWidth / 2 - hintWidth / 2)
-                  .clamp(4.0, math.max(4.0, totalWidth - hintWidth - 4.0))
-                  .toDouble();
+              // Arriving at a new stop → next unique message.
+              if (state.bubbleSide != 0 && state.segment != _activeStop) {
+                _activeStop = state.segment;
+                _advanceMessage();
+              } else if (state.bubbleSide == 0) {
+                _activeStop = -1;
+              }
 
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  // Speech bubble follows Buddy's animated horizontal position.
-                  if (_showHint)
-                    Positioned(
-                      left: hintLeft,
-                      bottom: widget.size + 5,
-                      child: IgnorePointer(
-                        child: Container(
-                          width: hintWidth,
-                          height: 30,
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1B1230),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: ArcadeStyle.cyan,
-                              width: 1.2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: ArcadeStyle.cyan.withValues(alpha: 0.20),
-                                blurRadius: 8,
-                              ),
-                            ],
-                          ),
-                          child: const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              'Hey! Need help? 👋',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                  if (state.bubbleSide != 0)
+                    _buildBubble(
+                      side: state.bubbleSide,
+                      leftOffset: leftOffset,
+                      avatarWidth: avatarWidth,
+                      totalWidth: totalWidth,
+                      local: state.wave,
+                      isDark: isDark,
                     ),
 
                   // Rising ♪ ♪ ♪ music notes while walking (like Zzz snoring)
@@ -184,12 +298,7 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
                       onTapDown: (_) => setState(() => _isPressed = true),
                       onTapCancel: () => setState(() => _isPressed = false),
                       onTapUp: (_) => setState(() => _isPressed = false),
-                      onTap: () {
-                        if (_showHint) {
-                          setState(() => _showHint = false);
-                        }
-                        widget.onTap?.call();
-                      },
+                      onTap: widget.onTap,
                       child: AnimatedScale(
                         scale: _isPressed ? 0.90 : 1.0,
                         duration: const Duration(milliseconds: 110),
@@ -215,6 +324,82 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildBubble({
+    required int side,
+    required double leftOffset,
+    required double avatarWidth,
+    required double totalWidth,
+    required double local,
+    required bool isDark,
+  }) {
+    final anim = _bubbleAnim(local);
+    if (anim.scale <= 0 || anim.opacity <= 0) return const SizedBox.shrink();
+
+    const gap = 2.0;
+    const px = 2.0; // retro pixel unit
+    final onRight = side > 0;
+    final maxWidth = (onRight
+            ? totalWidth - (leftOffset + avatarWidth + gap) - 6
+            : leftOffset - gap - 6)
+        .clamp(60.0, 190.0);
+
+    final fill = isDark ? const Color(0xFF1B1230) : Colors.white;
+    final border = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightText;
+    final shadow = isDark
+        ? ArcadeStyle.magentaHot.withValues(alpha: 0.85)
+        : ArcadeStyle.daylightCyan.withValues(alpha: 0.85);
+    final textColor = isDark ? Colors.white : ArcadeStyle.daylightText;
+
+    final bubble = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: CustomPaint(
+        painter: _PixelBubblePainter(
+          fill: fill,
+          border: border,
+          shadow: shadow,
+          tailOnLeft: onRight, // tail points back toward Buddy
+          px: px,
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            (onRight ? _PixelBubblePainter.tailWidth(px) : 0) + 9,
+            7,
+            (onRight ? 0 : _PixelBubblePainter.tailWidth(px)) + 9 + px,
+            7 + px,
+          ),
+          child: Text(
+            _currentMessage,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: textColor,
+              fontSize: 10,
+              height: 1.25,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Positioned(
+      left: onRight ? leftOffset + avatarWidth + gap : null,
+      right: onRight ? null : totalWidth - leftOffset + gap,
+      bottom: widget.size * 0.30,
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: anim.opacity,
+          child: Transform.scale(
+            scale: anim.scale,
+            alignment: onRight ? Alignment.bottomLeft : Alignment.bottomRight,
+            filterQuality: FilterQuality.none,
+            child: bubble,
+          ),
+        ),
+      ),
     );
   }
 
@@ -702,4 +887,98 @@ class _AiBuddyWelcomeGreetingState extends State<AiBuddyWelcomeGreeting>
       ),
     );
   }
+}
+
+
+/// Retro 8-bit speech bubble: stepped (notched) corners, double outline,
+/// hard pixel drop-shadow, and a diagonal stair-step tail pointing at Buddy.
+class _PixelBubblePainter extends CustomPainter {
+  _PixelBubblePainter({
+    required this.fill,
+    required this.border,
+    required this.shadow,
+    required this.tailOnLeft,
+    required this.px,
+  });
+
+  final Color fill;
+  final Color border;
+  final Color shadow;
+  final bool tailOnLeft;
+  final double px;
+
+  static double tailWidth(double px) => px * 4;
+
+  Path _body(Rect r) {
+    final p = px;
+    return Path()
+      ..addRect(Rect.fromLTRB(r.left + 2 * p, r.top, r.right - 2 * p, r.bottom))
+      ..addRect(Rect.fromLTRB(r.left + p, r.top + p, r.right - p, r.bottom - p))
+      ..addRect(Rect.fromLTRB(r.left, r.top + 2 * p, r.right, r.bottom - 2 * p));
+  }
+
+  /// Diagonal stair tail: each column steps outward and one pixel lower.
+  Path _tail(Rect body, {double inset = 0}) {
+    final p = px;
+    final path = Path();
+    for (var i = 0; i < 4; i++) {
+      final top = body.bottom - 7 * p + i * p + inset;
+      final bottom = body.bottom - 3 * p + i * p - inset;
+      if (bottom <= top) continue;
+      final double x = tailOnLeft ? body.left - (i + 1) * p : body.right + i * p;
+      path.addRect(Rect.fromLTRB(x, top, x + p, bottom));
+    }
+    return path;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = px;
+    final tw = tailWidth(p);
+    final body = Rect.fromLTRB(
+      tailOnLeft ? tw : 0,
+      0,
+      size.width - (tailOnLeft ? 0 : tw) - p,
+      size.height - p,
+    );
+    final paint = Paint()..isAntiAlias = false;
+
+    // Hard pixel drop shadow
+    canvas.save();
+    canvas.translate(p, p);
+    paint.color = shadow;
+    canvas.drawPath(_body(body), paint);
+    canvas.drawPath(_tail(body), paint);
+    canvas.restore();
+
+    // Outer outline + tail outline
+    paint.color = border;
+    canvas.drawPath(_body(body), paint);
+    canvas.drawPath(_tail(body), paint);
+
+    // Fill (gap between outer and inner line), incl. tail interior
+    paint.color = fill;
+    canvas.drawPath(_body(body.deflate(p)), paint);
+    canvas.drawPath(_tail(body, inset: p), paint);
+    // Open the outline where the tail joins the body
+    final joinX = tailOnLeft ? body.left : body.right - p;
+    canvas.drawRect(
+      Rect.fromLTRB(joinX, body.bottom - 6 * p, joinX + p, body.bottom - 4 * p),
+      paint,
+    );
+
+    // Inner thin outline (classic double-border look)
+    paint.color = border.withValues(alpha: 0.55);
+    canvas.drawPath(_body(body.deflate(2 * p)), paint);
+    paint.color = fill;
+    canvas.drawPath(_body(body.deflate(2.5 * p)), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PixelBubblePainter old) =>
+      old.fill != fill ||
+      old.border != border ||
+      old.shadow != shadow ||
+      old.tailOnLeft != tailOnLeft ||
+      old.px != px;
 }

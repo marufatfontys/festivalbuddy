@@ -258,6 +258,42 @@ class ApiService {
     }
   }
 
+  /// Fetches fresh, personalized speech-bubble lines for the walking AI Buddy.
+  /// Returns an empty list when offline so callers can fall back to static lines.
+  static Future<List<String>> fetchBuddyBubbles({
+    String userRole = 'guest',
+    String? userName,
+    int count = 6,
+    List<String> avoid = const [],
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/chat/bubbles'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'role': userRole,
+              'userName': userName,
+              'count': count,
+              'avoid': avoid.length > 30 ? avoid.sublist(avoid.length - 30) : avoid,
+            }),
+          )
+          .timeout(const Duration(seconds: 35));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = data['messages'];
+        if (list is List) {
+          return list
+              .whereType<String>()
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   /// Sends a user question to the Festival Buddy AI endpoint.
   static Future<String> sendChatMessage(
     String message, {
