@@ -25,6 +25,7 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
   late final AnimationController _stepController;
   late final AnimationController _notesController;
   bool _isPressed = false;
+  bool _showHint = true;
 
   @override
   void initState() {
@@ -116,9 +117,54 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
               final notesT = _notesController.value;
               final isWalking = state.pose != _BuddyPose.frontWave;
 
+              final hintWidth = math.min(132.0, math.max(0.0, totalWidth - 16.0));
+              final hintLeft = (leftOffset + avatarWidth / 2 - hintWidth / 2)
+                  .clamp(4.0, math.max(4.0, totalWidth - hintWidth - 4.0))
+                  .toDouble();
+
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
+                  // Speech bubble follows Buddy's animated horizontal position.
+                  if (_showHint)
+                    Positioned(
+                      left: hintLeft,
+                      bottom: widget.size + 5,
+                      child: IgnorePointer(
+                        child: Container(
+                          width: hintWidth,
+                          height: 30,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1B1230),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: ArcadeStyle.cyan,
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: ArcadeStyle.cyan.withValues(alpha: 0.20),
+                                blurRadius: 8,
+                              ),
+                            ],
+                          ),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Hey! Need help? 👋',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
                   // Rising ♪ ♪ ♪ music notes while walking (like Zzz snoring)
                   if (isWalking)
                     ..._buildMusicNotes(
@@ -138,7 +184,12 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
                       onTapDown: (_) => setState(() => _isPressed = true),
                       onTapCancel: () => setState(() => _isPressed = false),
                       onTapUp: (_) => setState(() => _isPressed = false),
-                      onTap: widget.onTap,
+                      onTap: () {
+                        if (_showHint) {
+                          setState(() => _showHint = false);
+                        }
+                        widget.onTap?.call();
+                      },
                       child: AnimatedScale(
                         scale: _isPressed ? 0.90 : 1.0,
                         duration: const Duration(milliseconds: 110),

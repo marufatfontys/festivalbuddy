@@ -864,12 +864,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  RepaintBoundary(
-                    child: AnimatedAiBuddy(
-                      size: 40,
-                      onTap: () =>
-                          AiBuddyChatSheet.show(context, appState: widget.appState),
-                    ),
+Row(
+                    children: [
+                      Expanded(
+                        child: RepaintBoundary(
+                          child: AnimatedAiBuddy(
+                            size: 40,
+                            onTap: () {
+                              AiBuddyChatSheet.show(
+                                context,
+                                appState: widget.appState,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   ValueListenableBuilder<bool>(
