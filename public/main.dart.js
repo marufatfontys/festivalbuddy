@@ -31041,7 +31041,7 @@ $S:2}
 A.aCe.prototype={
 $1(a){var s=A.dj().b
 s=s==null?null:s.canvasKitBaseUrl
-return(s==null?"https://www.gstatic.com/flutter-canvaskit/89c39edfdfae2949f6806e4a315c0c08522238b7/":s)+a},
+return(s==null?"canvaskit/":s)+a},
 $S:131}
 A.NY.prototype={
 gA(a){var s=this.a
