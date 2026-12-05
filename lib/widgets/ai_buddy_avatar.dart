@@ -205,26 +205,27 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
     );
   }
 
-  /// Retro stepped pop-in (no smooth tween — snaps through pixel sizes),
-  /// then a stepped fade-out just before Buddy walks off.
+  /// Smooth 60/120fps spring pop-in and clean fade/scale-out while keeping
+  /// the crisp retro pixel-art bubble look.
   ({double scale, double opacity}) _bubbleAnim(double local) {
-    final scale = local < 0.03
-        ? 0.0
-        : local < 0.06
-            ? 0.4
-            : local < 0.09
-                ? 0.75
-                : local < 0.12
-                    ? 1.1
-                    : 1.0;
-    final opacity = local > 0.96
-        ? 0.0
-        : local > 0.92
-            ? 0.35
-            : local > 0.88
-                ? 0.7
-                : 1.0;
-    return (scale: scale, opacity: opacity);
+    const enterEnd = 0.14;
+    const exitStart = 0.86;
+    if (local < enterEnd) {
+      final t = (local / enterEnd).clamp(0.0, 1.0);
+      return (
+        scale: Curves.easeOutBack.transform(t),
+        opacity: Curves.easeOut.transform(t).clamp(0.0, 1.0),
+      );
+    }
+    if (local > exitStart) {
+      final t = ((local - exitStart) / (1.0 - exitStart)).clamp(0.0, 1.0);
+      final ease = Curves.easeInCubic.transform(t);
+      return (
+        scale: 1.0 - 0.18 * ease,
+        opacity: (1.0 - ease).clamp(0.0, 1.0),
+      );
+    }
+    return (scale: 1.0, opacity: 1.0);
   }
 
   @override
@@ -395,7 +396,6 @@ class _AnimatedAiBuddyState extends State<AnimatedAiBuddy>
           child: Transform.scale(
             scale: anim.scale,
             alignment: onRight ? Alignment.bottomLeft : Alignment.bottomRight,
-            filterQuality: FilterQuality.none,
             child: bubble,
           ),
         ),
