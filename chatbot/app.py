@@ -67,7 +67,8 @@ def chat():
             + "\nUse the previous conversation to understand follow-up questions."
         )
 
-        response = get_genai_client().models.generate_content(
+        client = get_genai_client()
+        response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
