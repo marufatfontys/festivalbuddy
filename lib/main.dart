@@ -87,7 +87,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
               .apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
-            
+            fontSizeDelta: 4.0,
             bodyColor: Colors.white,
             displayColor: Colors.white,
           ),
@@ -146,7 +146,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
               .apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
-            
+            fontSizeDelta: 4.0,
             bodyColor: const Color(0xFF0F172A),
             displayColor: const Color(0xFF0F172A),
           ),

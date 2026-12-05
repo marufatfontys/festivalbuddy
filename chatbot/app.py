@@ -53,7 +53,10 @@ def chat():
         ) or "No previous messages."
 
 
-        user_name = data.get("userName")`r`n        user_role = data.get("role") or "guest"`r`n`r`n        weather_context = get_festival_weather_context(
+        user_name = data.get("userName")
+        user_role = data.get("role") or "guest"
+
+        weather_context = get_festival_weather_context(
             user_message, festivals, history
         )
         prompt = (
