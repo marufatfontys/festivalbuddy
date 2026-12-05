@@ -2,7 +2,7 @@
 set -e
 
 echo "🔨 Building Flutter Web Admin Panel..."
-"/Users/marufahmed/Fontys Group Project/flutter/bin/flutter" build web --release
+flutter build web --release
 
 echo "📦 Copying web bundle to public/ for Vercel deployment..."
 rm -rf public

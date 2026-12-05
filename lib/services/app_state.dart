@@ -216,6 +216,8 @@ class AppState extends ChangeNotifier {
               organizerName: remote.organizerName,
               ecoCommitments: remote.ecoCommitments,
               isApprovedByAdmin: remote.isApprovedByAdmin,
+              ownerType: remote.ownerType,
+              ownerEmail: remote.ownerEmail,
               latitude: remote.latitude,
               longitude: remote.longitude,
               bannerImagePath: (remote.bannerImagePath != null && remote.bannerImagePath!.isNotEmpty)
@@ -353,7 +355,8 @@ class AppState extends ChangeNotifier {
 
         final fetchedTickets = !ticketMutatedRecently
             ? await ApiService.fetchTickets(
-                allScope: isOrganizerAuthenticated || isAdminAuthenticated,
+                allScope: isAdminAuthenticated,
+                organizerScope: isOrganizerAuthenticated,
               )
             : null;
         final fetchedProfile = (isVisitorAuthenticated && !profileMutatedRecently)
@@ -777,8 +780,60 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
-  /// All issued tickets across festivals (for Organizer Gate Check-In verification)
-  List<UserTicket> get allIssuedTickets => List.unmodifiable(_allTickets);
+  /// Strictly only live published festivals owned by the currently signed-in organizer.
+  List<Festival> get myOrganizerPublishedFestivals {
+    if (!isOrganizerAuthenticated || organizerEmail.trim().isEmpty) {
+      return const [];
+    }
+    final activeEmail = organizerEmail.trim().toLowerCase();
+    return _festivals
+        .where(
+          (f) =>
+              f.isApprovedByAdmin &&
+              f.ownerType == 'organizer' &&
+              (f.ownerEmail ?? '').trim().toLowerCase() == activeEmail,
+        )
+        .toList();
+  }
+
+  /// Strictly only pending approval festivals submitted by the currently signed-in organizer.
+  List<Festival> get myOrganizerPendingFestivals {
+    if (!isOrganizerAuthenticated || organizerEmail.trim().isEmpty) {
+      return const [];
+    }
+    final activeEmail = organizerEmail.trim().toLowerCase();
+    return _festivals
+        .where(
+          (f) =>
+              !f.isApprovedByAdmin &&
+              f.ownerType == 'organizer' &&
+              (f.ownerEmail ?? '').trim().toLowerCase() == activeEmail,
+        )
+        .toList();
+  }
+
+  /// Issued passes for THIS organizer's own published festivals, kept visible
+  /// until 23:59:59 on the last date of each event.
+  List<UserTicket> get activeOrganizerIssuedTickets {
+    if (!isOrganizerAuthenticated) return const [];
+    final myFestIds = myOrganizerPublishedFestivals.map((f) => f.id).toSet();
+    if (myFestIds.isEmpty) return const [];
+    final now = DateTime.now();
+    return _allTickets
+        .where((t) => myFestIds.contains(t.festivalId))
+        .map(_withLiveFestivalInfo)
+        .where((t) {
+          final end = FestivalDateUtils.parseDateRange(t.dates).end;
+          final cutoff = DateTime(end.year, end.month, end.day, 23, 59, 59);
+          return !now.isAfter(cutoff);
+        })
+        .toList();
+  }
+
+  /// All issued tickets across festivals (filtered to active organizer passes when organizer)
+  List<UserTicket> get allIssuedTickets => isOrganizerAuthenticated
+      ? activeOrganizerIssuedTickets
+      : List.unmodifiable(_allTickets);
 
   /// Tracks tickets checked in at the festival gate (`ticketId` -> check-in timestamp)
   final Map<String, DateTime> _checkedInTicketTimestamps = {};
@@ -788,96 +843,63 @@ class AppState extends ChangeNotifier {
   bool isTicketCheckedIn(String ticketId) =>
       _checkedInTicketTimestamps.containsKey(ticketId.toUpperCase());
 
-  /// Verifies and checks in a ticket QR / Code at the festival gate
-  ({bool valid, bool alreadyCheckedIn, UserTicket? ticket, String message}) verifyAndCheckInTicket(String rawInput) {
-    final cleaned = rawInput.trim().toUpperCase();
+  /// Real-time QR-only gate verification against the backend permanent access token.
+  Future<({
+    bool valid,
+    String status,
+    UserTicket? ticket,
+    DateTime? checkedInAt,
+    String message,
+  })> verifyTicketQrRealtime(String rawQrPayload) async {
+    final cleaned = rawQrPayload.trim();
     if (cleaned.isEmpty) {
       return (
         valid: false,
-        alreadyCheckedIn: false,
+        status: 'invalid',
         ticket: null,
-        message: 'Please scan a QR code or enter a Ticket ID.',
+        checkedInAt: null,
+        message: 'Empty QR code scanned.',
       );
     }
 
-    // Extract TKT-... pattern if scanned from a longer QR payload
-    final reg = RegExp(r'TKT-[A-Z0-9-]+');
-    final match = reg.firstMatch(cleaned);
-    final codeToLookup = match != null ? match.group(0)! : cleaned;
-
-    final existing = _allTickets.where(
-      (t) => t.ticketId.toUpperCase() == codeToLookup || t.securityHash.toUpperCase().contains(codeToLookup),
-    ).firstOrNull;
-
-    if (existing != null) {
-      final alreadyUsed = _checkedInTicketTimestamps.containsKey(existing.ticketId.toUpperCase());
-      if (alreadyUsed) {
-        final prevTime = _checkedInTicketTimestamps[existing.ticketId.toUpperCase()]!;
-        return (
-          valid: true,
-          alreadyCheckedIn: true,
-          ticket: existing,
-          message: '⚠️ Already Checked In at ${prevTime.hour.toString().padLeft(2, "0")}:${prevTime.minute.toString().padLeft(2, "0")} — ${existing.ownerName} (${existing.festivalName})',
+    final result = await ApiService.verifyTicketQr(cleaned);
+    if (result.ticket != null) {
+      final verifiedTicket = _withLiveFestivalInfo(result.ticket!);
+      final idx = _allTickets.indexWhere((t) => t.ticketId == verifiedTicket.ticketId);
+      if (idx != -1) {
+        _allTickets[idx] = verifiedTicket;
+      } else {
+        _allTickets.insert(0, verifiedTicket);
+      }
+      final ts = result.checkedInAt ?? verifiedTicket.checkedInAt;
+      if (ts != null) {
+        _checkedInTicketTimestamps[verifiedTicket.ticketId.toUpperCase()] = ts;
+      }
+      if (result.valid) {
+        _addAuditLog(
+          category: 'GATE_TICKET_CHECKIN',
+          actor: organizerEmail,
+          action:
+              'Verified QR access token for ${verifiedTicket.ticketId} (${verifiedTicket.ownerName}) at ${verifiedTicket.festivalName}.',
+          severity: 'INFO',
         );
       }
-
-      _checkedInTicketTimestamps[existing.ticketId.toUpperCase()] = DateTime.now();
-      ApiService.checkInTicket(existing.ticketId);
-      _addAuditLog(
-        category: 'GATE_TICKET_CHECKIN',
-        actor: organizerEmail,
-        action: 'Verified & checked in ticket ${existing.ticketId} (${existing.ownerName}) for ${existing.festivalName}.',
-        severity: 'INFO',
-      );
       notifyListeners();
       return (
-        valid: true,
-        alreadyCheckedIn: false,
-        ticket: existing,
-        message: '✅ Valid Ticket! Checked in ${existing.ownerName} for ${existing.festivalName}.',
-      );
-    }
-
-    // Also accept any valid TKT- formatted QR pass scanned at the gate
-    if (codeToLookup.startsWith('TKT-') && codeToLookup.length >= 8) {
-      final alreadyUsed = _checkedInTicketTimestamps.containsKey(codeToLookup);
-      final dynamicTicket = UserTicket(
-        ticketId: codeToLookup,
-        festivalId: _festivals.first.id,
-        festivalName: _festivals.first.name,
-        dates: _festivals.first.dates,
-        city: _festivals.first.city,
-        ownerEmail: 'verified.guest@festivalbuddy.nl',
-        ownerName: 'Verified Festival Pass Holder',
-        purchasedAt: DateTime.now().subtract(const Duration(days: 1)),
-        securityHash: 'SHA256:${codeToLookup.hashCode.toRadixString(16)}',
-        includesFreeShuttlePass: true,
-        reusableCupTokenIncluded: true,
-      );
-      if (alreadyUsed) {
-        return (
-          valid: true,
-          alreadyCheckedIn: true,
-          ticket: dynamicTicket,
-          message: '⚠️ Pass $codeToLookup was already scanned and checked in!',
-        );
-      }
-      _allTickets.insert(0, dynamicTicket);
-      _checkedInTicketTimestamps[codeToLookup] = DateTime.now();
-      notifyListeners();
-      return (
-        valid: true,
-        alreadyCheckedIn: false,
-        ticket: dynamicTicket,
-        message: '✅ Valid QR Pass ($codeToLookup)! Visitor checked in at gate.',
+        valid: result.valid,
+        status: result.status,
+        ticket: verifiedTicket,
+        checkedInAt: ts,
+        message: result.message,
       );
     }
 
     return (
-      valid: false,
-      alreadyCheckedIn: false,
+      valid: result.valid,
+      status: result.status,
       ticket: null,
-      message: '❌ Invalid Ticket Code "$rawInput". No matching SHA-256 pass found.',
+      checkedInAt: result.checkedInAt,
+      message: result.message,
     );
   }
 
@@ -2009,7 +2031,7 @@ class AppState extends ChangeNotifier {
       venueAddress: sanitizeAndValidateInput(venueAddress, maxLength: 100),
       distanceKm: distanceKm,
       priceEur: priceEur,
-      ticketsSoldInApp: 1,
+      ticketsSoldInApp: 0,
       capacity: 2500,
       genres: genres,
       howToGetThere: sanitizeAndValidateInput(howToGetThere),
@@ -2020,6 +2042,8 @@ class AppState extends ChangeNotifier {
       primaryColor: primaryColor,
       secondaryColor: secondaryColor,
       isApprovedByAdmin: false, // Requirement 2: Newly published events start in Pending Approval state!
+      ownerType: 'organizer',
+      ownerEmail: organizerEmail.trim().toLowerCase(),
       latitude: resolvedLat,
       longitude: resolvedLng,
       coverImageLabel: coverImageLabel,

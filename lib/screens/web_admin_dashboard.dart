@@ -3252,6 +3252,9 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
     bool transit = festival?.ecoCommitments.publicTransportIncluded ?? true;
     bool cups = festival?.ecoCommitments.reusableCupsOnly ?? true;
 
+    String? editedBannerPath = festival?.bannerImagePath;
+    bool isPickingBanner = false;
+
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -3477,48 +3480,142 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
             data: _buildAdminTheme(isDark),
             child: AlertDialog(
               insetPadding: EdgeInsets.symmetric(
-                horizontal: isNarrowDialog ? 16 : 40,
-                vertical: 24,
+                horizontal: isNarrowDialog ? 12 : 32,
+                vertical: 20,
               ),
-              title: Text(isNew ? 'Create New Festival Listing' : 'Edit Festival: ${festival.name}'),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 580),
+              contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              title: Text(
+                isNew ? 'Create New Festival Listing' : 'Edit Festival: ${festival.name}',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              content: SizedBox(
+                width: (MediaQuery.of(ctx).size.width - 48).clamp(300.0, 720.0),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (festival?.bannerImagePath != null) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: SizedBox(
-                            height: 140,
-                            width: double.infinity,
-                            child: buildFestivalBannerImage(festival!.bannerImagePath),
+                      // Festival Banner Preview + Change / Upload Image Controls
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          height: 170,
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            border: Border.all(color: borderColor),
+                            borderRadius: BorderRadius.circular(14),
                           ),
+                          child: editedBannerPath != null && editedBannerPath!.isNotEmpty
+                              ? buildFestivalBannerImage(editedBannerPath, fit: BoxFit.cover)
+                              : Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.image_outlined, size: 36, color: secondaryText),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'No banner image selected',
+                                        style: TextStyle(fontSize: 12.5, color: secondaryText),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                         ),
-                        const SizedBox(height: 14),
-                      ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: isPickingBanner
+                                ? null
+                                : () async {
+                                    setDialogState(() => isPickingBanner = true);
+                                    try {
+                                      final picked = await ImagePicker().pickImage(
+                                        source: ImageSource.gallery,
+                                        maxWidth: 1200,
+                                        maxHeight: 800,
+                                        imageQuality: 78,
+                                      );
+                                      if (picked != null) {
+                                        final bytes = await picked.readAsBytes();
+                                        final dataUri =
+                                            'data:image/jpeg;base64,${base64Encode(bytes)}';
+                                        setDialogState(() {
+                                          editedBannerPath = dataUri;
+                                        });
+                                      }
+                                    } catch (_) {} finally {
+                                      setDialogState(() => isPickingBanner = false);
+                                    }
+                                  },
+                            icon: isPickingBanner
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.upload_rounded, size: 18),
+                            label: Text(
+                              editedBannerPath != null && editedBannerPath!.isNotEmpty
+                                  ? 'Change Banner Image'
+                                  : 'Upload Banner Image',
+                            ),
+                          ),
+                          if (editedBannerPath != null && editedBannerPath!.isNotEmpty) ...[
+                            const SizedBox(width: 10),
+                            TextButton.icon(
+                              onPressed: () => setDialogState(() => editedBannerPath = null),
+                              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                              label: const Text('Remove'),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 16),
                       TextField(
                         controller: nameCtrl,
-                        decoration: const InputDecoration(labelText: 'Festival Name *'),
+                        decoration: const InputDecoration(
+                          labelText: 'Festival Name *',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       TextField(
                         controller: taglineCtrl,
-                        decoration: const InputDecoration(labelText: 'Tagline / Short Pitch'),
+                        minLines: 1,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Tagline / Short Pitch',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       TextField(
                         controller: cityCtrl,
-                        decoration: const InputDecoration(labelText: 'City *'),
+                        decoration: const InputDecoration(
+                          labelText: 'City *',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       buildCalendarDatePickerBox(),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       TextField(
                         controller: venueCtrl,
-                        decoration: const InputDecoration(labelText: 'Venue Address'),
+                        minLines: 1,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Venue Address',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       if (isNarrowDialog) ...[
@@ -3641,6 +3738,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                         howToGetThere: 'Direct transit access.',
                         publicTransportInfo: 'City trains & buses.',
                         festivalTransportOffer: 'Green shuttle available.',
+                        bannerImagePath: editedBannerPath,
                         ecoCommitments: eco,
                       );
                     } else {
@@ -3654,6 +3752,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                         priceEur: double.tryParse(priceCtrl.text),
                         capacity: int.tryParse(capacityCtrl.text),
                         distanceKm: int.tryParse(distanceCtrl.text),
+                        bannerImagePath: editedBannerPath,
                         ecoCommitments: eco,
                       );
                     }

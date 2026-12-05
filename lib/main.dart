@@ -82,7 +82,9 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
               TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
             },
           ),
-          textTheme: Typography.material2021().white.apply(
+          textTheme: Typography.material2021().englishLike
+              .merge(Typography.material2021().white)
+              .apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
             
@@ -139,7 +141,9 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
             },
           ),
           scaffoldBackgroundColor: const Color(0xFFF4F6F9),
-          textTheme: Typography.material2021().black.apply(
+          textTheme: Typography.material2021().englishLike
+              .merge(Typography.material2021().black)
+              .apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
             

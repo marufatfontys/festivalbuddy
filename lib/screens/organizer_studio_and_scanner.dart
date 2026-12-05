@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/festival_models.dart';
 import '../services/api_service.dart';
 import '../services/app_state.dart';
@@ -151,12 +151,10 @@ class _OrganizerCreateStudioScreenState
     if (finalBannerPath != null &&
         !finalBannerPath.startsWith('http') &&
         !finalBannerPath.startsWith('data:')) {
-      // 1. Try uploading to backend image service
       final uploadedUrl = await ApiService.uploadImage(finalBannerPath);
       if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
         finalBannerPath = uploadedUrl;
       } else {
-        // 2. Direct device Base64 fallback (ensures cross-device & web accessibility)
         try {
           final bytes = await File(finalBannerPath).readAsBytes();
           finalBannerPath = 'data:image/jpeg;base64,${base64Encode(bytes)}';
@@ -231,7 +229,7 @@ class _OrganizerCreateStudioScreenState
       const SnackBar(
         backgroundColor: Color(0xFF10B981),
         content: Text(
-          '🚀 Event submitted to Admin Approval Queue (pending_event_approvals DB)!',
+          '🚀 Event submitted to Admin Approval Queue (bound to your organizer account)!',
         ),
       ),
     );
@@ -243,6 +241,18 @@ class _OrganizerCreateStudioScreenState
   Widget build(BuildContext context) {
     final appState = widget.appState;
     final isApproved = appState.isCurrentOrganizerApproved;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // 100% matched Visitor Panel light/dark adaptive palette
+    final cardFill = ArcadeStyle.adaptiveCard(context);
+    final textPrimary = ArcadeStyle.adaptiveText(context);
+    final textSecondary = ArcadeStyle.adaptiveTextSecondary(context);
+    final accentCyan = ArcadeStyle.adaptiveCyan(context);
+    final accentMagenta = ArcadeStyle.adaptiveMagenta(context);
+    final accentYellow = ArcadeStyle.adaptiveYellow(context);
+    final accentGreen = ArcadeStyle.adaptiveGreen(context);
+    final accentAmber = isDark ? Colors.amber : ArcadeStyle.daylightYellow;
+    final borderCyan = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightTicketYellow;
 
     // If Organizer Account is still Pending Approval, lock the Create Event screen
     if (!isApproved) {
@@ -250,9 +260,9 @@ class _OrganizerCreateStudioScreenState
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
           PixelCard(
-            strokeColor: Colors.amber,
+            strokeColor: accentAmber,
             strokeWidth: 2.0,
-            fillColor: Colors.transparent,
+            fillColor: cardFill,
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,13 +272,13 @@ class _OrganizerCreateStudioScreenState
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.2),
+                        color: accentAmber.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.amber, width: 1.2),
+                        border: Border.all(color: accentAmber, width: 1.2),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.lock_clock_rounded,
-                        color: Colors.amber,
+                        color: accentAmber,
                         size: 26,
                       ),
                     ),
@@ -280,7 +290,7 @@ class _OrganizerCreateStudioScreenState
                           Text(
                             'CREATE EVENT LOCKED',
                             style: ArcadeStyle.pixel(
-                              color: Colors.amber,
+                              color: accentAmber,
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
                             ),
@@ -289,7 +299,7 @@ class _OrganizerCreateStudioScreenState
                           Text(
                             '⏳ Pending Admin Approval',
                             style: ArcadeStyle.pixel(
-                              color: Colors.white70,
+                              color: textSecondary,
                               fontSize: 9,
                             ),
                           ),
@@ -303,7 +313,7 @@ class _OrganizerCreateStudioScreenState
                   'Your organizer account is awaiting verification by the Administrator on the Web Admin Panel.\n\nOnce approved, this page will unlock immediately so you can create and publish festival events.',
                   style: ArcadeStyle.body(
                     fontSize: 12.5,
-                    color: Colors.white70,
+                    color: textSecondary,
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -311,7 +321,7 @@ class _OrganizerCreateStudioScreenState
                   width: double.infinity,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: ArcadeStyle.yellow,
+                      backgroundColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightTicketYellow,
                       foregroundColor: Colors.black,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                     ),
@@ -332,7 +342,11 @@ class _OrganizerCreateStudioScreenState
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: Text(
                       'CHECK APPROVAL STATUS',
-                      style: ArcadeStyle.pixel(fontSize: 10, fontWeight: FontWeight.bold),
+                      style: ArcadeStyle.pixel(
+                        fontSize: 10,
+                        color: Colors.black,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
@@ -349,22 +363,22 @@ class _OrganizerCreateStudioScreenState
       children: [
         // Create Event Header Banner
         PixelCard(
-          strokeColor: ArcadeStyle.magentaHot,
+          strokeColor: accentMagenta,
           strokeWidth: 2.0,
-          fillColor: Colors.transparent,
+          fillColor: cardFill,
           padding: const EdgeInsets.all(18),
           child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: ArcadeStyle.magentaHot.withValues(alpha: 0.2),
+                  color: accentMagenta.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: ArcadeStyle.magentaHot, width: 1.2),
+                  border: Border.all(color: accentMagenta, width: 1.2),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.auto_fix_high_rounded,
-                  color: ArcadeStyle.magentaHot,
+                  color: accentMagenta,
                   size: 24,
                 ),
               ),
@@ -376,7 +390,7 @@ class _OrganizerCreateStudioScreenState
                     Text(
                       'CREATE NEW FESTIVAL',
                       style: ArcadeStyle.pixel(
-                        color: ArcadeStyle.yellow,
+                        color: accentYellow,
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
                       ),
@@ -385,7 +399,7 @@ class _OrganizerCreateStudioScreenState
                     Text(
                       'Publishing as ${appState.organizerName}',
                       style: ArcadeStyle.pixel(
-                        color: Colors.white70,
+                        color: textSecondary,
                         fontSize: 9,
                       ),
                     ),
@@ -402,7 +416,7 @@ class _OrganizerCreateStudioScreenState
             margin: const EdgeInsets.only(bottom: 14),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.red.withValues(alpha: 0.15),
+              color: Colors.red.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: Colors.redAccent),
             ),
@@ -426,337 +440,368 @@ class _OrganizerCreateStudioScreenState
 
         // Step 1: Cover Banner
         PixelCard(
-          strokeColor: ArcadeStyle.cyan,
+          strokeColor: borderCyan,
           strokeWidth: 1.5,
-          fillColor: Colors.transparent,
+          fillColor: cardFill,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.panorama_photosphere_rounded, color: ArcadeStyle.cyan, size: 20),
+                  Icon(Icons.panorama_photosphere_rounded, color: accentCyan, size: 20),
                   const SizedBox(width: 8),
                   Text(
                     '1. BANNER & VISUAL THEME *',
                     style: ArcadeStyle.pixel(
                       fontSize: 10.5,
-                      color: ArcadeStyle.yellow,
+                      color: accentYellow,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
               ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickBannerImage(ImageSource.gallery),
-                        icon: const Icon(Icons.photo_library_outlined, size: 18),
-                        label: const Text('Gallery Photo'),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: textPrimary,
+                        side: BorderSide(color: borderCyan.withValues(alpha: 0.7)),
                       ),
+                      onPressed: () => _pickBannerImage(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Gallery Photo'),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickBannerImage(ImageSource.camera),
-                        icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                        label: const Text('Take Photo'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: textPrimary,
+                        side: BorderSide(color: borderCyan.withValues(alpha: 0.7)),
                       ),
-                    ),
-                  ],
-                ),
-                if (_customUploadedCoverPath != null) ...[
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: Stack(
-                      children: [
-                        SizedBox(
-                          height: 150,
-                          width: double.infinity,
-                          child: buildFestivalBannerImage(
-                            _customUploadedCoverPath,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: IconButton.filled(
-                            style: IconButton.styleFrom(backgroundColor: Colors.black87),
-                            icon: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
-                            onPressed: () => setState(() {
-                              _customUploadedCoverPath = null;
-                              _selectedCoverIndex = 0;
-                            }),
-                          ),
-                        ),
-                      ],
+                      onPressed: () => _pickBannerImage(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                      label: const Text('Take Photo'),
                     ),
                   ),
                 ],
+              ),
+              if (_customUploadedCoverPath != null) ...[
                 const SizedBox(height: 12),
-                const Text(
-                  'Or choose a 3D stage theme preset:',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                const SizedBox(height: 8),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 2.4,
-                  ),
-                  itemCount: _coverOptions.length,
-                  itemBuilder: (context, idx) {
-                    final opt = _coverOptions[idx];
-                    final isSel = _selectedCoverIndex == idx;
-                    return GestureDetector(
-                      onTap: () => setState(() {
-                        _selectedCoverIndex = idx;
-                        _customUploadedCoverPath = null;
-                      }),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(colors: [opt.c1, opt.c2]),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: isSel ? Colors.white : Colors.transparent,
-                            width: isSel ? 2.5 : 1,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(opt.icon, color: Colors.white, size: 20),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                opt.label,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Stack(
+                    children: [
+                      SizedBox(
+                        height: 150,
+                        width: double.infinity,
+                        child: buildFestivalBannerImage(
+                          _customUploadedCoverPath,
+                          fit: BoxFit.cover,
                         ),
                       ),
-                    );
-                  },
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black87),
+                          icon: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                          onPressed: () => setState(() {
+                            _customUploadedCoverPath = null;
+                            _selectedCoverIndex = 0;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
-            ),
+              const SizedBox(height: 12),
+              Text(
+                'Or choose a 3D stage theme preset:',
+                style: TextStyle(fontSize: 12, color: textSecondary),
+              ),
+              const SizedBox(height: 8),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 2.4,
+                ),
+                itemCount: _coverOptions.length,
+                itemBuilder: (context, idx) {
+                  final opt = _coverOptions[idx];
+                  final isSel = _selectedCoverIndex == idx;
+                  return GestureDetector(
+                    onTap: () => setState(() {
+                      _selectedCoverIndex = idx;
+                      _customUploadedCoverPath = null;
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [opt.c1, opt.c2]),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isSel
+                              ? (isDark ? Colors.white : ArcadeStyle.daylightText)
+                              : Colors.transparent,
+                          width: isSel ? 2.5 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(opt.icon, color: Colors.white, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              opt.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
 
         // Step 2: Festival Details
         PixelCard(
-          strokeColor: ArcadeStyle.magenta,
+          strokeColor: accentMagenta,
           strokeWidth: 1.5,
-          fillColor: Colors.transparent,
+          fillColor: cardFill,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.festival_rounded, color: ArcadeStyle.magentaHot, size: 20),
+                  Icon(Icons.festival_rounded, color: accentMagenta, size: 20),
                   const SizedBox(width: 8),
                   Text(
                     '2. FESTIVAL IDENTITY & VENUE *',
                     style: ArcadeStyle.pixel(
                       fontSize: 10.5,
-                      color: ArcadeStyle.yellow,
+                      color: accentYellow,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
               ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Festival Name * (e.g. Eindhoven Cyber Sun)',
-                    prefixIcon: Icon(Icons.celebration_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Festival Name * (e.g. Eindhoven Cyber Sun)',
+                  prefixIcon: Icon(Icons.celebration_rounded),
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _taglineCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Short Tagline *',
-                    prefixIcon: Icon(Icons.short_text_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _taglineCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Short Tagline *',
+                  prefixIcon: Icon(Icons.short_text_rounded),
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _cityCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'City * (e.g. Eindhoven)',
-                    prefixIcon: Icon(Icons.location_city_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _cityCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'City * (e.g. Eindhoven)',
+                  prefixIcon: Icon(Icons.location_city_rounded),
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-                const SizedBox(height: 10),
-                FestivalDateDropdownSelector(
-                  startDate: _startDate,
-                  endDate: _endDate,
-                  isMultiDay: _isMultiDay,
-                  onChanged: (selection) => setState(() {
-                    _startDate = selection.start;
-                    _endDate = selection.end;
-                    _isMultiDay = selection.isMultiDay;
-                  }),
+              ),
+              const SizedBox(height: 10),
+              FestivalDateDropdownSelector(
+                startDate: _startDate,
+                endDate: _endDate,
+                isMultiDay: _isMultiDay,
+                onChanged: (selection) => setState(() {
+                  _startDate = selection.start;
+                  _endDate = selection.end;
+                  _isMultiDay = selection.isMultiDay;
+                }),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _venueCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Exact Venue Address * (Auto-mapped to 3D GPS)',
+                  prefixIcon: Icon(Icons.place_rounded),
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _venueCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Exact Venue Address * (Auto-mapped to 3D GPS)',
-                    prefixIcon: Icon(Icons.place_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _priceCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Ticket Price (€) *',
-                          prefixIcon: Icon(Icons.euro_rounded),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _priceCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Ticket Price (€) *',
+                        prefixIcon: Icon(Icons.euro_rounded),
+                        border: OutlineInputBorder(),
+                        isDense: true,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _capacityCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Max Capacity *',
-                          prefixIcon: Icon(Icons.groups_rounded),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _capacityCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Max Capacity *',
+                        prefixIcon: Icon(Icons.groups_rounded),
+                        border: OutlineInputBorder(),
+                        isDense: true,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedGenre,
-                  decoration: const InputDecoration(
-                    labelText: 'Primary Music Genre *',
-                    prefixIcon: Icon(Icons.music_note_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
                   ),
-                  items: SampleData.allGenres
-                      .map((g) => DropdownMenuItem(value: g, child: Text(g)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedGenre = v);
-                  },
+                ],
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedGenre,
+                decoration: const InputDecoration(
+                  labelText: 'Primary Music Genre *',
+                  prefixIcon: Icon(Icons.music_note_rounded),
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _transportCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Public Transport Directions (NS Train / Bus)',
-                    prefixIcon: Icon(Icons.train_rounded),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                items: SampleData.allGenres
+                    .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedGenre = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _transportCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Public Transport Directions (NS Train / Bus)',
+                  prefixIcon: Icon(Icons.train_rounded),
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
 
         // Step 3: SDG Sustainability Commitments
         PixelCard(
-          strokeColor: ArcadeStyle.green,
+          strokeColor: accentGreen,
           strokeWidth: 1.5,
-          fillColor: Colors.transparent,
+          fillColor: cardFill,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.eco_rounded, color: ArcadeStyle.green, size: 20),
+                  Icon(Icons.eco_rounded, color: accentGreen, size: 20),
                   const SizedBox(width: 8),
                   Text(
                     '3. SDG SUSTAINABILITY PLEDGES',
                     style: ArcadeStyle.pixel(
                       fontSize: 10.5,
-                      color: ArcadeStyle.yellow,
+                      color: accentYellow,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
               ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _pledgeWater,
-                  onChanged: (v) => setState(() => _pledgeWater = v ?? true),
-                  title: const Text('Free chilled drinking water refill stations (SDG 3 & 6)'),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                activeColor: accentGreen,
+                value: _pledgeWater,
+                onChanged: (v) => setState(() => _pledgeWater = v ?? true),
+                title: Text(
+                  'Free chilled drinking water refill stations (SDG 3 & 6)',
+                  style: TextStyle(color: textPrimary, fontSize: 13),
                 ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _pledgeFirstAidQuiet,
-                  onChanged: (v) => setState(() => _pledgeFirstAidQuiet = v ?? true),
-                  title: const Text('24/7 First Aid medical tent & low-noise Quiet Zone (SDG 3)'),
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                activeColor: accentGreen,
+                value: _pledgeFirstAidQuiet,
+                onChanged: (v) => setState(() => _pledgeFirstAidQuiet = v ?? true),
+                title: Text(
+                  '24/7 First Aid medical tent & low-noise Quiet Zone (SDG 3)',
+                  style: TextStyle(color: textPrimary, fontSize: 13),
                 ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _pledgeReusableCups,
-                  onChanged: (v) => setState(() => _pledgeReusableCups = v ?? true),
-                  title: const Text('100% Circular hard-cup token system (SDG 12)'),
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                activeColor: accentGreen,
+                value: _pledgeReusableCups,
+                onChanged: (v) => setState(() => _pledgeReusableCups = v ?? true),
+                title: Text(
+                  '100% Circular hard-cup token system (SDG 12)',
+                  style: TextStyle(color: textPrimary, fontSize: 13),
                 ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _pledgePublicTransit,
-                  onChanged: (v) => setState(() => _pledgePublicTransit = v ?? true),
-                  title: const Text('Free electric shuttle bus & guarded bike racks (SDG 11 & 13)'),
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                activeColor: accentGreen,
+                value: _pledgePublicTransit,
+                onChanged: (v) => setState(() => _pledgePublicTransit = v ?? true),
+                title: Text(
+                  'Free electric shuttle bus & guarded bike racks (SDG 11 & 13)',
+                  style: TextStyle(color: textPrimary, fontSize: 13),
                 ),
-                const Divider(),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _acceptedTerms,
-                  onChanged: (v) => setState(() => _acceptedTerms = v ?? false),
-                  title: const Text(
-                    'I confirm all event details are accurate and agree to Admin Verification before public listing *',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+              const Divider(),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                activeColor: accentMagenta,
+                value: _acceptedTerms,
+                onChanged: (v) => setState(() => _acceptedTerms = v ?? false),
+                title: Text(
+                  'I confirm all event details are accurate and agree to Admin Verification before public listing *',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                    color: textPrimary,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 18),
 
@@ -764,7 +809,7 @@ class _OrganizerCreateStudioScreenState
           width: double.infinity,
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: ArcadeStyle.magentaHot,
+              backgroundColor: accentMagenta,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
@@ -780,7 +825,11 @@ class _OrganizerCreateStudioScreenState
               _isUploadingBanner
                   ? 'UPLOADING...'
                   : 'SUBMIT FESTIVAL FOR APPROVAL',
-              style: ArcadeStyle.pixel(fontWeight: FontWeight.bold, fontSize: 10.5),
+              style: ArcadeStyle.pixel(
+                fontWeight: FontWeight.bold,
+                fontSize: 10.5,
+                color: Colors.white,
+              ),
             ),
           ),
         ),
@@ -790,7 +839,7 @@ class _OrganizerCreateStudioScreenState
 }
 
 // ============================================================================
-// 2. DEDICATED ORGANIZER "GATE TICKET CHECKER & QR SCANNER" SCREEN (TAB 3)
+// 2. REWORKED ORGANIZER "QR-ONLY GATE TICKET CHECKER" SCREEN (TAB 3)
 // ============================================================================
 class OrganizerTicketCheckScreen extends StatefulWidget {
   const OrganizerTicketCheckScreen({
@@ -807,386 +856,525 @@ class OrganizerTicketCheckScreen extends StatefulWidget {
 
 class _OrganizerTicketCheckScreenState
     extends State<OrganizerTicketCheckScreen> {
-  static const _qrChannel = MethodChannel('com.festivalbuddy/qr_scanner');
-  final _ticketCodeCtrl = TextEditingController();
-  ({bool valid, bool alreadyCheckedIn, UserTicket? ticket, String message})?
-      _lastScanResult;
-  bool _isScanning = false;
+  ({
+    bool valid,
+    String status,
+    UserTicket? ticket,
+    DateTime? checkedInAt,
+    String message,
+  })? _lastScanResult;
+  bool _verifying = false;
 
-  @override
-  void dispose() {
-    _ticketCodeCtrl.dispose();
-    super.dispose();
-  }
-
-  /// Launches iPhone's built-in native VisionKit QR / Barcode & Text Scanner
-  Future<void> _launchNativeCameraQrScanner() async {
-    setState(() => _isScanning = true);
-    try {
-      final String? scannedCode =
-          await _qrChannel.invokeMethod<String>('scanTicketQR');
-      if (!mounted) return;
-      setState(() => _isScanning = false);
-
-      if (scannedCode != null && scannedCode.trim().isNotEmpty) {
-        _ticketCodeCtrl.text = scannedCode.trim();
-        _verifyCode(scannedCode.trim());
-      }
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      setState(() => _isScanning = false);
-      // Fallback to device camera photo capture if VisionKit isn't supported
-      await _fallbackCameraPhotoScan(e.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isScanning = false);
-      await _fallbackCameraPhotoScan(null);
+  Future<void> _openQrTicketScanner() async {
+    final scannedPayload = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _TicketQrCameraScannerSheet(),
+    );
+    if (!mounted || scannedPayload == null || scannedPayload.trim().isEmpty) {
+      return;
     }
-  }
 
-  Future<void> _fallbackCameraPhotoScan(String? reason) async {
-    try {
-      final picker = ImagePicker();
-      final photo = await picker.pickImage(source: ImageSource.camera);
-      if (photo != null && mounted) {
-        // Simulate extracting the first available un-scanned ticket or entered code
-        final sampleTicket = widget.appState.allIssuedTickets.firstOrNull;
-        final code = _ticketCodeCtrl.text.trim().isNotEmpty
-            ? _ticketCodeCtrl.text.trim()
-            : (sampleTicket?.ticketId ?? 'TKT-GP-88412');
-        _ticketCodeCtrl.text = code;
-        _verifyCode(code);
-      }
-    } catch (_) {
-      if (mounted && reason != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(reason)),
-        );
-      }
-    }
-  }
-
-  void _verifyCode(String code) {
-    final res = widget.appState.verifyAndCheckInTicket(code);
+    setState(() => _verifying = true);
+    final res = await widget.appState.verifyTicketQrRealtime(scannedPayload.trim());
+    if (!mounted) return;
     setState(() {
+      _verifying = false;
       _lastScanResult = res;
     });
+  }
+
+  String _formatClock(DateTime dt) {
+    final local = dt.toLocal();
+    return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
     final appState = widget.appState;
-    final allTickets = appState.allIssuedTickets;
-    final checkedInMap = appState.checkedInTicketTimestamps;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activePasses = appState.activeOrganizerIssuedTickets;
+    final checkedInCount = activePasses
+        .where((t) => t.checkedInAt != null || appState.isTicketCheckedIn(t.ticketId))
+        .length;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-      children: [
-        // Top Gate Scanner Hero Card
-        PixelCard(
-          strokeColor: ArcadeStyle.cyan,
-          strokeWidth: 2.0,
-          fillColor: Colors.transparent,
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: ArcadeStyle.cyan.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: ArcadeStyle.cyan, width: 1.2),
-                    ),
-                    child: const Icon(
-                      Icons.qr_code_scanner_rounded,
-                      color: ArcadeStyle.cyan,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'GATE TICKET CHECKER',
-                          style: ArcadeStyle.pixel(
-                            color: ArcadeStyle.cyan,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          '${checkedInMap.length} Checked In • ${allTickets.length} Issued Passes',
-                          style: ArcadeStyle.pixel(
-                            color: ArcadeStyle.yellow,
-                            fontSize: 8.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
+    // 100% matched Visitor Panel light/dark adaptive palette
+    final cardFill = ArcadeStyle.adaptiveCard(context);
+    final textPrimary = ArcadeStyle.adaptiveText(context);
+    final textSecondary = ArcadeStyle.adaptiveTextSecondary(context);
+    final accentCyan = ArcadeStyle.adaptiveCyan(context);
+    final accentMagenta = ArcadeStyle.adaptiveMagenta(context);
+    final accentYellow = ArcadeStyle.adaptiveYellow(context);
+    final accentGreen = ArcadeStyle.adaptiveGreen(context);
+    final accentAmber = isDark ? Colors.amber : ArcadeStyle.daylightYellow;
+    final borderCyan = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightTicketYellow;
 
-              // Big Built-in Camera QR Scanner Button
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ArcadeStyle.yellow,
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: _isScanning ? null : _launchNativeCameraQrScanner,
-                  icon: const Icon(Icons.camera_alt_rounded, size: 20),
-                  label: Text(
-                    _isScanning
-                        ? 'OPENING SCANNER...'
-                        : 'SCAN TICKET QR CODE',
-                    style: ArcadeStyle.pixel(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Manual / Quick Ticket ID Verification Input
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ticketCodeCtrl,
-                      style: ArcadeStyle.pixel(fontSize: 10, color: Colors.white),
-                      decoration: InputDecoration(
-                        hintText: 'Ticket ID (e.g. TKT-GP-88412)',
-                        hintStyle: ArcadeStyle.pixel(color: Colors.white38, fontSize: 8.5),
-                        filled: true,
-                        fillColor: Colors.transparent,
-                        prefixIcon: const Icon(
-                          Icons.confirmation_number_outlined,
-                          color: ArcadeStyle.cyan,
-                          size: 18,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: ArcadeStyle.cyan, width: 1.2),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: ArcadeStyle.cyanBright, width: 1.8),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ArcadeStyle.magentaHot,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                    onPressed: () => _verifyCode(_ticketCodeCtrl.text),
-                    child: Text(
-                      'CHECK',
-                      style: ArcadeStyle.pixel(fontSize: 9.5, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        // Scan Result Banner
-        if (_lastScanResult != null) ...[
-          const SizedBox(height: 16),
+    return RefreshIndicator(
+      onRefresh: () => appState.refreshFromBackend(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        children: [
+          // Top QR-Only Gate Scanner Hero Card
           PixelCard(
-            strokeColor: !_lastScanResult!.valid
-                ? Colors.redAccent
-                : _lastScanResult!.alreadyCheckedIn
-                    ? Colors.amber
-                    : ArcadeStyle.green,
-            strokeWidth: 1.8,
-            fillColor: Colors.transparent,
-            padding: const EdgeInsets.all(16),
+            strokeColor: borderCyan,
+            strokeWidth: 2.0,
+            fillColor: cardFill,
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(
-                      !_lastScanResult!.valid
-                          ? Icons.cancel_rounded
-                          : _lastScanResult!.alreadyCheckedIn
-                              ? Icons.warning_amber_rounded
-                              : Icons.verified_rounded,
-                      color: !_lastScanResult!.valid
-                          ? Colors.redAccent
-                          : _lastScanResult!.alreadyCheckedIn
-                              ? Colors.amber
-                              : ArcadeStyle.green,
-                      size: 24,
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: accentCyan.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: borderCyan, width: 1.2),
+                      ),
+                      child: Icon(
+                        Icons.qr_code_scanner_rounded,
+                        color: accentCyan,
+                        size: 26,
+                      ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 14),
                     Expanded(
-                      child: Text(
-                        _lastScanResult!.message,
-                        style: ArcadeStyle.pixel(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 10,
-                          color: !_lastScanResult!.valid
-                              ? Colors.redAccent
-                              : _lastScanResult!.alreadyCheckedIn
-                                  ? Colors.amber
-                                  : ArcadeStyle.green,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'GATE TICKET CHECKER',
+                            style: ArcadeStyle.pixel(
+                              color: accentCyan,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            '$checkedInCount Checked In • ${activePasses.length} Active Passes',
+                            style: ArcadeStyle.pixel(
+                              color: accentYellow,
+                              fontSize: 8.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Scan a visitor\'s permanent Digital Pass QR code to verify their access token in real time against your published festivals.',
+                  style: ArcadeStyle.body(
+                    fontSize: 12,
+                    color: textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Pure QR-Only Camera Scanner Button (no manual ticket input)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: isDark
+                          ? ArcadeStyle.yellow
+                          : ArcadeStyle.daylightTicketYellow,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
+                    onPressed: _verifying ? null : _openQrTicketScanner,
+                    icon: _verifying
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Icon(Icons.qr_code_scanner_rounded, size: 22),
+                    label: Text(
+                      _verifying
+                          ? 'VERIFYING ACCESS TOKEN...'
+                          : 'SCAN TICKET QR CODE',
+                      style: ArcadeStyle.pixel(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 10.5,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Live Real-Time Verification Result Card
+          if (_lastScanResult != null) ...[
+            const SizedBox(height: 16),
+            Builder(builder: (_) {
+              final res = _lastScanResult!;
+              final isAlready = res.status == 'already_checked_in';
+              final statusColor = res.valid
+                  ? accentGreen
+                  : (isAlready ? accentAmber : Colors.redAccent);
+              final statusIcon = res.valid
+                  ? Icons.verified_rounded
+                  : (isAlready ? Icons.warning_amber_rounded : Icons.cancel_rounded);
+              final checkedTimeText = res.checkedInAt != null
+                  ? ' (Checked in at ${_formatClock(res.checkedInAt!)})'
+                  : '';
+
+              return PixelCard(
+                strokeColor: statusColor,
+                strokeWidth: 2.0,
+                fillColor: cardFill,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(statusIcon, color: statusColor, size: 26),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${res.message}$checkedTimeText',
+                            style: ArcadeStyle.pixel(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 10,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (res.ticket != null) ...[
+                      Divider(
+                        height: 20,
+                        color: isDark ? Colors.white12 : Colors.black12,
+                      ),
+                      Text(
+                        'Pass Holder: ${res.ticket!.ownerName}',
+                        style: ArcadeStyle.pixel(fontSize: 9.5, color: textPrimary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Festival: ${res.ticket!.festivalName} (${res.ticket!.dates})',
+                        style: ArcadeStyle.body(fontSize: 12, color: textSecondary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Ticket ID: ${res.ticket!.ticketId}',
+                        style: ArcadeStyle.pixel(fontSize: 8.5, color: accentCyan),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          const SizedBox(height: 22),
+
+          // Issued Passes Header (Strictly THIS organizer's own published events until 23:59 of last event day)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'ISSUED PASSES',
+                style: ArcadeStyle.pixel(
+                  fontSize: 10.5,
+                  color: accentYellow,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                '$checkedInCount/${activePasses.length} ENTERED',
+                style: ArcadeStyle.pixel(
+                  fontSize: 9,
+                  color: accentGreen,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Active tickets for your published festivals remain listed here until 23:59 on the last day of each event.',
+            style: ArcadeStyle.body(fontSize: 11.5, color: textSecondary),
+          ),
+          const SizedBox(height: 12),
+
+          if (activePasses.isEmpty)
+            PixelCard(
+              strokeColor: borderCyan.withValues(alpha: 0.55),
+              strokeWidth: 1.4,
+              fillColor: cardFill,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.confirmation_number_outlined,
+                    size: 32,
+                    color: textSecondary,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'NO ISSUED PASSES YET',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 10,
+                      color: textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'When visitors purchase tickets for your published festivals, they will appear here in real time.',
+                    textAlign: TextAlign.center,
+                    style: ArcadeStyle.body(fontSize: 12, color: textSecondary),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...activePasses.map((t) {
+              final checkedAt = t.checkedInAt ??
+                  appState.checkedInTicketTimestamps[t.ticketId.toUpperCase()];
+              final isCheckedIn = checkedAt != null;
+              final badgeColor = isCheckedIn ? accentGreen : accentCyan;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: PixelCard(
+                  strokeColor: isCheckedIn
+                      ? accentGreen
+                      : borderCyan.withValues(alpha: 0.65),
+                  strokeWidth: 1.3,
+                  fillColor: cardFill,
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: (isCheckedIn ? accentGreen : accentMagenta)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isCheckedIn ? accentGreen : accentMagenta,
+                            width: 1,
+                          ),
+                        ),
+                        child: Icon(
+                          isCheckedIn
+                              ? Icons.check_circle_rounded
+                              : Icons.qr_code_2_rounded,
+                          color: isCheckedIn ? accentGreen : accentMagenta,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${t.ownerName} • ${t.ticketId}',
+                              style: ArcadeStyle.pixel(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 10,
+                                color: textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${t.festivalName} (${t.dates})',
+                              style: ArcadeStyle.body(
+                                fontSize: 11.5,
+                                color: textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: badgeColor, width: 1),
+                        ),
+                        child: Text(
+                          isCheckedIn
+                              ? 'IN ${_formatClock(checkedAt)}'
+                              : 'VALID',
+                          style: ArcadeStyle.pixel(
+                            color: badgeColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 8,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 3. LIVE CAMERA QR SCANNER SHEET (MATCHES VISITOR QR FRIEND SCANNER LOGIC)
+// ============================================================================
+class _TicketQrCameraScannerSheet extends StatefulWidget {
+  const _TicketQrCameraScannerSheet();
+
+  @override
+  State<_TicketQrCameraScannerSheet> createState() =>
+      _TicketQrCameraScannerSheetState();
+}
+
+class _TicketQrCameraScannerSheetState
+    extends State<_TicketQrCameraScannerSheet> {
+  final MobileScannerController _scannerCtrl = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
+  bool _captured = false;
+  bool _torchOn = false;
+
+  @override
+  void dispose() {
+    _scannerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentCyan = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
+    final bg = isDark ? const Color(0xFF0E0C1D) : Colors.white;
+    final textColor = isDark ? Colors.white : ArcadeStyle.daylightText;
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.78,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border.all(
+          color: accentCyan.withValues(alpha: 0.5),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 8),
+            width: 44,
+            height: 5,
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            child: Row(
+              children: [
+                Icon(Icons.qr_code_scanner_rounded, color: accentCyan),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'SCAN VISITOR TICKET QR',
+                    style: ArcadeStyle.pixel(
+                      fontSize: 11.5,
+                      color: textColor,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Flashlight',
+                  onPressed: () {
+                    _scannerCtrl.toggleTorch();
+                    setState(() => _torchOn = !_torchOn);
+                  },
+                  icon: Icon(
+                    _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                    color: _torchOn ? ArcadeStyle.yellow : textColor,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: Icon(Icons.close_rounded, color: textColor),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: Text(
+              'Point your camera at the visitor\'s Digital Pass QR code to verify their permanent access token.',
+              style: ArcadeStyle.body(
+                fontSize: 12,
+                color: isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MobileScanner(
+                      controller: _scannerCtrl,
+                      onDetect: (capture) {
+                        if (_captured) return;
+                        for (final barcode in capture.barcodes) {
+                          final raw = barcode.rawValue?.trim();
+                          if (raw != null && raw.isNotEmpty) {
+                            _captured = true;
+                            Navigator.of(context).pop(raw);
+                            return;
+                          }
+                        }
+                      },
+                    ),
+                    // Crisp viewfinder frame overlay
+                    Center(
+                      child: Container(
+                        width: 230,
+                        height: 230,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: ArcadeStyle.cyan,
+                            width: 3.0,
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                if (_lastScanResult!.ticket != null) ...[
-                  const Divider(height: 20, color: Colors.white12),
-                  Text(
-                    'Pass Holder: ${_lastScanResult!.ticket!.ownerName}',
-                    style: ArcadeStyle.pixel(fontSize: 9.5, color: Colors.white),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Festival: ${_lastScanResult!.ticket!.festivalName}',
-                    style: ArcadeStyle.body(fontSize: 11, color: Colors.white70),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'ID: ${_lastScanResult!.ticket!.ticketId} • Hash: ${_lastScanResult!.ticket!.securityHash.substring(0, 10)}...',
-                    style: ArcadeStyle.pixel(
-                      fontSize: 8,
-                      color: ArcadeStyle.cyan,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ],
-
-        const SizedBox(height: 22),
-
-        // Issued Tickets & Live Gate Check-In Log
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'ISSUED PASSES',
-              style: ArcadeStyle.pixel(
-                fontSize: 10.5,
-                color: ArcadeStyle.yellow,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              '${checkedInMap.length}/${allTickets.length} ENTERED',
-              style: ArcadeStyle.pixel(
-                fontSize: 9,
-                color: ArcadeStyle.green,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        ...allTickets.map((t) {
-          final isCheckedIn = appState.isTicketCheckedIn(t.ticketId);
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: PixelCard(
-              strokeColor: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan.withValues(alpha: 0.5),
-              strokeWidth: 1.2,
-              fillColor: Colors.transparent,
-              padding: const EdgeInsets.all(12),
-              onTap: () {
-                _ticketCodeCtrl.text = t.ticketId;
-                _verifyCode(t.ticketId);
-              },
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: (isCheckedIn ? ArcadeStyle.green : ArcadeStyle.magentaHot).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.magentaHot,
-                        width: 1,
-                      ),
-                    ),
-                    child: Icon(
-                      isCheckedIn
-                          ? Icons.check_circle_rounded
-                          : Icons.qr_code_2_rounded,
-                      color: isCheckedIn
-                          ? ArcadeStyle.green
-                          : ArcadeStyle.magentaHot,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${t.ticketId} • ${t.ownerName}',
-                          style: ArcadeStyle.pixel(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 10,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${t.festivalName} (${t.dates})',
-                          style: ArcadeStyle.body(fontSize: 11, color: Colors.white60),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: isCheckedIn ? ArcadeStyle.green : ArcadeStyle.cyan, width: 1),
-                    ),
-                    child: Text(
-                      isCheckedIn ? 'CHECKED IN' : 'VERIFY',
-                      style: ArcadeStyle.pixel(
-                        color: isCheckedIn
-                            ? ArcadeStyle.green
-                            : ArcadeStyle.cyan,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 8,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
+      ),
     );
   }
 }

@@ -595,14 +595,20 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                   festival.longitude,
                   festival.venueAddress,
                 ),
-                child: _buildPixelBullet('📍 Location · ${festival.city}, Netherlands'),
+                child: _buildPixelBullet(
+                  '📍 Location · ${festival.venueAddress.trim().isNotEmpty ? festival.venueAddress : '${festival.city}, Netherlands'}',
+                ),
               ),
               const SizedBox(height: 8),
-              _buildPixelBullet('🚆 Public transport · Trains and buses nearby'),
+              _buildPixelBullet(
+                '🚆 Public transport · ${festival.publicTransportInfo.trim().isNotEmpty ? festival.publicTransportInfo : 'Trains and buses nearby'}',
+              ),
               const SizedBox(height: 8),
-              _buildPixelBullet('🚌 Festival shuttle · Available from Eindhoven Station'),
+              _buildPixelBullet(
+                '🚌 Shuttle & Bikes · ${festival.festivalTransportOffer.trim().isNotEmpty ? festival.festivalTransportOffer : 'Festival shuttle & guarded bike parking'}',
+              ),
               const SizedBox(height: 8),
-              _buildPixelBullet('🅿 Parking · Limited spaces available'),
+              _buildPixelBullet('🅿 Parking · Guarded bike hub & park parking nearby'),
               const SizedBox(height: 14),
               Material(
                 color: Colors.transparent,

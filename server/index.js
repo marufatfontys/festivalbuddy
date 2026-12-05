@@ -396,9 +396,17 @@ async function ensureDbInitialized() {
           longitude REAL,
           coverImageLabel TEXT,
           bannerImagePath TEXT,
+          ownerType TEXT DEFAULT 'admin',
+          ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live',
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      for (const colSql of [
+        "ALTER TABLE published_events ADD COLUMN ownerType TEXT DEFAULT 'admin'",
+        "ALTER TABLE published_events ADD COLUMN ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live'",
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
 
       // 5. Pending Event Approvals Database (Awaiting Admin Approval)
       await dbRun(`
@@ -427,9 +435,17 @@ async function ensureDbInitialized() {
           longitude REAL,
           coverImageLabel TEXT,
           bannerImagePath TEXT,
+          ownerType TEXT DEFAULT 'admin',
+          ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live',
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      for (const colSql of [
+        "ALTER TABLE published_events ADD COLUMN ownerType TEXT DEFAULT 'admin'",
+        "ALTER TABLE published_events ADD COLUMN ownerEmail TEXT DEFAULT 'admin@festivalbuddy.live'",
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
 
       // Auto-repair any legacy octet-stream image data URLs to valid image/jpeg
       try {
@@ -561,11 +577,22 @@ async function ensureDbInitialized() {
           securityHash TEXT NOT NULL,
           includesFreeShuttlePass INTEGER NOT NULL DEFAULT 1,
           reusableCupTokenIncluded INTEGER NOT NULL DEFAULT 1,
-          checkedInAt TEXT
+          checkedInAt TEXT,
+          accessToken TEXT
         )
       `);
       try {
+        await dbRun('ALTER TABLE tickets ADD COLUMN accessToken TEXT');
+      } catch (_) {}
+      for (const colSql of [
+        "ALTER TABLE pending_event_approvals ADD COLUMN ownerType TEXT DEFAULT 'organizer'",
+        "ALTER TABLE pending_event_approvals ADD COLUMN ownerEmail TEXT",
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
+      try {
         await dbRun('CREATE INDEX IF NOT EXISTS idx_tickets_owner_email ON tickets(LOWER(ownerEmail))');
+        await dbRun('CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_access_token ON tickets(accessToken)');
       } catch (_) {}
 
       // 13. Social: QR Friend Tokens, Friendships, Direct & Group Chats, Live Locations
@@ -755,30 +782,30 @@ async function ensureDbInitialized() {
         const initialFestivals = [
           [
             'fest_rockfest', 'RockFest', 'RockFest brings two unforgettable days of live music, great food, and festival energy. Discover new artists, enjoy the atmosphere, and make memories with your friends.',
-            'Music', '18-19 May', 'Waalre', 'Waalre, Netherlands',
+            'Music', '18-19 May', 'Eindhoven / Waalre', 'Genneper Parken, Anton Coolenlaan, Eindhoven',
             6, 35.0, 944, 1000, JSON.stringify(['Music', 'Rock', 'Live Music']),
-            'Location · Waalre, Netherlands\nPublic transport · Trains and buses nearby\nFestival shuttle · Available from Eindhoven Station\nParking · Limited spaces available',
-            'Trains and buses nearby',
-            'Festival shuttle available from Eindhoven Station',
-            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.3867, 5.4450, 'RockFest Banner', null
+            'Location · Genneper Parken (Open Park Grounds), Anton Coolenlaan, Eindhoven / Waalre\nPublic transport · Bus 7, 17, or 407 from Eindhoven Centraal to Genneper Parken (10 mins)\nFestival shuttle · Free electric shuttle every 15 mins from Eindhoven Station\nBikes & Parking · Guarded bike hub at Main Entrance & P+R Gennep',
+            'Bus 7 / 17 / 407 from Eindhoven Centraal to Genneper Parken',
+            'Free electric festival shuttle every 15 mins from Eindhoven Station',
+            'Waalre Music Group', defaultEco, 0xFFFFCC00, 0xFFCB30E0, 1, 51.4192, 5.4798, 'RockFest Banner', null
           ],
           [
             'fest_artfest', 'ArtFest', 'Visual arts, interactive sculptures, illuminated galleries & night market.',
-            'Arts', '24-25 June', 'Delft', 'Delft, Netherlands',
+            'Arts', '24-25 June', 'Delft', 'Delftse Hout Park, Korftlaan, Delft',
             42, 25.0, 750, 1000, JSON.stringify(['Arts', 'Creative', 'Sculpture']),
-            'Location · Delft, Netherlands\nPublic transport · NS Train to Delft Centraal\nBikes & walking · 5 min walk from station',
-            'Delft Centraal station 5-min walk',
-            'Free guarded bicycle parking included',
-            'Delft Arts Foundation', defaultEco, 0xFFFFCC00, 0xFF00FFFF, 1, 52.0116, 4.3571, 'ArtFest Banner', null
+            'Location · Delftse Hout Lakeside Park, Korftlaan, Delft\nPublic transport · NS Train to Delft Centraal, then Bus 60 or 62 to Delftse Hout (8 mins)\nBikes & walking · 10-min scenic canal cycle from Delft Centraal, free guarded bike park',
+            'NS Train to Delft Centraal + Bus 60/62 to Delftse Hout',
+            'Free guarded bicycle parking at Park Entrance',
+            'Delft Arts Foundation', defaultEco, 0xFF7C3AED, 0xFF0EA5E9, 1, 52.0178, 4.3845, 'ArtFest Banner', null
           ],
           [
             'fest_foodfest', 'FoodFest', 'Artisan street food trucks, world flavors & acoustic live sessions.',
-            'Food', '1-2-3 July', 'Amsterdam', 'Amsterdam, Netherlands',
+            'Food', '1-2-3 July', 'Amsterdam', 'Westerpark Event Lawn, Klönneplein, Amsterdam',
             110, 25.0, 1250, 1500, JSON.stringify(['Food', 'Street Food', 'Culinary']),
-            'Location · Amsterdam, Netherlands\nPublic transport · Metro 52 or Tram 4\nBikes · Dedicated canal bike route',
-            'Metro 52 stops directly at North Gate',
-            'City transit discount pass with ticket',
-            'Amsterdam Culinary Beats', defaultEco, 0xFFFFCC00, 0xFFFF2E93, 1, 52.3676, 4.9041, 'FoodFest Banner', null
+            'Location · Westerpark / Westergas Event Lawn, Klönneplein, Amsterdam\nPublic transport · Bus 21 from Amsterdam Centraal (7 mins) or Tram 3 to Van Limburg Stirumplein\nBikes · Direct Haarlemmerweg bike lane with free bike racks at North Gate',
+            'Bus 21 from Amsterdam Centraal stops at Westerpark North Gate',
+            'GVB city transit discount pass included with ticket',
+            'Amsterdam Culinary Beats', defaultEco, 0xFFEA580C, 0xFFE11D48, 1, 52.3869, 4.8722, 'FoodFest Banner', null
           ]
         ];
 
@@ -815,7 +842,9 @@ function formatEventRow(row, isApproved) {
     ...row,
     genres: row.genres ? JSON.parse(row.genres) : [],
     ecoCommitments: row.ecoCommitments ? JSON.parse(row.ecoCommitments) : null,
-    isApprovedByAdmin: isApproved
+    isApprovedByAdmin: isApproved,
+    ownerType: row.ownerType || 'admin',
+    ownerEmail: row.ownerEmail || null
   };
 }
 
@@ -1198,24 +1227,49 @@ app.post('/api/festivals', async (req, res) => {
   try {
     const f = req.body;
     const isApproved = Boolean(f.isApprovedByAdmin);
-    if (isApproved) {
-      const existingPublished = await dbGet(
-        'SELECT id FROM published_events WHERE id = ?',
-        [f.id]
-      );
-      if (!existingPublished) {
-        const user = await resolveAuthenticatedUser(req);
-        if (!user) {
-          return res.status(401).json({ error: 'You must be logged in.' });
-        }
-        if (user.role !== 'admin') {
-          return res.status(403).json({
-            error: 'You do not have permission to perform this action.',
-          });
-        }
+    const authUser = await resolveAuthenticatedUser(req);
+    const existingPublished = await dbGet(
+      'SELECT id, ownerType, ownerEmail FROM published_events WHERE id = ?',
+      [f.id]
+    );
+    const existingPending = await dbGet(
+      'SELECT id, ownerType, ownerEmail FROM pending_event_approvals WHERE id = ?',
+      [f.id]
+    );
+    if (isApproved && !existingPublished) {
+      if (!authUser) {
+        return res.status(401).json({ error: 'You must be logged in.' });
+      }
+      if (authUser.role !== 'admin') {
+        return res.status(403).json({
+          error: 'You do not have permission to perform this action.',
+        });
       }
     }
     const targetTable = isApproved ? 'published_events' : 'pending_event_approvals';
+
+    // Determine exact ownership: bind organizer-created events to the exact organizer,
+    // and admin-created events to the admin account. Preserve existing ownership on edit.
+    const existingOwnerType = existingPublished?.ownerType || existingPending?.ownerType || null;
+    const existingOwnerEmail = existingPublished?.ownerEmail || existingPending?.ownerEmail || null;
+    let ownerType = existingOwnerType;
+    let ownerEmail = existingOwnerEmail;
+    if (!ownerType || !ownerEmail) {
+      if (authUser && authUser.role === 'organizer') {
+        ownerType = 'organizer';
+        ownerEmail = String(authUser.email).trim().toLowerCase();
+      } else if (authUser && authUser.role === 'admin') {
+        ownerType = (f.ownerType === 'organizer' && f.ownerEmail) ? 'organizer' : 'admin';
+        ownerEmail = (f.ownerType === 'organizer' && f.ownerEmail)
+          ? String(f.ownerEmail).trim().toLowerCase()
+          : String(authUser.email).trim().toLowerCase();
+      } else {
+        ownerType = f.ownerType === 'organizer' ? 'organizer' : (isApproved ? 'admin' : 'organizer');
+        ownerEmail = typeof f.ownerEmail === 'string' && f.ownerEmail.trim()
+          ? f.ownerEmail.trim().toLowerCase()
+          : (ownerType === 'admin' ? 'admin@festivalbuddy.live' : null);
+      }
+    }
 
     // If it is being approved, remove it from pending_event_approvals
     if (isApproved) {
@@ -1228,8 +1282,9 @@ app.post('/api/festivals', async (req, res) => {
         distanceKm, priceEur, ticketsSoldInApp, capacity, genres,
         howToGetThere, publicTransportInfo, festivalTransportOffer,
         organizerName, ecoCommitments, primaryColor, secondaryColor,
-        isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath,
+        ownerType, ownerEmail
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const values = [
@@ -1242,7 +1297,7 @@ app.post('/api/festivals', async (req, res) => {
       f.venueAddress || '',
       f.distanceKm ?? 25,
       f.priceEur ?? 65.0,
-      f.ticketsSoldInApp ?? 1,
+      f.ticketsSoldInApp ?? 0,
       f.capacity ?? 5000,
       JSON.stringify(f.genres || []),
       f.howToGetThere || '',
@@ -1256,11 +1311,19 @@ app.post('/api/festivals', async (req, res) => {
       f.latitude || 51.4416,
       f.longitude || 5.4697,
       f.coverImageLabel || 'Custom Cover',
-      f.bannerImagePath || null
+      f.bannerImagePath || null,
+      ownerType,
+      ownerEmail
     ];
 
     await dbRun(query, values);
-    res.status(201).json({ message: `Festival saved in ${targetTable}`, id: f.id, table: targetTable });
+    res.status(201).json({
+      message: `Festival saved in ${targetTable}`,
+      id: f.id,
+      table: targetTable,
+      ownerType,
+      ownerEmail
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1278,8 +1341,9 @@ app.post('/api/festivals/:id/approve', requireRole('admin'), async (req, res) =>
           distanceKm, priceEur, ticketsSoldInApp, capacity, genres,
           howToGetThere, publicTransportInfo, festivalTransportOffer,
           organizerName, ecoCommitments, primaryColor, secondaryColor,
-          isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+          isApprovedByAdmin, latitude, longitude, coverImageLabel, bannerImagePath,
+          ownerType, ownerEmail
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
         [
           pending.id, pending.name, pending.tagline, pending.categoryLabel,
           pending.dates, pending.city, pending.venueAddress, pending.distanceKm,
@@ -1287,7 +1351,9 @@ app.post('/api/festivals/:id/approve', requireRole('admin'), async (req, res) =>
           pending.howToGetThere, pending.publicTransportInfo, pending.festivalTransportOffer,
           pending.organizerName, pending.ecoCommitments, pending.primaryColor,
           pending.secondaryColor, pending.latitude, pending.longitude,
-          pending.coverImageLabel, pending.bannerImagePath
+          pending.coverImageLabel, pending.bannerImagePath,
+          pending.ownerType || 'organizer',
+          pending.ownerEmail || null
         ]
       );
       await dbRun('DELETE FROM pending_event_approvals WHERE id = ?', [festivalId]);
@@ -1392,7 +1458,10 @@ const TICKETS_SELECT_SQL = `
     t.securityHash,
     t.includesFreeShuttlePass,
     t.reusableCupTokenIncluded,
-    t.checkedInAt
+    t.checkedInAt,
+    t.accessToken,
+    COALESCE(p.ownerType, pe.ownerType, 'admin') AS festivalOwnerType,
+    COALESCE(p.ownerEmail, pe.ownerEmail) AS festivalOwnerEmail
   FROM tickets t
   LEFT JOIN published_events p ON p.id = t.festivalId
   LEFT JOIN pending_event_approvals pe ON pe.id = t.festivalId
@@ -1409,9 +1478,12 @@ function formatTicketRow(r) {
     ownerName: r.ownerName,
     purchasedAt: r.purchasedAt,
     securityHash: r.securityHash,
+    accessToken: r.accessToken || r.securityHash || r.ticketId,
     includesFreeShuttlePass: Boolean(r.includesFreeShuttlePass),
     reusableCupTokenIncluded: Boolean(r.reusableCupTokenIncluded),
-    checkedInAt: r.checkedInAt || null
+    checkedInAt: r.checkedInAt || null,
+    festivalOwnerType: r.festivalOwnerType || 'admin',
+    festivalOwnerEmail: r.festivalOwnerEmail || null
   };
 }
 
@@ -1422,7 +1494,16 @@ app.get('/api/tickets', async (req, res) => {
       return res.status(401).json({ error: 'You must be logged in.' });
     }
     let rows;
-    if ((user.role === 'admin' || user.role === 'organizer') && req.query.scope === 'all') {
+    if (user.role === 'organizer' && (req.query.scope === 'organizer' || req.query.scope === 'all')) {
+      // Strictly ONLY tickets issued for THIS organizer's own published festivals
+      rows = await dbAll(
+        `${TICKETS_SELECT_SQL}
+         WHERE COALESCE(p.ownerType, pe.ownerType) = 'organizer'
+           AND LOWER(COALESCE(p.ownerEmail, pe.ownerEmail)) = LOWER(?)
+         ORDER BY t.purchasedAt DESC`,
+        [user.email]
+      );
+    } else if (user.role === 'admin' && req.query.scope === 'all') {
       rows = await dbAll(`${TICKETS_SELECT_SQL} ORDER BY t.purchasedAt DESC`);
     } else {
       rows = await dbAll(
@@ -1433,6 +1514,99 @@ app.get('/api/tickets', async (req, res) => {
     res.json(rows.map(formatTicketRow));
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/tickets/verify -> Real-time QR-only ticket verification & single-use check-in
+app.post('/api/tickets/verify', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user || (user.role !== 'organizer' && user.role !== 'admin')) {
+      return res.status(403).json({
+        valid: false,
+        status: 'unauthorized',
+        message: 'Only authenticated organizers can scan and verify festival tickets.',
+      });
+    }
+
+    const rawInput = String(req.body?.qrPayload || req.body?.accessToken || '').trim();
+    if (!rawInput) {
+      return res.status(400).json({
+        valid: false,
+        status: 'invalid',
+        message: 'Empty QR code scanned.',
+      });
+    }
+
+    // Extract permanent access token from `festivalbuddy://ticket/<token>` or raw token
+    let token = rawInput;
+    if (rawInput.toLowerCase().startsWith('festivalbuddy://ticket/')) {
+      token = rawInput.slice('festivalbuddy://ticket/'.length).trim();
+    } else if (rawInput.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawInput);
+        if (parsed && typeof parsed.accessToken === 'string') {
+          token = parsed.accessToken.trim();
+        }
+      } catch (_) {}
+    }
+
+    const row = await dbGet(
+      `${TICKETS_SELECT_SQL} WHERE t.accessToken = ? OR t.securityHash = ?`,
+      [token, token]
+    );
+
+    if (!row) {
+      return res.status(404).json({
+        valid: false,
+        status: 'invalid',
+        message: 'Invalid Ticket QR — pass not found in database.',
+      });
+    }
+
+    // Strict ownership check for organizers (only their own published festivals)
+    if (user.role === 'organizer') {
+      const festOwnerType = String(row.festivalOwnerType || 'admin').toLowerCase();
+      const festOwnerEmail = String(row.festivalOwnerEmail || '').toLowerCase();
+      if (festOwnerType !== 'organizer' || festOwnerEmail !== String(user.email).toLowerCase()) {
+        return res.status(403).json({
+          valid: false,
+          status: 'wrong_organizer',
+          message: `Ticket belongs to "${row.festivalName}", which is not managed by your organizer account.`,
+        });
+      }
+    }
+
+    // Single-use check-in protection
+    if (row.checkedInAt) {
+      return res.json({
+        valid: false,
+        status: 'already_checked_in',
+        message: 'Already Checked In — duplicate entry blocked.',
+        checkedInAt: row.checkedInAt,
+        ticket: formatTicketRow(row),
+      });
+    }
+
+    const checkedInAt = new Date().toISOString();
+    await dbRun(
+      'UPDATE tickets SET checkedInAt = ? WHERE ticketId = ?',
+      [checkedInAt, row.ticketId]
+    );
+    const updatedRow = await dbGet(
+      `${TICKETS_SELECT_SQL} WHERE t.ticketId = ?`,
+      [row.ticketId]
+    );
+
+    return res.json({
+      valid: true,
+      status: 'valid',
+      message: `Valid Pass — Checked In (${updatedRow.ownerName})!`,
+      checkedInAt,
+      ticket: formatTicketRow(updatedRow),
+    });
+  } catch (err) {
+    res.status(500).json({ valid: false, status: 'error', message: err.message });
   }
 });
 
@@ -1470,9 +1644,10 @@ app.post('/api/tickets', async (req, res) => {
       ? body.ownerName.trim()
       : (user.name || user.username || ownerEmail.split('@')[0]);
     const purchasedAt = new Date().toISOString();
+    const accessToken = `fbt_${crypto.randomBytes(24).toString('hex')}`;
     const securityHash = typeof body.securityHash === 'string' && body.securityHash.trim()
       ? body.securityHash.trim()
-      : `SHA256:${Date.now().toString(16)}`;
+      : `SHA256:${crypto.createHash('sha256').update(accessToken).digest('hex').slice(0, 16)}`;
     const includesFreeShuttlePass = body.includesFreeShuttlePass === false ? 0 : 1;
     const reusableCupTokenIncluded = body.reusableCupTokenIncluded === false ? 0 : 1;
 
@@ -1480,8 +1655,8 @@ app.post('/api/tickets', async (req, res) => {
       `INSERT INTO tickets (
         ticketId, festivalId, festivalName, dates, city,
         ownerEmail, ownerName, purchasedAt, securityHash,
-        includesFreeShuttlePass, reusableCupTokenIncluded
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        includesFreeShuttlePass, reusableCupTokenIncluded, accessToken
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         rawId,
         festivalRow.id,
@@ -1493,7 +1668,8 @@ app.post('/api/tickets', async (req, res) => {
         purchasedAt,
         securityHash,
         includesFreeShuttlePass,
-        reusableCupTokenIncluded
+        reusableCupTokenIncluded,
+        accessToken
       ]
     );
 
@@ -3728,6 +3904,8 @@ app.post('/api/chat', async (req, res) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message,
+            role: typeof req.body.role === 'string' ? req.body.role : 'guest',
+            userName: typeof req.body.userName === 'string' ? req.body.userName : null,
             conversation_history: Array.isArray(req.body.conversation_history)
               ? req.body.conversation_history.slice(-12)
               : [],

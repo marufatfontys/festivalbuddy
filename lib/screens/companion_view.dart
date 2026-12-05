@@ -1,82 +1,440 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mbx;
+import '../data/festival_mapbox_style_builder.dart';
+import '../data/festival_site_blueprints.dart';
+import '../main.dart' show kMapboxAccessToken;
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 
-const String kCustomFestivalMapboxStyleUri =
-    'mapbox://styles/marufatfontys/cmwbaxrda008e01s82twlb0i7';
+Future<({List<mbx.Position> coords, double distanceMeters, int walkMinutes})>
+    _fetchWalkingRoute(
+  double startLat,
+  double startLng,
+  double destLat,
+  double destLng,
+) async {
+  double distanceMeters =
+      Geolocator.distanceBetween(startLat, startLng, destLat, destLng);
+  int walkMinutes = math.max(1, (distanceMeters / 80).round());
+  List<mbx.Position> coords = [];
+
+  // 1. Primary: Mapbox Directions Walking API
+  try {
+    final uri = Uri.parse(
+      'https://api.mapbox.com/directions/v5/mapbox/walking/'
+      '$startLng,$startLat;$destLng,$destLat'
+      '?geometries=geojson&overview=full&access_token=$kMapboxAccessToken',
+    );
+    final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>?;
+      if (routes != null && routes.isNotEmpty) {
+        final r0 = routes.first as Map<String, dynamic>;
+        final dist = (r0['distance'] as num?)?.toDouble();
+        final dur = (r0['duration'] as num?)?.toDouble();
+        if (dist != null) distanceMeters = dist;
+        if (dur != null) walkMinutes = math.max(1, (dur / 60).round());
+        final rawCoords = (r0['geometry']?['coordinates'] as List<dynamic>?);
+        if (rawCoords != null && rawCoords.isNotEmpty) {
+          coords = rawCoords
+              .map((c) => mbx.Position(
+                    (c[0] as num).toDouble(),
+                    (c[1] as num).toDouble(),
+                  ))
+              .toList();
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Fallback: OSRM Foot Router
+  if (coords.isEmpty) {
+    try {
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/foot/'
+        '$startLng,$startLat;$destLng,$destLat'
+        '?overview=full&geometries=geojson',
+      );
+      final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final routes = data['routes'] as List<dynamic>?;
+        if (routes != null && routes.isNotEmpty) {
+          final r0 = routes.first as Map<String, dynamic>;
+          final dist = (r0['distance'] as num?)?.toDouble();
+          final dur = (r0['duration'] as num?)?.toDouble();
+          if (dist != null) distanceMeters = dist;
+          if (dur != null) walkMinutes = math.max(1, (dur / 60).round());
+          final rawCoords = (r0['geometry']?['coordinates'] as List<dynamic>?);
+          if (rawCoords != null && rawCoords.isNotEmpty) {
+            coords = rawCoords
+                .map((c) => mbx.Position(
+                      (c[0] as num).toDouble(),
+                      (c[1] as num).toDouble(),
+                    ))
+                .toList();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Direct fallback line (always connects smoothly inside festival lawns)
+  if (coords.isEmpty) {
+    coords = [
+      mbx.Position(startLng, startLat),
+      mbx.Position(destLng, destLat),
+    ];
+  } else {
+    // Ensure the line visually snaps right to the exact tapped stage/POI point
+    coords.add(mbx.Position(destLng, destLat));
+  }
+
+  return (
+    coords: coords,
+    distanceMeters: distanceMeters,
+    walkMinutes: walkMinutes,
+  );
+}
+
+String _formatWalkDistance(double meters) {
+  if (meters >= 1000) {
+    return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+  return '${meters.round()} m';
+}
+
+const String kCustomFestivalMapboxStyleUri = mbx.MapboxStyles.DARK;
+
+String _festivalMapStyleUri(Festival fest) =>
+    getFestivalSiteBlueprint(fest).isNightTheme
+        ? mbx.MapboxStyles.DARK
+        : mbx.MapboxStyles.OUTDOORS;
+
+mbx.Position _offsetMeters(
+  double centerLat,
+  double centerLng,
+  double dxMeters,
+  double dyMeters,
+) {
+  const double earthMetersPerDegLat = 111320.0;
+  final double latRad = centerLat * math.pi / 180.0;
+  final double metersPerDegLng =
+      earthMetersPerDegLat * math.cos(latRad).clamp(0.1, 1.0);
+  return mbx.Position(
+    centerLng + (dxMeters / metersPerDegLng),
+    centerLat + (dyMeters / earthMetersPerDegLat),
+  );
+}
+
+/// Draws a Woov-style illustrated 2.5D festival stage / tent / gate / booth
+/// with a bold high-contrast pill banner attached cleanly underneath.
+Future<Uint8List> _generateIllustratedStructurePng(StructureSpec s) async {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: s.label.toUpperCase(),
+      style: TextStyle(
+        fontSize: 26,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 0.8,
+        color: s.bannerText,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  final double w = math.max(tp.width + 52, 200.0);
+  const double graphicH = 92.0;
+  const double bannerH = 50.0;
+  const double h = graphicH + bannerH + 14.0;
+  final double cx = w / 2;
+
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, w, h));
+
+  // Ground shadow under structure
+  canvas.drawOval(
+    Rect.fromCenter(center: Offset(cx, graphicH - 2), width: 112, height: 22),
+    Paint()
+      ..color = Colors.black.withValues(alpha: 0.35)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+  );
+
+  final strokeWhite = Paint()
+    ..color = Colors.white
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3.0
+    ..strokeJoin = StrokeJoin.round;
+
+  final darkFill = Paint()..color = const Color(0xFF1E293B);
+  final accentFill = Paint()..color = s.accentColor;
+
+  switch (s.kind) {
+    case StructureKind.mainStage:
+      // Stage deck
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(cx, graphicH - 12), width: 106, height: 18),
+          const Radius.circular(4),
+        ),
+        darkFill,
+      );
+      // Side speaker towers
+      canvas.drawRect(Rect.fromLTWH(cx - 50, 22, 14, 52), darkFill);
+      canvas.drawRect(Rect.fromLTWH(cx + 36, 22, 14, 52), darkFill);
+      // Glowing stage backdrop
+      canvas.drawRect(Rect.fromLTWH(cx - 36, 26, 72, 42), accentFill);
+      // Angled festival stage truss roof (Woov Reggae Land style)
+      final roof = Path()
+        ..moveTo(cx - 56, 26)
+        ..lineTo(cx - 56, 10)
+        ..lineTo(cx, 24)
+        ..lineTo(cx + 56, 10)
+        ..lineTo(cx + 56, 26)
+        ..close();
+      canvas.drawPath(roof, accentFill);
+      canvas.drawPath(roof, strokeWhite);
+      // Spotlight dots
+      for (final ox in [-20.0, 0.0, 20.0]) {
+        canvas.drawCircle(
+          Offset(cx + ox, 34),
+          4.5,
+          Paint()..color = const Color(0xFFFEF08A),
+        );
+      }
+      break;
+
+    case StructureKind.tentStage:
+      // Big festival dome / circus tent
+      final dome = Path()
+        ..moveTo(cx - 48, graphicH - 8)
+        ..quadraticBezierTo(cx - 42, 18, cx, 14)
+        ..quadraticBezierTo(cx + 42, 18, cx + 48, graphicH - 8)
+        ..close();
+      canvas.drawPath(dome, accentFill);
+      canvas.drawPath(dome, strokeWhite);
+      // Inner tent entrance arch
+      final arch = Path()
+        ..moveTo(cx - 18, graphicH - 8)
+        ..quadraticBezierTo(cx, 38, cx + 18, graphicH - 8)
+        ..close();
+      canvas.drawPath(arch, darkFill);
+      // Top flag
+      canvas.drawLine(Offset(cx, 14), Offset(cx, 2), strokeWhite);
+      final flag = Path()
+        ..moveTo(cx, 2)
+        ..lineTo(cx + 16, 7)
+        ..lineTo(cx, 12)
+        ..close();
+      canvas.drawPath(flag, Paint()..color = const Color(0xFFFDE047));
+      break;
+
+    case StructureKind.pavilion:
+      // Modern illuminated art/lounge pavilion
+      final roof = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, 34), width: 92, height: 22),
+        const Radius.circular(10),
+      );
+      canvas.drawRect(Rect.fromLTWH(cx - 38, 42, 76, 32), darkFill);
+      canvas.drawRect(Rect.fromLTWH(cx - 26, 48, 52, 22), accentFill);
+      canvas.drawRRect(roof, accentFill);
+      canvas.drawRRect(roof, strokeWhite);
+      break;
+
+    case StructureKind.entranceGate:
+      // Festival Welcome Archway Gate
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(cx - 46, 20, 14, 54), const Radius.circular(4)),
+        accentFill,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(cx + 32, 20, 14, 54), const Radius.circular(4)),
+        accentFill,
+      );
+      final beam = RRect.fromRectAndRadius(
+        Rect.fromLTWH(cx - 52, 16, 104, 20),
+        const Radius.circular(6),
+      );
+      canvas.drawRRect(beam, darkFill);
+      canvas.drawRRect(beam, strokeWhite);
+      break;
+
+    case StructureKind.booth:
+      // Row of 3 striped food/market stalls
+      for (int i = -1; i <= 1; i++) {
+        final bx = cx + i * 32.0;
+        canvas.drawRect(Rect.fromCenter(center: Offset(bx, 58), width: 26, height: 24), darkFill);
+        final awning = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(bx, 42), width: 30, height: 14),
+          const Radius.circular(4),
+        );
+        canvas.drawRRect(awning, accentFill);
+        canvas.drawRRect(awning, strokeWhite);
+      }
+      break;
+  }
+
+  // Bold Woov-style pill label directly below the illustrated structure
+  final pillRect = RRect.fromRectAndRadius(
+    Rect.fromLTWH(4, graphicH - 2, w - 8, bannerH),
+    const Radius.circular(12),
+  );
+  canvas.drawRRect(
+    pillRect.shift(const Offset(0, 3)),
+    Paint()
+      ..color = Colors.black.withValues(alpha: 0.45)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+  );
+  canvas.drawRRect(pillRect, Paint()..color = s.bannerBg);
+  canvas.drawRRect(
+    pillRect,
+    Paint()
+      ..color = s.accentColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2,
+  );
+  tp.paint(canvas, Offset((w - tp.width) / 2, graphicH - 2 + (bannerH - tp.height) / 2));
+
+  final picture = recorder.endRecording();
+  final img = await picture.toImage(w.toInt(), h.toInt());
+  final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+  return byteData!.buffer.asUint8List();
+}
+
+/// STEP 2 (Top Layer): Populates illustrated stages, banners, and crisp circular POI icons
+/// on a PointAnnotationManager created LAST with overlap allowed so nothing is ever hidden.
+/// Returns the created annotations with their base scales so zoom-scaling can scale them smoothly.
+Future<List<(mbx.PointAnnotation, double)>> _populateFestivalMarkers(
+  mbx.PointAnnotationManager pointManager,
+  Festival fest,
+  FestivalSiteBlueprint bp,
+  Map<String, MapPinPoint> annotationToMapPin,
+  Map<String, mbx.Position> annotationToPosition, {
+  required double iconScale,
+}) async {
+  // CRITICAL: prevent Mapbox from hiding nearby icons or banners!
+  try {
+    await pointManager.setIconAllowOverlap(true);
+    await pointManager.setTextAllowOverlap(true);
+    await pointManager.setIconIgnorePlacement(true);
+  } catch (_) {}
+
+  final lat = fest.latitude;
+  final lng = fest.longitude;
+  annotationToMapPin.clear();
+  annotationToPosition.clear();
+  final createdList = <(mbx.PointAnnotation, double)>[];
+
+  // 1. Compact circular amenity icons (Water, Garbage/Recycling, First Aid, Toilets)
+  for (final poi in bp.pois) {
+    final pos = _offsetMeters(lat, lng, poi.dx, poi.dy);
+    final iconBytes = await _generateIconMarkerPng(
+      icon: poi.category.icon,
+      color: poi.category.color,
+    );
+    final created = await pointManager.create(
+      mbx.PointAnnotationOptions(
+        geometry: mbx.Point(coordinates: pos),
+        image: iconBytes,
+        iconSize: iconScale,
+      ),
+    );
+    annotationToMapPin[created.id] = MapPinPoint(
+      id: poi.id,
+      title: poi.title,
+      category: poi.category,
+      x: 0.5,
+      y: 0.5,
+      subtitle: poi.subtitle,
+    );
+    annotationToPosition[created.id] = pos;
+    createdList.add((created, iconScale));
+  }
+
+  // 2. Illustrated 2.5D Stages, Tents, Entrances & Food Courts with bold pill banners
+  final structureScale = iconScale * 1.28;
+  for (final s in bp.structures) {
+    final pos = _offsetMeters(lat, lng, s.dx, s.dy);
+    final bytes = await _generateIllustratedStructurePng(s);
+    final created = await pointManager.create(
+      mbx.PointAnnotationOptions(
+        geometry: mbx.Point(coordinates: pos),
+        image: bytes,
+        iconSize: structureScale,
+      ),
+    );
+    annotationToMapPin[created.id] = MapPinPoint(
+      id: '${fest.id}_${s.label}',
+      title: s.label,
+      category: MapPinCategory.stage,
+      x: 0.5,
+      y: 0.5,
+      subtitle: s.subtitle,
+    );
+    annotationToPosition[created.id] = pos;
+    createdList.add((created, structureScale));
+  }
+
+  return createdList;
+}
 
 Future<Uint8List> _generateIconMarkerPng({
   required IconData icon,
   required Color color,
   bool isStage = false,
 }) async {
+  const double size = 84;
+  const Offset center = Offset(size / 2, size / 2);
+  const double radius = 30;
+
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 108, 120));
+  final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, size, size));
 
-  // 1. Ground contact shadow
-  final groundShadowPaint = Paint()
-    ..color = Colors.black.withValues(alpha: 0.45)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0);
-  canvas.drawOval(
-    Rect.fromCenter(center: const Offset(54, 110), width: 34, height: 12),
-    groundShadowPaint,
-  );
-
-  // 2. Glow aura behind the badge
-  final glowPaint = Paint()
-    ..color = color.withValues(alpha: 0.45)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7.0);
-  canvas.drawCircle(const Offset(54, 48), 36, glowPaint);
-
-  // 3. Pointer pin tip
-  final pointerPath = Path()
-    ..moveTo(54, 104)
-    ..lineTo(41, 68)
-    ..lineTo(67, 68)
-    ..close();
-  canvas.drawPath(pointerPath, Paint()..color = color);
-  canvas.drawPath(
-    pointerPath,
-    Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8,
-  );
-
-  // 4. Main Floating Circle Badge
-  canvas.drawCircle(const Offset(54, 48), 34, Paint()..color = color);
+  // Subtle drop shadow
   canvas.drawCircle(
-    const Offset(54, 48),
-    34,
+    const Offset(size / 2, size / 2 + 4),
+    radius,
+    Paint()
+      ..color = Colors.black.withValues(alpha: 0.40)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0),
+  );
+
+  // Solid circular badge (Woov-style compact amenity icon)
+  canvas.drawCircle(center, radius, Paint()..color = color);
+  canvas.drawCircle(
+    center,
+    radius,
     Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.8,
+      ..strokeWidth = 3.5,
   );
 
   if (isStage) {
     canvas.drawCircle(
-      const Offset(54, 48),
-      28,
+      center,
+      radius - 5,
       Paint()
         ..color = const Color(0xFFFFD700)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
+        ..strokeWidth = 2.0,
     );
   }
 
-  // 5. Crisp Material Vector Icon
+  // Crisp Material Vector Icon
   final textPainter = TextPainter(
     text: TextSpan(
       text: String.fromCharCode(icon.codePoint),
       style: TextStyle(
-        fontSize: 34,
+        fontSize: 30,
         fontFamily: icon.fontFamily,
         package: icon.fontPackage,
         color: Colors.white,
@@ -86,11 +444,11 @@ Future<Uint8List> _generateIconMarkerPng({
   )..layout();
   textPainter.paint(
     canvas,
-    Offset(54 - textPainter.width / 2, 48 - textPainter.height / 2),
+    Offset(center.dx - textPainter.width / 2, center.dy - textPainter.height / 2),
   );
 
   final picture = recorder.endRecording();
-  final img = await picture.toImage(108, 120);
+  final img = await picture.toImage(size.toInt(), size.toInt());
   final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
   return byteData!.buffer.asUint8List();
 }
@@ -337,20 +695,77 @@ class _CompanionViewState extends State<CompanionView> {
     }
   }
 
+  bool _woovStyleRequested = false;
+  bool _annotationsAttached = false;
+  final Map<String, mbx.Position> _annotationToPosition = {};
+  List<(mbx.PointAnnotation, double)> _scalableAnnotations = [];
+  double _lastAppliedZoom = 16.3;
+  bool _updatingZoomScale = false;
+
+  void _handleInlineZoomScale(double zoom, double baseZoom) async {
+    if (_pointManager == null || _scalableAnnotations.isEmpty || _updatingZoomScale) {
+      return;
+    }
+    if ((zoom - _lastAppliedZoom).abs() < 0.14) return;
+    _lastAppliedZoom = zoom;
+    _updatingZoomScale = true;
+    try {
+      final factor = math.pow(2.0, (zoom - baseZoom) * 0.55).toDouble().clamp(0.45, 2.35);
+      for (final (ann, baseScale) in _scalableAnnotations) {
+        ann.iconSize = baseScale * factor;
+        await _pointManager!.update(ann);
+      }
+    } catch (_) {} finally {
+      _updatingZoomScale = false;
+    }
+  }
+
   void _onMapboxCreated(mbx.MapboxMap mapbox) async {
     _mapboxMap = mapbox;
     final lat = widget.festival.latitude;
     final lng = widget.festival.longitude;
 
-    // Immediately focus on festival venue coordinates
+    final bp = getFestivalSiteBlueprint(widget.festival);
+
+    // Immediately focus on festival venue coordinates using the festival's unique blueprint camera
     mapbox.setCamera(
       mbx.CameraOptions(
         center: mbx.Point(coordinates: mbx.Position(lng, lat)),
-        zoom: 16.5,
-        pitch: 58.0,
-        bearing: -25.0,
+        zoom: bp.zoom,
+        pitch: bp.pitch,
+        bearing: bp.bearing,
       ),
     );
+
+    // Keep the edge-to-edge fullscreen map ultra-clean under the iOS status bar
+    try {
+      await mapbox.scaleBar.updateSettings(mbx.ScaleBarSettings(enabled: false));
+      await mapbox.compass.updateSettings(
+        mbx.CompassSettings(marginTop: 58, marginRight: 14),
+      );
+    } catch (_) {}
+
+    // Load the festival's bespoke Woov-style Mapbox Studio Style Spec v8 JSON
+    _woovStyleRequested = true;
+    _annotationsAttached = false;
+    try {
+      await mapbox.loadStyleJson(buildWoovMapboxStyleJson(widget.festival, bp));
+    } catch (_) {}
+
+    // Fallback in case onStyleLoadedListener already fired or didn't re-emit
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (mounted && !_annotationsAttached) {
+      _annotationsAttached = true;
+      await _attachInlineAnnotations(mapbox, bp);
+    }
+  }
+
+  Future<void> _attachInlineAnnotations(
+    mbx.MapboxMap mapbox,
+    FestivalSiteBlueprint bp,
+  ) async {
+    final lat = widget.festival.latitude;
+    final lng = widget.festival.longitude;
 
     // Enable native real-time GPS location puck on Mapbox
     if (widget.appState.isDeviceLocationEnabled) {
@@ -371,27 +786,7 @@ class _CompanionViewState extends State<CompanionView> {
     try {
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight the whole Festival Area Perimeter (Event Grounds Polygon)
-      final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-      const deltaLat = 0.0035;
-      const deltaLng = 0.0055;
-      polyManager.create(
-        mbx.PolygonAnnotationOptions(
-          geometry: mbx.Polygon(coordinates: [
-            [
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-              mbx.Position(lng + deltaLng, lat - deltaLat * 0.8),
-              mbx.Position(lng + deltaLng * 0.9, lat + deltaLat),
-              mbx.Position(lng - deltaLng * 0.8, lat + deltaLat * 1.1),
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-            ]
-          ]),
-          fillColor: const Color(0xFF7C3AED).withValues(alpha: 0.24).toARGB32(),
-          fillOutlineColor: const Color(0xFFFF2E93).toARGB32(),
-        ),
-      );
-
-      // 2. Add clickable icon-only venue spots (stages can show name, facilities are icon-only)
+      // TOP LAYER: PointAnnotationManager created on top of our Woov Mapbox Studio style!
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
       _pointManager!.tapEvents(
         onTap: (annotation) {
@@ -424,30 +819,15 @@ class _CompanionViewState extends State<CompanionView> {
         },
       );
 
-      _annotationToMapPin.clear();
-      for (final pin in widget.festival.mapPins) {
-        final pLat = lat + (pin.y - 0.5) * 0.005;
-        final pLng = lng + (pin.x - 0.5) * 0.007;
-        final isStage = pin.category == MapPinCategory.stage;
-        final iconBytes = await _generateIconMarkerPng(
-          icon: pin.category.icon,
-          color: pin.category.color,
-          isStage: isStage,
-        );
-
-        final created = await _pointManager!.create(
-          mbx.PointAnnotationOptions(
-            geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-            image: iconBytes,
-            iconSize: 0.65,
-            textField: isStage ? pin.title : null,
-            textColor: Colors.white.toARGB32(),
-            textSize: 11.0,
-            textOffset: const [0.0, 1.8],
-          ),
-        );
-        _annotationToMapPin[created.id] = pin;
-      }
+      _lastAppliedZoom = bp.zoom;
+      _scalableAnnotations = await _populateFestivalMarkers(
+        _pointManager!,
+        widget.festival,
+        bp,
+        _annotationToMapPin,
+        _annotationToPosition,
+        iconScale: 0.62,
+      );
 
       // 3. Add Personal Pins (Car, Bike, Meetup, Tent) with vector icon badges
       await _refreshPersonalPinsOnMap();
@@ -705,17 +1085,28 @@ class _CompanionViewState extends State<CompanionView> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: mbx.MapWidget(
-                    key: ValueKey('companion_mapbox_${widget.festival.id}'),
-                    styleUri: kCustomFestivalMapboxStyleUri,
-                    viewport: mbx.CameraViewportState(
-                      center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
-                      zoom: 16.5,
-                      pitch: 58.0,
-                      bearing: -25.0,
-                    ),
-                    onMapCreated: _onMapboxCreated,
-                  ),
+                  child: Builder(builder: (_) {
+                    final bp = getFestivalSiteBlueprint(widget.festival);
+                    return mbx.MapWidget(
+                      key: ValueKey('companion_mapbox_${widget.festival.id}_${bp.id}_${widget.festival.latitude}_${widget.festival.longitude}'),
+                      styleUri: _festivalMapStyleUri(widget.festival),
+                      viewport: mbx.CameraViewportState(
+                        center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
+                        zoom: bp.zoom,
+                        pitch: bp.pitch,
+                        bearing: bp.bearing,
+                      ),
+                      onMapCreated: _onMapboxCreated,
+                      onCameraChangeListener: (ev) =>
+                          _handleInlineZoomScale(ev.cameraState.zoom, bp.zoom),
+                      onStyleLoadedListener: (_) {
+                        if (_woovStyleRequested && !_annotationsAttached && _mapboxMap != null) {
+                          _annotationsAttached = true;
+                          _attachInlineAnnotations(_mapboxMap!, bp);
+                        }
+                      },
+                    );
+                  }),
                 ),
 
                 // Floating Header & Tap to Expand Indicator
@@ -739,10 +1130,18 @@ class _CompanionViewState extends State<CompanionView> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.view_in_ar_rounded, color: Color(0xFF00E5FF), size: 14),
+                            Icon(
+                              getFestivalSiteBlueprint(widget.festival).isNightTheme
+                                  ? Icons.nightlight_round
+                                  : Icons.wb_sunny_rounded,
+                              color: getFestivalSiteBlueprint(widget.festival).isNightTheme
+                                  ? const Color(0xFF00E5FF)
+                                  : const Color(0xFFFBBF24),
+                              size: 14,
+                            ),
                             const SizedBox(width: 5),
                             Text(
-                              '${widget.festival.name} 3D Grounds',
+                              '${widget.festival.name} • ${getFestivalSiteBlueprint(widget.festival).isNightTheme ? 'Night' : 'Day'} Park',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -1223,18 +1622,252 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
     }
   }
 
+  bool _fsWoovStyleRequested = false;
+  bool _fsAnnotationsAttached = false;
+  final Map<String, mbx.Position> _annotationToPosition = {};
+  List<(mbx.PointAnnotation, double)> _scalableAnnotations = [];
+  double _fsLastAppliedZoom = 16.2;
+  bool _fsUpdatingZoomScale = false;
+
+  // Walking Route state (Mapbox Directions + OSRM fallback)
+  mbx.PolylineAnnotationManager? _routeLineManager;
+  mbx.Position? _selectedTargetPos;
+  bool _loadingRoute = false;
+  bool _routeFromGate = false;
+  double? _routeDistanceMeters;
+  int? _routeWalkMinutes;
+  String? _routeOriginLabel;
+  bool _locatingMe = false;
+
+  void _handleFullScreenZoomScale(double zoom, double baseZoom) async {
+    if (_pointManager == null || _scalableAnnotations.isEmpty || _fsUpdatingZoomScale) {
+      return;
+    }
+    if ((zoom - _fsLastAppliedZoom).abs() < 0.14) return;
+    _fsLastAppliedZoom = zoom;
+    _fsUpdatingZoomScale = true;
+    try {
+      final factor = math.pow(2.0, (zoom - baseZoom) * 0.55).toDouble().clamp(0.45, 2.35);
+      for (final (ann, baseScale) in _scalableAnnotations) {
+        ann.iconSize = baseScale * factor;
+        await _pointManager!.update(ann);
+      }
+    } catch (_) {} finally {
+      _fsUpdatingZoomScale = false;
+    }
+  }
+
+  Future<Position?> _ensureUserGpsPosition({bool requestPermission = false}) async {
+    if (_liveGpsPosition != null) return _liveGpsPosition;
+    try {
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied && requestPermission) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        return null;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      if (mounted) {
+        setState(() => _liveGpsPosition = pos);
+        _updateFullScreenUserMarker(pos.latitude, pos.longitude);
+      }
+      return pos;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _goToMyLocation() async {
+    if (_locatingMe) return;
+    setState(() => _locatingMe = true);
+    final pos = await _ensureUserGpsPosition(requestPermission: true);
+    if (!mounted) return;
+    setState(() => _locatingMe = false);
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enable Location permission in Settings to see your position on the map.'),
+        ),
+      );
+      return;
+    }
+    _updateFullScreenUserMarker(pos.latitude, pos.longitude);
+    _mapboxMap?.flyTo(
+      mbx.CameraOptions(
+        center: mbx.Point(coordinates: mbx.Position(pos.longitude, pos.latitude)),
+        zoom: 17.2,
+        pitch: 35.0,
+        bearing: 0.0,
+      ),
+      mbx.MapAnimationOptions(duration: 950),
+    );
+  }
+
+  Future<void> _clearRoute() async {
+    try {
+      await _routeLineManager?.deleteAll();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _selectedTargetPos = null;
+        _loadingRoute = false;
+        _routeDistanceMeters = null;
+        _routeWalkMinutes = null;
+        _routeOriginLabel = null;
+      });
+    }
+  }
+
+  Future<void> _showRouteTo(
+    mbx.Position destPos, {
+    bool? fromGateOverride,
+  }) async {
+    final useGate = fromGateOverride ?? _routeFromGate;
+    final bp = getFestivalSiteBlueprint(widget.festival);
+
+    setState(() {
+      _selectedTargetPos = destPos;
+      _routeFromGate = useGate;
+      _loadingRoute = true;
+      _routeDistanceMeters = null;
+      _routeWalkMinutes = null;
+    });
+
+    double startLat;
+    double startLng;
+    String originLabel;
+
+    final gateStruct = bp.structures.where((s) => s.kind == StructureKind.entranceGate);
+    final gatePos = gateStruct.isNotEmpty
+        ? _offsetMeters(widget.festival.latitude, widget.festival.longitude, gateStruct.first.dx, gateStruct.first.dy)
+        : mbx.Position(widget.festival.longitude, widget.festival.latitude);
+
+    if (!useGate) {
+      final pos = await _ensureUserGpsPosition(requestPermission: true);
+      if (pos != null) {
+        startLat = pos.latitude;
+        startLng = pos.longitude;
+        originLabel = 'your location';
+      } else {
+        startLat = gatePos.lat.toDouble();
+        startLng = gatePos.lng.toDouble();
+        originLabel = 'Main Entrance (GPS off)';
+      }
+    } else {
+      startLat = gatePos.lat.toDouble();
+      startLng = gatePos.lng.toDouble();
+      originLabel = 'Main Entrance';
+    }
+
+    final result = await _fetchWalkingRoute(
+      startLat,
+      startLng,
+      destPos.lat.toDouble(),
+      destPos.lng.toDouble(),
+    );
+
+    if (!mounted || _selectedTargetPos != destPos) return;
+
+    try {
+      _routeLineManager ??= await _mapboxMap?.annotations.createPolylineAnnotationManager();
+      await _routeLineManager?.deleteAll();
+      // Glowing outer casing
+      await _routeLineManager?.create(
+        mbx.PolylineAnnotationOptions(
+          geometry: mbx.LineString(coordinates: result.coords),
+          lineColor: const Color(0xFF0F172A).toARGB32(),
+          lineWidth: 9.0,
+          lineOpacity: 0.78,
+        ),
+      );
+      // Bright electric cyan walking route line
+      await _routeLineManager?.create(
+        mbx.PolylineAnnotationOptions(
+          geometry: mbx.LineString(coordinates: result.coords),
+          lineColor: const Color(0xFF00E5FF).toARGB32(),
+          lineWidth: 5.0,
+          lineOpacity: 0.98,
+        ),
+      );
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _loadingRoute = false;
+      _routeDistanceMeters = result.distanceMeters;
+      _routeWalkMinutes = result.walkMinutes;
+      _routeOriginLabel = originLabel;
+    });
+
+    // Frame the midpoint cleanly if both origin & destination are within 1.5 km
+    if (result.distanceMeters < 1500) {
+      final midLat = (startLat + destPos.lat.toDouble()) / 2;
+      final midLng = (startLng + destPos.lng.toDouble()) / 2;
+      final fitZoom = result.distanceMeters < 220
+          ? 17.2
+          : result.distanceMeters < 500
+              ? 16.2
+              : 15.0;
+      _mapboxMap?.flyTo(
+        mbx.CameraOptions(
+          center: mbx.Point(coordinates: mbx.Position(midLng, midLat)),
+          zoom: fitZoom,
+          pitch: 36.0,
+          bearing: bp.bearing,
+        ),
+        mbx.MapAnimationOptions(duration: 850),
+      );
+    }
+  }
+
   void _onFullScreenMapboxCreated(mbx.MapboxMap mapbox) async {
     _mapboxMap = mapbox;
     final lat = widget.festival.latitude;
     final lng = widget.festival.longitude;
+    final bp = getFestivalSiteBlueprint(widget.festival);
     mapbox.setCamera(
       mbx.CameraOptions(
         center: mbx.Point(coordinates: mbx.Position(lng, lat)),
-        zoom: 16.5,
-        pitch: 58.0,
-        bearing: -25.0,
+        zoom: bp.zoom - 0.15,
+        pitch: bp.pitch,
+        bearing: bp.bearing,
       ),
     );
+
+    // Keep the edge-to-edge fullscreen map ultra-clean under the iOS status bar
+    try {
+      await mapbox.scaleBar.updateSettings(mbx.ScaleBarSettings(enabled: false));
+      await mapbox.compass.updateSettings(
+        mbx.CompassSettings(marginTop: 58, marginRight: 14),
+      );
+    } catch (_) {}
+
+    // Load the festival's bespoke Woov-style Mapbox Studio Style Spec v8 JSON
+    _fsWoovStyleRequested = true;
+    _fsAnnotationsAttached = false;
+    try {
+      await mapbox.loadStyleJson(buildWoovMapboxStyleJson(widget.festival, bp));
+    } catch (_) {}
+
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (mounted && !_fsAnnotationsAttached) {
+      _fsAnnotationsAttached = true;
+      await _attachFullScreenAnnotations(mapbox, bp);
+    }
+  }
+
+  Future<void> _attachFullScreenAnnotations(
+    mbx.MapboxMap mapbox,
+    FestivalSiteBlueprint bp,
+  ) async {
+    final lat = widget.festival.latitude;
+    final lng = widget.festival.longitude;
 
     // Turn on live Mapbox location component with pulsing GPS puck
     if (widget.appState.isDeviceLocationEnabled) {
@@ -1253,38 +1886,25 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
     }
 
     try {
+      // Route polyline manager created BEFORE PointAnnotationManager so markers stay on top of routes
+      _routeLineManager = await mapbox.annotations.createPolylineAnnotationManager();
       _circleManager = await mapbox.annotations.createCircleAnnotationManager();
 
-      // 1. Highlight festival perimeter with color
-      final polyManager = await mapbox.annotations.createPolygonAnnotationManager();
-      const deltaLat = 0.0035;
-      const deltaLng = 0.0055;
-      polyManager.create(
-        mbx.PolygonAnnotationOptions(
-          geometry: mbx.Polygon(coordinates: [
-            [
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-              mbx.Position(lng + deltaLng, lat - deltaLat * 0.8),
-              mbx.Position(lng + deltaLng * 0.9, lat + deltaLat),
-              mbx.Position(lng - deltaLng * 0.8, lat + deltaLat * 1.1),
-              mbx.Position(lng - deltaLng, lat - deltaLat),
-            ]
-          ]),
-          fillColor: const Color(0xFF7C3AED).withValues(alpha: 0.28).toARGB32(),
-          fillOutlineColor: const Color(0xFFFF2E93).toARGB32(),
-        ),
-      );
-
+      // TOP LAYER: PointAnnotationManager created on top of our Woov Mapbox Studio style!
       _pointManager = await mapbox.annotations.createPointAnnotationManager();
       _pointManager!.tapEvents(
         onTap: (annotation) {
           final mPin = _annotationToMapPin[annotation.id];
           if (mPin != null) {
+            final pos = _annotationToPosition[annotation.id];
             setState(() {
               _selectedMapPin = mPin;
               _selectedPersonalPin = null;
               _selectedFriendPin = null;
             });
+            if (pos != null) {
+              _showRouteTo(pos);
+            }
             return;
           }
           final pPin = _annotationToPersonalPin[annotation.id];
@@ -1294,6 +1914,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
               _selectedMapPin = null;
               _selectedFriendPin = null;
             });
+            _showRouteTo(mbx.Position(pPin.longitude, pPin.latitude));
             return;
           }
           final fPin = _annotationToFriendPin[annotation.id];
@@ -1307,31 +1928,15 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
         },
       );
 
-      // 2. Add clickable vector icons for venue spots (stages show name, facilities are icon-only)
-      _annotationToMapPin.clear();
-      for (final pin in widget.festival.mapPins) {
-        final pLat = lat + (pin.y - 0.5) * 0.005;
-        final pLng = lng + (pin.x - 0.5) * 0.007;
-        final isStage = pin.category == MapPinCategory.stage;
-        final iconBytes = await _generateIconMarkerPng(
-          icon: pin.category.icon,
-          color: pin.category.color,
-          isStage: isStage,
-        );
-
-        final created = await _pointManager!.create(
-          mbx.PointAnnotationOptions(
-            geometry: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-            image: iconBytes,
-            iconSize: 0.70,
-            textField: isStage ? pin.title : null,
-            textColor: Colors.white.toARGB32(),
-            textSize: 11.5,
-            textOffset: const [0.0, 1.8],
-          ),
-        );
-        _annotationToMapPin[created.id] = pin;
-      }
+      _fsLastAppliedZoom = bp.zoom - 0.15;
+      _scalableAnnotations = await _populateFestivalMarkers(
+        _pointManager!,
+        widget.festival,
+        bp,
+        _annotationToMapPin,
+        _annotationToPosition,
+        iconScale: 0.72,
+      );
 
       // 3. Add personal pins (car, bike, meetup, tent)
       _annotationToPersonalPin.clear();
@@ -1392,47 +1997,176 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0A14),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF131124),
-        title: Text(
-          '${fest.name} Venue Map',
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
-        ),
-      ),
-      body: Column(
+      extendBodyBehindAppBar: true,
+      body: Stack(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: const Color(0xFF161426),
-            child: const Row(
-              children: [
-                Icon(Icons.pinch_rounded, color: Color(0xFF00E5FF), size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Pinch or tap any icon for details',
-                  style: TextStyle(fontSize: 12, color: Colors.white70),
+          Positioned.fill(
+            child: Builder(builder: (_) {
+              final bp = getFestivalSiteBlueprint(widget.festival);
+              return mbx.MapWidget(
+                key: ValueKey('fullscreen_mapbox_${widget.festival.id}_${bp.id}_${widget.festival.latitude}_${widget.festival.longitude}'),
+                styleUri: _festivalMapStyleUri(widget.festival),
+                viewport: mbx.CameraViewportState(
+                  center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
+                  zoom: bp.zoom - 0.15,
+                  pitch: bp.pitch,
+                  bearing: bp.bearing,
                 ),
-              ],
+                onMapCreated: _onFullScreenMapboxCreated,
+                onCameraChangeListener: (ev) =>
+                    _handleFullScreenZoomScale(ev.cameraState.zoom, bp.zoom - 0.15),
+                onStyleLoadedListener: (_) {
+                  if (_fsWoovStyleRequested && !_fsAnnotationsAttached && _mapboxMap != null) {
+                    _fsAnnotationsAttached = true;
+                    _attachFullScreenAnnotations(_mapboxMap!, bp);
+                  }
+                },
+              );
+            }),
+          ),
+
+          // Immersive Floating Back Button (Woov-style overlay over edge-to-edge map)
+          Positioned(
+            top: 0,
+            left: 14,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Material(
+                  color: const Color(0xFF131124).withValues(alpha: 0.88),
+                  shape: CircleBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      width: 1.2,
+                    ),
+                  ),
+                  elevation: 6,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).pop(),
+                    child: const SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: mbx.MapWidget(
-                    key: ValueKey('fullscreen_mapbox_${widget.festival.id}'),
-                    styleUri: kCustomFestivalMapboxStyleUri,
-                    viewport: mbx.CameraViewportState(
-                      center: mbx.Point(coordinates: mbx.Position(widget.festival.longitude, widget.festival.latitude)),
-                      zoom: 15.6,
-                      pitch: 42.0,
-                      bearing: -15.0,
+
+                // Woov-style Floating Right Controls: "me" (My Location) & "event" (Festival Center)
+                Positioned(
+                  right: 12,
+                  bottom: (_selectedMapPin != null ||
+                          _selectedPersonalPin != null ||
+                          _selectedFriendPin != null)
+                      ? 214
+                      : 92,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131124).withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          blurRadius: 10,
+                        ),
+                      ],
                     ),
-                    onMapCreated: _onFullScreenMapboxCreated,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: _goToMyLocation,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _locatingMe
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Color(0xFF00E5FF),
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.my_location_rounded,
+                                        color: Color(0xFF00E5FF),
+                                        size: 22,
+                                      ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'me',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Container(height: 1, width: 36, color: Colors.white12),
+                        InkWell(
+                          onTap: () {
+                            final bp = getFestivalSiteBlueprint(fest);
+                            _mapboxMap?.flyTo(
+                              mbx.CameraOptions(
+                                center: mbx.Point(
+                                  coordinates: mbx.Position(fest.longitude, fest.latitude),
+                                ),
+                                zoom: bp.zoom - 0.15,
+                                pitch: bp.pitch,
+                                bearing: bp.bearing,
+                              ),
+                              mbx.MapAnimationOptions(duration: 950),
+                            );
+                          },
+                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.location_on_rounded,
+                                  color: Color(0xFFFF2E93),
+                                  size: 22,
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'event',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 
-                // Selected Pin Detail Card in Fullscreen
+                // Selected Pin Detail Card + Live Walking Directions in Fullscreen
                 if (_selectedMapPin != null || _selectedPersonalPin != null || _selectedFriendPin != null)
                   Positioned(
                     bottom: 76,
@@ -1444,208 +2178,259 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                         borderRadius: BorderRadius.circular(18),
                         side: const BorderSide(color: Color(0xFF00E5FF), width: 1.5),
                       ),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: _selectedMapPin?.category.color ??
-                              _selectedPersonalPin?.type.color ??
-                              _selectedFriendPin!.avatarColor,
-                          child: _selectedMapPin != null
-                              ? Icon(_selectedMapPin!.category.icon, color: Colors.white)
-                              : _selectedPersonalPin != null
-                                  ? Icon(_selectedPersonalPin!.type.icon, color: Colors.white)
-                                  : Text(
-                                      _selectedFriendPin!.name.characters.first,
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor: _selectedMapPin?.category.color ??
+                                      _selectedPersonalPin?.type.color ??
+                                      _selectedFriendPin!.avatarColor,
+                                  child: _selectedMapPin != null
+                                      ? Icon(_selectedMapPin!.category.icon, color: Colors.white)
+                                      : _selectedPersonalPin != null
+                                          ? Icon(_selectedPersonalPin!.type.icon, color: Colors.white)
+                                          : Text(
+                                              _selectedFriendPin!.name.characters.first,
+                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                            ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _selectedMapPin?.title ??
+                                            (_selectedPersonalPin != null
+                                                ? '${_selectedPersonalPin!.type.label}: ${_selectedPersonalPin!.zoneLabel}'
+                                                : 'Friend: ${_selectedFriendPin!.name}'),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _selectedMapPin != null
+                                            ? '${_selectedMapPin!.subtitle} • ${_selectedMapPin!.statusBadge}'
+                                            : _selectedPersonalPin != null
+                                                ? _selectedPersonalPin!.note
+                                                : '${_selectedFriendPin!.sharedLocation}',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                                  onPressed: () {
+                                    _clearRoute();
+                                    setState(() {
+                                      _selectedMapPin = null;
+                                      _selectedPersonalPin = null;
+                                      _selectedFriendPin = null;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                            if (_selectedTargetPos != null) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  const Icon(Icons.directions_walk_rounded,
+                                      color: Color(0xFF00E5FF), size: 16),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      _loadingRoute
+                                          ? 'Calculating walking route...'
+                                          : (_routeWalkMinutes != null && _routeDistanceMeters != null)
+                                              ? '$_routeWalkMinutes min walk • ${_formatWalkDistance(_routeDistanceMeters!)} from ${_routeOriginLabel ?? "you"}'
+                                              : 'Tap a route origin below',
+                                      style: const TextStyle(
+                                        color: Color(0xFF00E5FF),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                        ),
-                        title: Text(
-                          _selectedMapPin?.title ??
-                              (_selectedPersonalPin != null
-                                  ? '${_selectedPersonalPin!.type.label}: ${_selectedPersonalPin!.zoneLabel}'
-                                  : 'Friend: ${_selectedFriendPin!.name}'),
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                        subtitle: Text(
-                          _selectedMapPin != null
-                              ? '${_selectedMapPin!.subtitle} • ${_selectedMapPin!.statusBadge}'
-                              : _selectedPersonalPin != null
-                                  ? '${_selectedPersonalPin!.note} • ${_selectedPersonalPin!.latitude.toStringAsFixed(4)}° N, ${_selectedPersonalPin!.longitude.toStringAsFixed(4)}° E'
-                                  : '${_selectedFriendPin!.sharedLocation}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                          onPressed: () => setState(() {
-                            _selectedMapPin = null;
-                            _selectedPersonalPin = null;
-                            _selectedFriendPin = null;
-                          }),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => _showRouteTo(
+                                      _selectedTargetPos!,
+                                      fromGateOverride: false,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: !_routeFromGate
+                                            ? const Color(0xFF00E5FF)
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        'From Me',
+                                        style: TextStyle(
+                                          color: !_routeFromGate ? Colors.black : Colors.white70,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => _showRouteTo(
+                                      _selectedTargetPos!,
+                                      fromGateOverride: true,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: _routeFromGate
+                                            ? const Color(0xFF00E5FF)
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        'From Gate',
+                                        style: TextStyle(
+                                          color: _routeFromGate ? Colors.black : Colors.white70,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
                   ),
 
-                // Floating Quick-Jump Bottom Bar: Event, Water Spots, Garbage Disposal, Toilets, Parking + Stages
+                // Floating Quick-Jump Bottom Bar: Event, Water Spots, Garbage Disposal, Toilets, First Aid + Stages
                 Positioned(
                   bottom: 24,
                   left: 12,
                   right: 12,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _buildQuickFocusPill(
-                          iconData: Icons.festival_rounded,
-                          label: 'Event',
-                          onTap: () {
-                            _mapboxMap?.flyTo(
-                              mbx.CameraOptions(
-                                center: mbx.Point(
-                                  coordinates: mbx.Position(fest.longitude, fest.latitude),
-                                ),
-                                zoom: 15.6,
-                                pitch: 42.0,
-                                bearing: -15.0,
-                              ),
-                              mbx.MapAnimationOptions(duration: 1200),
-                            );
-                          },
+                  child: Builder(builder: (_) {
+                    final bp = getFestivalSiteBlueprint(fest);
+                    void focusPoi(MapPinCategory category) {
+                      final match = bp.pois.where((p) => p.category == category);
+                      if (match.isEmpty) return;
+                      final poi = match.first;
+                      final pos = _offsetMeters(fest.latitude, fest.longitude, poi.dx, poi.dy);
+                      setState(() {
+                        _selectedMapPin = MapPinPoint(
+                          id: poi.id,
+                          title: poi.title,
+                          category: poi.category,
+                          x: 0.5,
+                          y: 0.5,
+                          subtitle: poi.subtitle,
+                        );
+                        _selectedPersonalPin = null;
+                        _selectedFriendPin = null;
+                      });
+                      _showRouteTo(pos);
+                      _mapboxMap?.flyTo(
+                        mbx.CameraOptions(
+                          center: mbx.Point(coordinates: pos),
+                          zoom: 17.8,
+                          pitch: 46.0,
+                          bearing: bp.bearing,
                         ),
-                        _buildQuickFocusPill(
-                          iconData: Icons.water_drop_rounded,
-                          label: 'Water Spots',
-                          onTap: () {
-                            final pin = fest.mapPins.firstWhere(
-                              (p) => p.category == MapPinCategory.water,
-                              orElse: () => fest.mapPins.first,
-                            );
-                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
-                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
-                            setState(() {
-                              _selectedMapPin = pin;
-                              _selectedPersonalPin = null;
-                              _selectedFriendPin = null;
-                            });
-                            _mapboxMap?.flyTo(
-                              mbx.CameraOptions(
-                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-                                zoom: 17.8,
-                                pitch: 52.0,
-                                bearing: 0.0,
-                              ),
-                              mbx.MapAnimationOptions(duration: 1000),
-                            );
-                          },
-                        ),
-                        _buildQuickFocusPill(
-                          iconData: Icons.delete_rounded,
-                          label: 'Garbage Disposal',
-                          onTap: () {
-                            final pin = fest.mapPins.firstWhere(
-                              (p) => p.category == MapPinCategory.recycling,
-                              orElse: () => fest.mapPins.first,
-                            );
-                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
-                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
-                            setState(() {
-                              _selectedMapPin = pin;
-                              _selectedPersonalPin = null;
-                              _selectedFriendPin = null;
-                            });
-                            _mapboxMap?.flyTo(
-                              mbx.CameraOptions(
-                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-                                zoom: 17.8,
-                                pitch: 52.0,
-                                bearing: 0.0,
-                              ),
-                              mbx.MapAnimationOptions(duration: 1000),
-                            );
-                          },
-                        ),
-                        _buildQuickFocusPill(
-                          iconData: Icons.wc_rounded,
-                          label: 'Toilets',
-                          onTap: () {
-                            final pin = fest.mapPins.firstWhere(
-                              (p) => p.category == MapPinCategory.toilet,
-                              orElse: () => fest.mapPins.first,
-                            );
-                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
-                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
-                            setState(() {
-                              _selectedMapPin = pin;
-                              _selectedPersonalPin = null;
-                              _selectedFriendPin = null;
-                            });
-                            _mapboxMap?.flyTo(
-                              mbx.CameraOptions(
-                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-                                zoom: 17.8,
-                                pitch: 52.0,
-                                bearing: 0.0,
-                              ),
-                              mbx.MapAnimationOptions(duration: 1000),
-                            );
-                          },
-                        ),
-                        _buildQuickFocusPill(
-                          iconData: Icons.local_parking_rounded,
-                          label: 'Parking',
-                          onTap: () {
-                            final pin = fest.mapPins.firstWhere(
-                              (p) => p.category == MapPinCategory.bikeParking,
-                              orElse: () => fest.mapPins.first,
-                            );
-                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
-                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
-                            setState(() {
-                              _selectedMapPin = pin;
-                              _selectedPersonalPin = null;
-                              _selectedFriendPin = null;
-                            });
-                            _mapboxMap?.flyTo(
-                              mbx.CameraOptions(
-                                center: mbx.Point(coordinates: mbx.Position(pLng, pLat)),
-                                zoom: 17.8,
-                                pitch: 52.0,
-                                bearing: 0.0,
-                              ),
-                              mbx.MapAnimationOptions(duration: 1000),
-                            );
-                          },
-                        ),
-                        ...fest.mapPins.where((p) => p.category == MapPinCategory.stage).map((stage) {
-                          return _buildQuickFocusPill(
-                            iconData: Icons.music_note_rounded,
-                            label: stage.title,
+                        mbx.MapAnimationOptions(duration: 900),
+                      );
+                    }
+
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _buildQuickFocusPill(
+                            iconData: Icons.festival_rounded,
+                            label: 'Event',
                             onTap: () {
-                              final sLat = fest.latitude + (stage.y - 0.5) * 0.005;
-                              final sLng = fest.longitude + (stage.x - 0.5) * 0.007;
-                              setState(() {
-                                _selectedMapPin = stage;
-                                _selectedPersonalPin = null;
-                                _selectedFriendPin = null;
-                              });
                               _mapboxMap?.flyTo(
                                 mbx.CameraOptions(
-                                  center: mbx.Point(coordinates: mbx.Position(sLng, sLat)),
-                                  zoom: 17.5,
-                                  pitch: 62.0,
-                                  bearing: 15.0,
+                                  center: mbx.Point(
+                                    coordinates: mbx.Position(fest.longitude, fest.latitude),
+                                  ),
+                                  zoom: bp.zoom - 0.15,
+                                  pitch: bp.pitch,
+                                  bearing: bp.bearing,
                                 ),
-                                mbx.MapAnimationOptions(duration: 1200),
+                                mbx.MapAnimationOptions(duration: 1000),
                               );
                             },
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
+                          ),
+                          _buildQuickFocusPill(
+                            iconData: Icons.water_drop_rounded,
+                            label: 'Water Spots',
+                            onTap: () => focusPoi(MapPinCategory.water),
+                          ),
+                          _buildQuickFocusPill(
+                            iconData: Icons.delete_rounded,
+                            label: 'Garbage Disposal',
+                            onTap: () => focusPoi(MapPinCategory.recycling),
+                          ),
+                          _buildQuickFocusPill(
+                            iconData: Icons.wc_rounded,
+                            label: 'Toilets',
+                            onTap: () => focusPoi(MapPinCategory.toilet),
+                          ),
+                          _buildQuickFocusPill(
+                            iconData: Icons.medical_services_rounded,
+                            label: 'First Aid',
+                            onTap: () => focusPoi(MapPinCategory.firstAid),
+                          ),
+                          ...bp.structures.map((s) {
+                            return _buildQuickFocusPill(
+                              iconData: Icons.music_note_rounded,
+                              label: s.label,
+                              onTap: () {
+                                final pos = _offsetMeters(fest.latitude, fest.longitude, s.dx, s.dy);
+                                setState(() {
+                                  _selectedMapPin = MapPinPoint(
+                                    id: '${fest.id}_${s.label}',
+                                    title: s.label,
+                                    category: MapPinCategory.stage,
+                                    x: 0.5,
+                                    y: 0.5,
+                                    subtitle: s.subtitle,
+                                  );
+                                  _selectedPersonalPin = null;
+                                  _selectedFriendPin = null;
+                                });
+                                _showRouteTo(pos);
+                                _mapboxMap?.flyTo(
+                                  mbx.CameraOptions(
+                                    center: mbx.Point(coordinates: pos),
+                                    zoom: 17.6,
+                                    pitch: 50.0,
+                                    bearing: bp.bearing,
+                                  ),
+                                  mbx.MapAnimationOptions(duration: 1000),
+                                );
+                              },
+                            );
+                          }),
+                        ],
+                      ),
+                    );
+                  }),
                 ),
-              ],
-            ),
-          ),
         ],
       ),
     );
