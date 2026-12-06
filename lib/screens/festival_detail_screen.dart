@@ -42,9 +42,13 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     );
     _tabController.addListener(() {
       if (_tabController.index == 1 && !_hasLoadedVenueMap) {
-        _hasLoadedVenueMap = true;
+        // Defer Mapbox native mount slightly so the pill slide glides at 120fps
+        Future.delayed(const Duration(milliseconds: 220), () {
+          if (mounted && !_hasLoadedVenueMap) {
+            setState(() => _hasLoadedVenueMap = true);
+          }
+        });
       }
-      if (mounted) setState(() {});
     });
   }
 
@@ -282,6 +286,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                       appState: widget.appState,
                       festival: festival,
                       showFestivalSelector: false,
+                      embeddedFullScreen: true,
                     )
                   : Center(
                       child: CircularProgressIndicator(
@@ -1046,7 +1051,6 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
   }
 
   Widget _buildIconPillTabBar(BuildContext context, bool isDark) {
-    final activeIdx = _tabController.index;
     final barBg = isDark
         ? const Color(0xFF1A1432)
         : const Color(0xFFEEEFF7);
@@ -1071,54 +1075,70 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: barBorder, width: 1.2),
       ),
-      child: Row(
-        children: List.generate(3, (i) {
-          final isSelected = activeIdx == i;
-          return Expanded(
-            child: Tooltip(
-              message: tooltips[i],
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _tabController.animateTo(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? activeColor.withValues(alpha: isDark ? 0.22 : 0.16)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
-                    border: isSelected
-                        ? Border.all(
-                            color: activeColor.withValues(alpha: 0.75),
-                            width: 1.2,
-                          )
-                        : null,
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: activeColor.withValues(alpha: 0.28),
-                              blurRadius: 10,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CustomPaint(
-                      painter: _DetailTabIconPainter(
-                        kind: kinds[i],
-                        color: isSelected ? activeColor : inactiveColor,
+      child: AnimatedBuilder(
+        animation: _tabController.animation!,
+        builder: (context, _) {
+          final animVal = _tabController.animation!.value.clamp(0.0, 2.0);
+          return Stack(
+            children: [
+              // Continuous 60/120fps sliding glowing pill indicator
+              Align(
+                alignment: Alignment(-1.0 + animVal, 0),
+                child: FractionallySizedBox(
+                  widthFactor: 1 / 3,
+                  heightFactor: 1.0,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: activeColor.withValues(alpha: isDark ? 0.22 : 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: activeColor.withValues(alpha: 0.75),
+                        width: 1.2,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: activeColor.withValues(alpha: 0.28),
+                          blurRadius: 10,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ),
+              Row(
+                children: List.generate(3, (i) {
+                  final proximity = (1.0 - (animVal - i).abs()).clamp(0.0, 1.0);
+                  final iconColor = Color.lerp(inactiveColor, activeColor, proximity)!;
+                  return Expanded(
+                    child: Tooltip(
+                      message: tooltips[i],
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _tabController.animateTo(
+                          i,
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                        ),
+                        child: Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CustomPaint(
+                              painter: _DetailTabIconPainter(
+                                kind: kinds[i],
+                                color: iconColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
           );
-        }),
+        },
       ),
     );
   }

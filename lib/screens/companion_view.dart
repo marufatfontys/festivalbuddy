@@ -564,11 +564,13 @@ class CompanionView extends StatefulWidget {
     required this.appState,
     required this.festival,
     this.showFestivalSelector = false,
+    this.embeddedFullScreen = false,
   });
 
   final AppState appState;
   final Festival festival;
   final bool showFestivalSelector;
+  final bool embeddedFullScreen;
 
   @override
   State<CompanionView> createState() => _CompanionViewState();
@@ -1012,6 +1014,13 @@ class _CompanionViewState extends State<CompanionView> {
   @override
   Widget build(BuildContext context) {
     final fest = widget.festival;
+    if (widget.embeddedFullScreen) {
+      return _FullScreenMapScreen(
+        appState: widget.appState,
+        festival: fest,
+        embedded: true,
+      );
+    }
     final personalPins = widget.appState.getPersonalPins(fest.id);
 
     return ListView(
@@ -1488,10 +1497,12 @@ class _FullScreenMapScreen extends StatefulWidget {
   const _FullScreenMapScreen({
     required this.appState,
     required this.festival,
+    this.embedded = false,
   });
 
   final AppState appState;
   final Festival festival;
+  final bool embedded;
 
   @override
   State<_FullScreenMapScreen> createState() => _FullScreenMapScreenState();
@@ -1510,6 +1521,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
   MapPinPoint? _selectedMapPin;
   PersonalSavedPin? _selectedPersonalPin;
   BuddyFriend? _selectedFriendPin;
+  bool _showPinRail = true;
   final Map<String, MapPinPoint> _annotationToMapPin = {};
   final Map<String, PersonalSavedPin> _annotationToPersonalPin = {};
   final Map<String, BuddyFriend> _annotationToFriendPin = {};
@@ -2025,40 +2037,257 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
             }),
           ),
 
-          // Immersive Floating Back Button (Woov-style overlay over edge-to-edge map)
-          Positioned(
-            top: 0,
-            left: 14,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Material(
-                  color: const Color(0xFF131124).withValues(alpha: 0.88),
-                  shape: CircleBorder(
-                    side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.22),
-                      width: 1.2,
+          // Immersive Floating Back Button (only when opened as modal fullscreen)
+          if (!widget.embedded)
+            Positioned(
+              top: 0,
+              left: 14,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Material(
+                    color: const Color(0xFF131124).withValues(alpha: 0.88),
+                    shape: CircleBorder(
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        width: 1.2,
+                      ),
                     ),
-                  ),
-                  elevation: 6,
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(context).pop(),
-                    child: const SizedBox(
-                      width: 42,
-                      height: 42,
-                      child: Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white,
-                        size: 18,
+                    elevation: 6,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
+
+          // Top-Right Location Hidden / Share Toggle
+          Positioned(
+            top: widget.embedded ? 12 : 0,
+            right: 12,
+            child: SafeArea(
+              top: !widget.embedded,
+              bottom: false,
+              child: Padding(
+                padding: EdgeInsets.only(top: widget.embedded ? 0 : 8),
+                child: AnimatedBuilder(
+                  animation: widget.appState,
+                  builder: (context, _) {
+                    final sharing = widget.appState.isSharingLocationWithFriends;
+                    return Material(
+                      color: const Color(0xFF131124).withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(999),
+                      elevation: 6,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () {
+                          widget.appState.toggleLocationSharingWithFriends(!sharing);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: sharing
+                                  ? const Color(0xFF00E5FF)
+                                  : Colors.white.withValues(alpha: 0.25),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                sharing
+                                    ? Icons.location_on_rounded
+                                    : Icons.location_off_rounded,
+                                size: 15,
+                                color: sharing
+                                    ? const Color(0xFF00E5FF)
+                                    : Colors.white70,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                sharing ? 'Sharing' : 'Hidden',
+                                style: TextStyle(
+                                  color: sharing
+                                      ? const Color(0xFF00E5FF)
+                                      : Colors.white70,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           ),
+
+          // Left-Side Collapsible Pin Locations Rail
+          if (fest.mapPins.isNotEmpty)
+            Positioned(
+              top: widget.embedded ? 12 : 66,
+              left: 10,
+              bottom: (_selectedMapPin != null ||
+                      _selectedPersonalPin != null ||
+                      _selectedFriendPin != null)
+                  ? 220
+                  : 92,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: const Color(0xFF131124).withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(999),
+                    elevation: 6,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => setState(() => _showPinRail = !_showPinRail),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: const Color(0xFF00E5FF).withValues(alpha: 0.55),
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.place_rounded,
+                              size: 14,
+                              color: Color(0xFF00E5FF),
+                            ),
+                            const SizedBox(width: 4),
+                            const Text(
+                              'Pins',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(
+                              _showPinRail
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              size: 16,
+                              color: Colors.white70,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_showPinRail) ...[
+                    const SizedBox(height: 6),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 168),
+                        child: ListView.separated(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          itemCount: fest.mapPins.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          itemBuilder: (context, idx) {
+                            final pin = fest.mapPins[idx];
+                            final isSelected = _selectedMapPin?.id == pin.id;
+                            return Material(
+                              color: const Color(0xFF131124).withValues(
+                                alpha: isSelected ? 0.96 : 0.84,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              elevation: 4,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () {
+                                  setState(() {
+                                    _selectedMapPin = pin;
+                                    _selectedPersonalPin = null;
+                                    _selectedFriendPin = null;
+                                  });
+                                  _mapboxMap?.flyTo(
+                                    mbx.CameraOptions(
+                                      center: mbx.Point(
+                                        coordinates: mbx.Position(
+                                          pin.longitude,
+                                          pin.latitude,
+                                        ),
+                                      ),
+                                      zoom: 16.5,
+                                    ),
+                                    mbx.MapAnimationOptions(duration: 700),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? const Color(0xFF00E5FF)
+                                          : pin.category.color.withValues(alpha: 0.5),
+                                      width: isSelected ? 1.5 : 1.0,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        pin.category.icon,
+                                        size: 14,
+                                        color: pin.category.color,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          pin.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
 
                 // Woov-style Floating Right Controls: "me" (My Location) & "event" (Festival Center)
                 Positioned(
