@@ -2217,6 +2217,39 @@ app.post('/api/social/groups/:groupId/members', async (req, res) => {
   }
 });
 
+// Remove a member from a group (admin only)
+app.delete('/api/social/groups/:groupId/members/:memberEmail', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: 'You must be logged in.' });
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId } = req.params;
+    const targetEmail = decodeURIComponent(req.params.memberEmail || '').trim().toLowerCase();
+    const group = await dbGet('SELECT id, createdBy, isDirect FROM chat_groups WHERE id = ?', [groupId]);
+    if (!group || Number(group.isDirect) === 1) {
+      return res.status(404).json({ error: 'Group not found.' });
+    }
+    if (String(group.createdBy || '').toLowerCase() !== myEmail) {
+      return res.status(403).json({ error: 'Only the group admin can remove members.' });
+    }
+    if (!targetEmail || targetEmail === myEmail) {
+      return res.status(400).json({ error: 'Invalid member to remove.' });
+    }
+    await dbRun(
+      'DELETE FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, targetEmail]
+    );
+    const members = await dbAll('SELECT userEmail FROM chat_group_members WHERE groupId = ?', [groupId]);
+    return res.json({
+      ok: true,
+      removed: targetEmail,
+      memberIds: members.map(m => String(m.userEmail).toLowerCase()),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Mark a group or DM as read for the current user
 app.post('/api/social/groups/:groupId/read', async (req, res) => {
   try {

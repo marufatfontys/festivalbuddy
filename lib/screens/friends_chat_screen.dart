@@ -367,9 +367,23 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
                               final checked = selectedEmails.contains(f.email);
                               return CheckboxListTile(
                                 dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                secondary: SizedBox(
+                                  width: 36,
+                                  height: 36,
+                                  child: _buildAvatar(f),
+                                ),
                                 value: checked,
-                                title: Text(f.name),
-                                subtitle: Text(f.username),
+                                title: Text(
+                                  f.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  f.username,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                                 onChanged: (v) {
                                   setDlgState(() {
                                     if (v == true) {
@@ -1497,7 +1511,7 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           ),
                           onPressed: () => _openAddMembersDialog(ctx, group),
-                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                          icon: const Icon(Icons.add_rounded, size: 17),
                           label: const Text('Add', style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                     ],
@@ -1542,21 +1556,35 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                             ? widget.appState.visitorUsername
                             : (friend?.username ?? email);
                         final isMemberAdmin = group.createdBy.toLowerCase() == email;
+                        final rawAvatar = isMe
+                            ? widget.appState.visitorAvatarBase64
+                            : friend?.avatarBase64;
+                        MemoryImage? memberImg;
+                        if (rawAvatar != null && rawAvatar.isNotEmpty) {
+                          try {
+                            memberImg = MemoryImage(base64Decode(rawAvatar));
+                          } catch (_) {}
+                        }
                         return ListTile(
                           dense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                           leading: CircleAvatar(
-                            radius: 18,
+                            radius: 19,
                             backgroundColor: isDark
                                 ? ArcadeStyle.cyan.withValues(alpha: 0.2)
                                 : ArcadeStyle.daylightText,
-                            child: Text(
-                              displayName.isNotEmpty ? displayName[0].toUpperCase() : '?',
-                              style: TextStyle(
-                                color: isDark ? ArcadeStyle.cyan : Colors.white,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                            backgroundImage: memberImg,
+                            child: memberImg == null
+                                ? Text(
+                                    displayName.isNotEmpty
+                                        ? displayName[0].toUpperCase()
+                                        : '?',
+                                    style: TextStyle(
+                                      color: isDark ? ArcadeStyle.cyan : Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  )
+                                : null,
                           ),
                           title: Row(
                             children: [
@@ -1598,13 +1626,50 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                               color: isDark ? Colors.white54 : ArcadeStyle.daylightTextSecondary,
                             ),
                           ),
-                          trailing: (!isMe && friend != null && friend.moodLabel.isNotEmpty)
-                              ? GlowingMoodChip(
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!isMe && friend != null && friend.moodLabel.isNotEmpty)
+                                GlowingMoodChip(
                                   iconKey: friend.moodIcon,
                                   label: friend.moodLabel,
                                   compact: true,
-                                )
-                              : null,
+                                ),
+                              if (isAdmin && !isMe) ...[
+                                const SizedBox(width: 6),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () async {
+                                    await widget.appState.removeMemberFromFriendGroup(
+                                      groupId: group.id,
+                                      memberEmail: email,
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.redAccent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: Colors.redAccent.withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Remove',
+                                      style: TextStyle(
+                                        color: Colors.redAccent,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         );
                       },
                     ),

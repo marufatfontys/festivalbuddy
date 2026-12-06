@@ -129,6 +129,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   bool _showTrendingOnly = false;
   String? _favToastText;
   String? _favToastFestivalId;
+  bool _favToastVisible = false;
   Timer? _favToastTimer;
 
   void _toggleFavoriteWithFeedback(Festival festival) {
@@ -139,13 +140,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
     setState(() {
       _favToastText = wasFav ? 'Removed from favorites' : 'Added to favorites';
       _favToastFestivalId = festival.id;
+      _favToastVisible = true;
     });
     _favToastTimer = Timer(const Duration(seconds: 3), () {
       if (mounted) {
-        setState(() {
-          _favToastText = null;
-          _favToastFestivalId = null;
-        });
+        setState(() => _favToastVisible = false);
       }
     });
   }
@@ -895,65 +894,76 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_favToastText != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Material(
-                        color: isDark
-                            ? const Color(0xFF26213D)
-                            : const Color(0xFFE5E1EE),
-                        borderRadius: BorderRadius.circular(14),
-                        elevation: 6,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _favToastText!,
-                                  style: TextStyle(
-                                    color: isDark
-                                        ? Colors.white
-                                        : ArcadeStyle.daylightText,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              if (_favToastFestivalId != null)
-                                GestureDetector(
-                                  onTap: () {
-                                    final id = _favToastFestivalId!;
-                                    _favToastTimer?.cancel();
-                                    HapticFeedback.selectionClick();
-                                    widget.appState.toggleFavorite(id);
-                                    setState(() {
-                                      _favToastText = null;
-                                      _favToastFestivalId = null;
-                                    });
-                                  },
+                  IgnorePointer(
+                    ignoring: !_favToastVisible,
+                    child: AnimatedSlide(
+                      offset: _favToastVisible ? Offset.zero : const Offset(0, 0.25),
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedOpacity(
+                        opacity: _favToastVisible ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOut,
+                        child: _favToastText == null
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                                child: Material(
+                                  color: isDark
+                                      ? const Color(0xFF26213D)
+                                      : const Color(0xFFE5E1EE),
+                                  borderRadius: BorderRadius.circular(14),
+                                  elevation: 6,
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                                    child: Text(
-                                      'Undo',
-                                      style: TextStyle(
-                                        color: isDark
-                                            ? ArcadeStyle.cyan
-                                            : const Color(0xFF1D4ED8),
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            _favToastText!,
+                                            style: TextStyle(
+                                              color: isDark
+                                                  ? Colors.white
+                                                  : ArcadeStyle.daylightText,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_favToastFestivalId != null)
+                                          GestureDetector(
+                                            onTap: () {
+                                              final id = _favToastFestivalId!;
+                                              _favToastTimer?.cancel();
+                                              HapticFeedback.selectionClick();
+                                              widget.appState.toggleFavorite(id);
+                                              setState(() => _favToastVisible = false);
+                                            },
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                                              child: Text(
+                                                'Undo',
+                                                style: TextStyle(
+                                                  color: isDark
+                                                      ? ArcadeStyle.cyan
+                                                      : const Color(0xFF1D4ED8),
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
+                              ),
                       ),
                     ),
+                  ),
 Row(
                     children: [
                       Expanded(

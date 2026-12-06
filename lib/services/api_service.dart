@@ -1176,6 +1176,27 @@ class ApiService {
     return null;
   }
 
+  static Future<List<String>?> removeChatGroupMember({
+    required String groupId,
+    required String memberEmail,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/members/${Uri.encodeComponent(memberEmail)}',
+      );
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['memberIds'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<bool> markGroupRead(String groupId) async {
     try {
       final uri = Uri.parse(

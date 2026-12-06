@@ -3416,6 +3416,27 @@ class AppState extends ChangeNotifier {
     return false;
   }
 
+  Future<bool> removeMemberFromFriendGroup({
+    required String groupId,
+    required String memberEmail,
+  }) async {
+    final updated = await ApiService.removeChatGroupMember(
+      groupId: groupId,
+      memberEmail: memberEmail,
+    );
+    if (updated != null) {
+      final grp = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+      if (grp != null) {
+        grp.memberIds
+          ..clear()
+          ..addAll(updated);
+        notifyListeners();
+      }
+      return true;
+    }
+    return false;
+  }
+
   Future<bool> leaveFriendGroup(String groupId) async {
     final ok = await ApiService.leaveChatGroup(groupId);
     if (ok) {
