@@ -15,14 +15,13 @@ const String kMapboxAccessToken =
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MapboxOptions.setAccessToken(kMapboxAccessToken);
-  try {
-    await LocalNotificationService.instance.init();
-  } catch (_) {}
   final appState = AppState();
   try {
-    await appState.ready.timeout(const Duration(milliseconds: 350));
+    await appState.ready.timeout(const Duration(milliseconds: 200));
   } catch (_) {}
   runApp(FestivalBuddyApp(appState: appState));
+  // Initialize local notifications asynchronously after first frame
+  LocalNotificationService.instance.init().catchError((_) {});
 }
 
 class FestivalBuddyApp extends StatefulWidget {

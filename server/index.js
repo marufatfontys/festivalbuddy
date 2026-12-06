@@ -3403,10 +3403,17 @@ app.post('/api/auth/google', async (req, res) => {
       ? info.picture
       : null;
 
+    let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
+    const existingVisitorBefore = await dbGet(
+      'SELECT email, name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
+    );
+
+    // Only download Google avatar if the user doesn't already have one (short 1.5s cap so login stays snappy)
     let fetchedAvatarBase64 = null;
-    if (pictureUrl) {
+    if (pictureUrl && !existingVisitorBefore?.avatarBase64) {
       try {
-        const picRes = await fetch(pictureUrl, { signal: AbortSignal.timeout(5000) });
+        const picRes = await fetch(pictureUrl, { signal: AbortSignal.timeout(1500) });
         if (picRes.ok) {
           const buf = Buffer.from(await picRes.arrayBuffer());
           if (buf.length > 0 && buf.length < 1024 * 1024) {
@@ -3416,7 +3423,6 @@ app.post('/api/auth/google', async (req, res) => {
       } catch (_) {}
     }
 
-    let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
     const nowIso = new Date().toISOString();
 
     if (!user) {

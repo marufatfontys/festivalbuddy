@@ -91,8 +91,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   // Organizer Sign-in & KVK + Govt ID Verification fields
   static const String _googleIosClientId =
       '999543167097-j76lfn6kirc5hjgr4mocgs5gm9shpi3v.apps.googleusercontent.com';
+  bool _isGoogleLoading = false;
 
   Future<void> _handleGoogleSignIn(AppState appState, {required bool isOrg}) async {
+    if (_isGoogleLoading) return;
     if (kIsWeb) {
       setState(() {
         _authError = 'Google Sign-In is enabled on iOS & Android mobile apps.';
@@ -100,6 +102,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       return;
     }
     setState(() {
+      _isGoogleLoading = true;
       _authError = null;
       _authSuccessMessage = null;
     });
@@ -147,6 +150,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _authError = 'Google Sign-In error: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isGoogleLoading = false);
       }
     }
   }
@@ -1128,7 +1135,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 220),
             child: InkWell(
-              onTap: onGoogle,
+              onTap: _isGoogleLoading ? null : onGoogle,
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 width: double.infinity,
@@ -1143,18 +1150,38 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.g_mobiledata_rounded, color: accent, size: 26),
-                    const SizedBox(width: 4),
-                    Text(
-                      'GOOGLE',
-                      style: ArcadeStyle.pixel(
-                        fontSize: 8.5,
-                        color: btnText,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
+                  children: _isGoogleLoading
+                      ? [
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: accent,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'SIGNING IN...',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 8.5,
+                              color: btnText,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ]
+                      : [
+                          Icon(Icons.g_mobiledata_rounded, color: accent, size: 26),
+                          const SizedBox(width: 4),
+                          Text(
+                            'GOOGLE',
+                            style: ArcadeStyle.pixel(
+                              fontSize: 8.5,
+                              color: btnText,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
                 ),
               ),
             ),

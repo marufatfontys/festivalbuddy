@@ -189,13 +189,18 @@ class AppState extends ChangeNotifier {
   }
 
   /// Pulls fresh festival, organizer, visitor, and announcement records from SQLite backend concurrently
+  bool _isRefreshingFromBackend = false;
+
   Future<void> refreshFromBackend() async {
+    if (_isRefreshingFromBackend) return;
+    _isRefreshingFromBackend = true;
     try {
+      final needAdminQueues = kIsWeb || isAdminAuthenticated || isOrganizerAuthenticated;
       final results = await Future.wait([
         ApiService.fetchFestivals(),
         ApiService.fetchAnnouncements(),
-        ApiService.fetchOrganizers(),
-        ApiService.fetchVisitors(),
+        needAdminQueues ? ApiService.fetchOrganizers() : Future.value(const <Map<String, dynamic>>[]),
+        needAdminQueues ? ApiService.fetchVisitors() : Future.value(const <Map<String, dynamic>>[]),
       ]);
 
       final onlineFestivals = results[0] as List<Festival>;
@@ -366,15 +371,20 @@ class AppState extends ChangeNotifier {
         final activeToken = authSessionToken;
         final activeScope = _accountScopeKey();
 
-        final fetchedTickets = !ticketMutatedRecently
-            ? await ApiService.fetchTickets(
-                allScope: isAdminAuthenticated,
-                organizerScope: isOrganizerAuthenticated,
-              )
-            : null;
-        final fetchedProfile = (isVisitorAuthenticated && !profileMutatedRecently)
-            ? await ApiService.fetchVisitorProfile()
-            : null;
+        final authResults = await Future.wait<dynamic>([
+          !ticketMutatedRecently
+              ? ApiService.fetchTickets(
+                  allScope: isAdminAuthenticated,
+                  organizerScope: isOrganizerAuthenticated,
+                )
+              : Future.value(null),
+          (isVisitorAuthenticated && !profileMutatedRecently)
+              ? ApiService.fetchVisitorProfile()
+              : Future.value(null),
+          refreshSocialState(),
+        ]);
+        final fetchedTickets = authResults[0] as List<UserTicket>?;
+        final fetchedProfile = authResults[1] as Map<String, dynamic>?;
 
         // Abort applying results if the user switched accounts or signed out while awaiting
         if (authSessionToken == activeToken && _accountScopeKey() == activeScope) {
@@ -415,11 +425,12 @@ class AppState extends ChangeNotifier {
             await _saveAccountScopedLocalState();
           }
         }
-        await refreshSocialState();
       }
 
       notifyListeners();
-    } catch (_) {}
+    } catch (_) {} finally {
+      _isRefreshingFromBackend = false;
+    }
   }
 
   String _accountScopeKey([String? emailOverride]) =>
