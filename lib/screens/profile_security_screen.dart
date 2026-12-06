@@ -137,13 +137,12 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           method: 'Google',
           email: res.email ?? account.email,
           name: res.name ?? account.displayName ?? 'Festival Visitor',
+          username: res.username,
+          avatarBase64: res.avatarBase64,
+          moodIcon: res.moodIcon,
+          moodLabel: res.moodLabel,
+          skipBackendRegister: true,
         );
-        if (res.avatarBase64 != null &&
-            res.avatarBase64!.isNotEmpty &&
-            (appState.visitorAvatarBase64 == null ||
-                appState.visitorAvatarBase64!.isEmpty)) {
-          appState.setVisitorAvatar(res.avatarBase64);
-        }
       }
     } catch (e) {
       if (mounted) {

@@ -333,6 +333,12 @@ async function ensureDbInitialized() {
       try {
         await dbRun('ALTER TABLE visitor_accounts ADD COLUMN avatarBase64 TEXT');
       } catch (_) {}
+      try {
+        await dbRun("ALTER TABLE visitor_accounts ADD COLUMN moodIcon TEXT DEFAULT ''");
+      } catch (_) {}
+      try {
+        await dbRun("ALTER TABLE visitor_accounts ADD COLUMN moodLabel TEXT DEFAULT ''");
+      } catch (_) {}
 
       // 2. Approved Organizer Accounts Database
       await dbRun(`
@@ -621,6 +627,9 @@ async function ensureDbInitialized() {
           createdAt TEXT NOT NULL
         )
       `);
+      try {
+        await dbRun('ALTER TABLE chat_groups ADD COLUMN allowMembersToAdd INTEGER DEFAULT 1');
+      } catch (_) {}
       await dbRun(`
         CREATE TABLE IF NOT EXISTS chat_group_members (
           groupId TEXT NOT NULL,
@@ -3155,13 +3164,11 @@ app.post('/api/auth/register', async (req, res) => {
     );
 
     const displayName =
-      typeof name === 'string' && name.trim()
-        ? name.trim()
-        : normalizedEmail.split('@')[0];
+      typeof name === 'string' && name.trim() ? name.trim() : '';
 
     await dbRun(
       `INSERT OR REPLACE INTO visitor_accounts (email, name, username, authMethod, phone, address)
-       VALUES (?, ?, ?, 'Email & Password (Argon2id)', '+31 6 0000 0000', 'Netherlands')`,
+       VALUES (?, ?, ?, 'Email & Password (Argon2id)', '', '')`,
       [normalizedEmail, displayName, `@${normalizedUsername}`]
     );
 
@@ -3372,6 +3379,7 @@ const ALLOWED_GOOGLE_CLIENT_IDS = new Set([
 
 app.post('/api/auth/google', async (req, res) => {
   try {
+    await ensureDbInitialized();
     const idToken = String(req.body?.idToken || '').trim();
     if (!idToken) {
       return res.status(400).json({ error: 'Google ID token is required.' });
@@ -3381,7 +3389,8 @@ app.post('/api/auth/google', async (req, res) => {
       { signal: AbortSignal.timeout(10000) }
     );
     const info = await verifyRes.json().catch(() => ({}));
-    if (!verifyRes.ok || !info.email || info.email_verified !== 'true') {
+    const emailVerified = info.email_verified === 'true' || info.email_verified === true;
+    if (!verifyRes.ok || !info.email || !emailVerified) {
       return res.status(401).json({ error: 'Invalid or unverified Google token.' });
     }
     if (!ALLOWED_GOOGLE_CLIENT_IDS.has(String(info.aud || ''))) {
@@ -3408,30 +3417,65 @@ app.post('/api/auth/google', async (req, res) => {
     }
 
     let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
+    const nowIso = new Date().toISOString();
 
     if (!user) {
-      const baseHandle = email.split('@')[0].replace(/[^a-z0-9_]/g, '_').slice(0, 20) || 'buddy';
-      const suffix = Math.floor(1000 + Math.random() * 9000);
-      const username = `${baseHandle}_${suffix}`;
-      const randomPassHash = await argon2.hash(randomBytes(24).toString('hex'), { type: argon2.argon2id });
-      const nowIso = new Date().toISOString();
-      await dbRun(
-        `INSERT INTO auth_users (email, username, password_hash, role, status, created_at)
-         VALUES (?, ?, ?, 'visitor', 'active', ?)`,
-        [email, username, randomPassHash, nowIso]
+      const userId = randomUUID();
+      const baseHandle = email
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 20) || 'buddy';
+      let username = `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const taken = await dbGet(
+          'SELECT 1 FROM auth_users WHERE LOWER(username) = LOWER(?)',
+          [username]
+        );
+        if (!taken) break;
+        username = `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+      const randomPassHash = await argon2.hash(
+        randomBytes(24).toString('hex'),
+        ARGON2_OPTIONS
       );
-      user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
       await dbRun(
-        `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, createdAt)
-         VALUES (?, ?, ?, 'Google', '', '', ?, ?)`,
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status, created_at)
+         VALUES (?, ?, ?, ?, 'visitor', 'active', ?)`,
+        [userId, email, username, randomPassHash, nowIso]
+      );
+      user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [userId]);
+      await dbRun(
+        `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt)
+         VALUES (?, ?, ?, 'Google', '', '', ?, '', '', ?)`,
         [email, displayName, `@${username}`, fetchedAvatarBase64, nowIso]
       );
-    } else if (fetchedAvatarBase64) {
+    } else {
+      // Repair any legacy/partial row missing a UUID id
+      if (!user.id || String(user.id).trim() === '') {
+        const repairedId = randomUUID();
+        await dbRun(
+          'UPDATE auth_users SET id = ? WHERE LOWER(email) = LOWER(?)',
+          [repairedId, email]
+        );
+        user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [repairedId]);
+      }
+      if (user.status !== 'active') {
+        return res.status(403).json({ error: 'This account is currently disabled.' });
+      }
       const existingVisitor = await dbGet(
-        'SELECT avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+        'SELECT email, name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
         [email]
       );
-      if (existingVisitor && !existingVisitor.avatarBase64) {
+      if (!existingVisitor) {
+        await dbRun(
+          `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt)
+           VALUES (?, ?, ?, 'Google', '', '', ?, '', '', ?)`,
+          [email, displayName, user.username ? `@${user.username}` : '@visitor', fetchedAvatarBase64, nowIso]
+        );
+      } else if (fetchedAvatarBase64 && !existingVisitor.avatarBase64) {
         await dbRun(
           'UPDATE visitor_accounts SET avatarBase64 = ? WHERE LOWER(email) = LOWER(?)',
           [fetchedAvatarBase64, email]
@@ -3440,7 +3484,7 @@ app.post('/api/auth/google', async (req, res) => {
     }
 
     const visitorRow = await dbGet(
-      'SELECT avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      'SELECT name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
       [email]
     );
     const token = await issueAuthSession(req, user.id);
@@ -3449,14 +3493,17 @@ app.post('/api/auth/google', async (req, res) => {
       user: {
         id: user.id,
         email: user.email,
-        username: user.username,
-        name: displayName,
+        username: visitorRow?.username || (user.username ? `@${user.username}` : ''),
+        name: (visitorRow?.name && visitorRow.name.trim()) ? visitorRow.name.trim() : displayName,
         avatarBase64: visitorRow?.avatarBase64 || fetchedAvatarBase64 || null,
+        moodIcon: visitorRow?.moodIcon || '',
+        moodLabel: visitorRow?.moodLabel || '',
         role: user.role,
         status: user.status,
       },
     });
   } catch (err) {
+    console.error('[POST /api/auth/google] error:', err);
     return res.status(500).json({ error: err.message });
   }
 });

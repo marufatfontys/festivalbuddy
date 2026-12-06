@@ -457,7 +457,10 @@ class AppState extends ChangeNotifier {
   Future<void> _loadAccountScopedLocalState(String scopeKey) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      visitorAvatarBase64 = prefs.getString('saved_avatar_$scopeKey');
+      final savedAvatar = prefs.getString('saved_avatar_$scopeKey');
+      if (savedAvatar != null && savedAvatar.isNotEmpty) {
+        visitorAvatarBase64 = savedAvatar;
+      }
 
       final profileJson = prefs.getString('saved_profile_$scopeKey');
       if (profileJson != null && profileJson.isNotEmpty) {
@@ -2428,6 +2431,10 @@ class AppState extends ChangeNotifier {
     required String method,
     String? email,
     String? name,
+    String? username,
+    String? avatarBase64,
+    String? moodIcon,
+    String? moodLabel,
     bool skipBackendRegister = false,
   }) {
     final targetEmail = (email != null && email.trim().isNotEmpty)
@@ -2452,10 +2459,20 @@ class AppState extends ChangeNotifier {
     } else if (method != 'Google' && method != 'Apple ID') {
       visitorName = '';
     }
-    if (visitorUsername.trim().isEmpty) {
+    if (username != null && username.trim().isNotEmpty) {
+      final cleanU = username.trim();
+      visitorUsername = cleanU.startsWith('@') ? cleanU : '@$cleanU';
+    } else if (visitorUsername.trim().isEmpty) {
       visitorUsername = _generateUniqueAvailableUsername(
         name != null && name.trim().isNotEmpty ? name : visitorEmail,
       );
+    }
+    if (avatarBase64 != null && avatarBase64.trim().isNotEmpty) {
+      visitorAvatarBase64 = avatarBase64.trim();
+    }
+    if (moodLabel != null && moodLabel.trim().isNotEmpty) {
+      visitorMoodIcon = (moodIcon ?? '').trim();
+      visitorMoodLabel = moodLabel.trim();
     }
     _activeRole = UserRole.visitor;
     _currentUserEmail = visitorEmail;
@@ -2490,6 +2507,9 @@ class AppState extends ChangeNotifier {
       severity: 'INFO',
     );
     _savePersistedState();
+    if (avatarBase64 != null && avatarBase64.trim().isNotEmpty) {
+      _saveAccountScopedLocalState();
+    }
     notifyListeners();
     if (switchedAccount) {
       _loadAccountScopedLocalState(visitorEmail).then((_) {
