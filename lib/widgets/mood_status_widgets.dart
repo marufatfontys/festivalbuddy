@@ -78,19 +78,22 @@ class GlowingMoodIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final c = color ?? MoodCatalog.colorFor(iconId);
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: c.withValues(alpha: 0.42),
-            blurRadius: size * 0.45,
-          ),
-        ],
-      ),
+      decoration: isDark
+          ? BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: c.withValues(alpha: 0.42),
+                  blurRadius: size * 0.45,
+                ),
+              ],
+            )
+          : null,
       child: CustomPaint(
         painter: _GlowingMoodPainter(iconId: iconId, color: c),
       ),
