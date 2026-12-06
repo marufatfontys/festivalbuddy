@@ -1696,7 +1696,10 @@ Row(
 
         // Scrollable Feed of Flashy Visual Festival Cards
         ...filteredFestivals.map(
-          (fest) => _buildVisualFestivalThumbnailCard(context, fest),
+          (fest) => KeyedSubtree(
+            key: ValueKey(fest.id),
+            child: _buildVisualFestivalThumbnailCard(context, fest),
+          ),
         ),
 
         const SizedBox(height: 16),

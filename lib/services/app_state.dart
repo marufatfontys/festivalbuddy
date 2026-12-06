@@ -120,18 +120,24 @@ class AppState extends ChangeNotifier {
       authSessionToken = prefs.getString('saved_auth_session_token');
       _syncApiAuthToken();
 
-      // 2. Restore Newly User-Created Festivals (fest_custom_*)
+      // 2. Restore Newly User-Created Festivals (fest_custom_*) in exact saved order
       final savedCustomFestivalsJson = prefs.getString('saved_custom_festivals');
       if (savedCustomFestivalsJson != null) {
         final List<dynamic> decoded = jsonDecode(savedCustomFestivalsJson) as List<dynamic>;
+        final restored = <Festival>[];
         for (final item in decoded) {
           try {
             final f = Festival.fromJson(item as Map<String, dynamic>);
             // Allow newly user-created festivals while preventing old pre-seeded festivals
-            if (f.id.startsWith('fest_custom_') && !_festivals.any((existing) => existing.id == f.id)) {
-              _festivals.insert(0, f);
+            if (f.id.startsWith('fest_custom_') &&
+                !_festivals.any((existing) => existing.id == f.id) &&
+                !restored.any((existing) => existing.id == f.id)) {
+              restored.add(f);
             }
           } catch (_) {}
+        }
+        if (restored.isNotEmpty) {
+          _festivals.insertAll(0, restored);
         }
       }
 
