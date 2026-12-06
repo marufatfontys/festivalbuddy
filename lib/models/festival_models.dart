@@ -885,6 +885,8 @@ class BuddyFriend {
     required this.statusText,
     this.email = '',
     this.avatarBase64,
+    this.moodIcon = '',
+    this.moodLabel = '',
     this.isAddedFriend = true,
     this.isLocationLive = false,
     this.sharedLocation,
@@ -899,6 +901,8 @@ class BuddyFriend {
   final String id;
   final String email;
   final String name;
+  final String moodIcon;
+  final String moodLabel;
   final String username;
   final String? avatarBase64;
   final Color avatarColor;
@@ -942,6 +946,8 @@ class BuddyFriend {
       name: name.isNotEmpty ? name : email.split('@').first,
       username: rawUsername.startsWith('@') ? rawUsername : '@$rawUsername',
       avatarBase64: json['avatarBase64'] as String?,
+      moodIcon: (json['moodIcon'] as String? ?? '').trim(),
+      moodLabel: (json['moodLabel'] as String? ?? '').trim(),
       avatarColor: color,
       statusText: isLive ? 'Sharing live location' : 'Connected via QR',
       isAddedFriend: true,
@@ -1034,6 +1040,8 @@ class FriendGroup {
     required this.messages,
     this.isDirect = false,
     this.otherUserEmail,
+    this.createdBy = '',
+    this.allowMembersToAdd = true,
     this.lastMessageText,
     this.lastMessageSender,
     this.lastMessageIsMe = false,
@@ -1047,6 +1055,8 @@ class FriendGroup {
   final List<ChatMessage> messages;
   final bool isDirect;
   final String? otherUserEmail;
+  final String createdBy;
+  bool allowMembersToAdd;
   final String? lastMessageText;
   final String? lastMessageSender;
   final bool lastMessageIsMe;
@@ -1067,6 +1077,10 @@ class FriendGroup {
       messages: List<ChatMessage>.from(existingMessages),
       isDirect: json['isDirect'] == true || json['isDirect'] == 1,
       otherUserEmail: json['otherUserEmail'] as String?,
+      createdBy: (json['createdBy'] as String? ?? '').trim().toLowerCase(),
+      allowMembersToAdd: json['allowMembersToAdd'] == null
+          ? true
+          : (json['allowMembersToAdd'] == true || json['allowMembersToAdd'] == 1),
       lastMessageText: json['lastMessageText'] as String?,
       lastMessageSender: json['lastMessageSender'] as String?,
       lastMessageIsMe: json['lastMessageIsMe'] == true,

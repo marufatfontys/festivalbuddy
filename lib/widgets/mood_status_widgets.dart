@@ -55,7 +55,31 @@ class MoodCatalog {
     return MoodIconId.happy;
   }
 
-  static Color colorFor(MoodIconId id) {
+  static Color colorFor(MoodIconId id, {bool isDark = true}) {
+    if (!isDark) {
+      switch (id) {
+        case MoodIconId.thrilled:
+          return const Color(0xFFB45309); // Deep Amber
+        case MoodIconId.happy:
+          return const Color(0xFF047857); // Deep Emerald
+        case MoodIconId.sad:
+          return const Color(0xFF1D4ED8); // Royal Blue
+        case MoodIconId.confused:
+          return const Color(0xFF6D28D9); // Deep Violet
+        case MoodIconId.drunk:
+          return const Color(0xFFB52B82); // Brand Magenta
+        case MoodIconId.hyped:
+          return const Color(0xFFC2410C); // Burnt Orange
+        case MoodIconId.chill:
+          return const Color(0xFF0369A1); // Deep Ocean
+        case MoodIconId.music:
+          return const Color(0xFF0F766E); // Deep Teal
+        case MoodIconId.fire:
+          return const Color(0xFFB91C1C); // Crimson Red
+        case MoodIconId.star:
+          return const Color(0xFFA16207); // Rich Gold
+      }
+    }
     for (final p in customIcons) {
       if (p.id == id) return p.color;
     }
@@ -79,7 +103,7 @@ class GlowingMoodIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final c = color ?? MoodCatalog.colorFor(iconId);
+    final c = color ?? MoodCatalog.colorFor(iconId, isDark: isDark);
     return Container(
       width: size,
       height: size,
@@ -120,18 +144,18 @@ class GlowingMoodChip extends StatelessWidget {
     if (label.trim().isEmpty) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final id = MoodCatalog.iconFromKey(iconKey);
-    final c = MoodCatalog.colorFor(id);
+    final c = MoodCatalog.colorFor(id, isDark: isDark);
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 7 : 9,
         vertical: compact ? 2.5 : 4,
       ),
       decoration: BoxDecoration(
-        color: c.withValues(alpha: isDark ? 0.16 : 0.13),
+        color: isDark ? c.withValues(alpha: 0.16) : Colors.white,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: c.withValues(alpha: isDark ? 0.65 : 0.55),
-          width: 1,
+          color: c.withValues(alpha: isDark ? 0.65 : 0.70),
+          width: 1.1,
         ),
         boxShadow: isDark
             ? [BoxShadow(color: c.withValues(alpha: 0.22), blurRadius: 8)]
@@ -232,6 +256,7 @@ Future<void> showMoodPickerDialog(
                   children: MoodCatalog.presets.map((preset) {
                     final isActive = appState.visitorMoodLabel == preset.label &&
                         appState.visitorMoodIcon == preset.id.name;
+                    final chipColor = MoodCatalog.colorFor(preset.id, isDark: isDark);
                     return InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () {
@@ -247,10 +272,14 @@ Future<void> showMoodPickerDialog(
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: preset.color.withValues(alpha: isActive ? 0.25 : 0.12),
+                          color: isDark
+                              ? chipColor.withValues(alpha: isActive ? 0.25 : 0.12)
+                              : (isActive
+                                  ? chipColor.withValues(alpha: 0.14)
+                                  : ArcadeStyle.daylightBackground),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: preset.color.withValues(alpha: isActive ? 1.0 : 0.5),
+                            color: chipColor.withValues(alpha: isActive ? 1.0 : 0.55),
                             width: isActive ? 1.6 : 1.1,
                           ),
                         ),
@@ -260,7 +289,7 @@ Future<void> showMoodPickerDialog(
                             GlowingMoodIcon(
                               iconId: preset.id,
                               size: 18,
-                              color: preset.color,
+                              color: chipColor,
                             ),
                             const SizedBox(width: 7),
                             Text(

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 import 'festival_detail_screen.dart';
@@ -125,6 +127,28 @@ class _MainShellScreenState extends State<MainShellScreen> {
   String? _selectedGenreFilter;
   bool _showFavoritesOnly = false;
   bool _showTrendingOnly = false;
+  String? _favToastText;
+  String? _favToastFestivalId;
+  Timer? _favToastTimer;
+
+  void _toggleFavoriteWithFeedback(Festival festival) {
+    HapticFeedback.selectionClick();
+    final wasFav = widget.appState.isFavorite(festival.id);
+    widget.appState.toggleFavorite(festival.id);
+    _favToastTimer?.cancel();
+    setState(() {
+      _favToastText = wasFav ? 'Removed from favorites' : 'Added to favorites';
+      _favToastFestivalId = festival.id;
+    });
+    _favToastTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) {
+        setState(() {
+          _favToastText = null;
+          _favToastFestivalId = null;
+        });
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -871,6 +895,65 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_favToastText != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Material(
+                        color: isDark
+                            ? const Color(0xFF26213D)
+                            : const Color(0xFFE5E1EE),
+                        borderRadius: BorderRadius.circular(14),
+                        elevation: 6,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _favToastText!,
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? Colors.white
+                                        : ArcadeStyle.daylightText,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (_favToastFestivalId != null)
+                                GestureDetector(
+                                  onTap: () {
+                                    final id = _favToastFestivalId!;
+                                    _favToastTimer?.cancel();
+                                    HapticFeedback.selectionClick();
+                                    widget.appState.toggleFavorite(id);
+                                    setState(() {
+                                      _favToastText = null;
+                                      _favToastFestivalId = null;
+                                    });
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                                    child: Text(
+                                      'Undo',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? ArcadeStyle.cyan
+                                            : const Color(0xFF1D4ED8),
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
 Row(
                     children: [
                       Expanded(
@@ -1931,9 +2014,9 @@ Row(
                 ),
                 const SizedBox(width: 8),
                 GestureDetector(
-                  onTap: () => widget.appState.toggleFavorite(festival.id),
+                  onTap: () => _toggleFavoriteWithFeedback(festival),
                   child: Container(
-                    padding: EdgeInsets.all(isDark ? 2 : 6),
+                    padding: EdgeInsets.all(isDark ? 3 : 6),
                     decoration: isDark
                         ? null
                         : BoxDecoration(
@@ -1949,7 +2032,7 @@ Row(
                           : (isFav
                               ? ArcadeStyle.daylightMagenta
                               : ArcadeStyle.daylightTextSecondary),
-                      size: isDark ? 20 : 18,
+                      size: 24,
                       shadows: isDark
                           ? const [
                               Shadow(color: Color(0xFFFF04AD), blurRadius: 6),

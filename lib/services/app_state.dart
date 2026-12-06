@@ -3135,6 +3135,14 @@ class AppState extends ChangeNotifier {
   void updateVisitorMood({required String iconKey, required String label}) {
     visitorMoodIcon = iconKey.trim();
     visitorMoodLabel = label.trim();
+    if (isVisitorAuthenticated &&
+        authSessionToken != null &&
+        authSessionToken!.isNotEmpty) {
+      ApiService.updateVisitorProfile(
+        moodIcon: visitorMoodIcon,
+        moodLabel: visitorMoodLabel,
+      );
+    }
     _savePersistedState();
     notifyListeners();
   }
@@ -3354,17 +3362,58 @@ class AppState extends ChangeNotifier {
   Future<FriendGroup?> createFriendGroup({
     required String groupName,
     required List<String> memberIds,
+    bool allowMembersToAdd = true,
   }) async {
     final cleanName = sanitizeAndValidateInput(groupName, maxLength: 50);
     if (cleanName.isEmpty) return null;
     final group = await ApiService.createChatGroup(
       name: cleanName,
       memberEmails: memberIds,
+      allowMembersToAdd: allowMembersToAdd,
     );
     if (group == null) return null;
     _friendGroups.insert(0, group);
     notifyListeners();
     return group;
+  }
+
+  Future<bool> updateGroupAllowMembersToAdd({
+    required String groupId,
+    required bool allow,
+  }) async {
+    final ok = await ApiService.updateChatGroupSettings(
+      groupId: groupId,
+      allowMembersToAdd: allow,
+    );
+    if (ok) {
+      final grp = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+      if (grp != null) {
+        grp.allowMembersToAdd = allow;
+        notifyListeners();
+      }
+    }
+    return ok;
+  }
+
+  Future<bool> addMembersToFriendGroup({
+    required String groupId,
+    required List<String> memberEmails,
+  }) async {
+    final updated = await ApiService.addChatGroupMembers(
+      groupId: groupId,
+      memberEmails: memberEmails,
+    );
+    if (updated != null) {
+      final grp = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+      if (grp != null) {
+        grp.memberIds
+          ..clear()
+          ..addAll(updated);
+        notifyListeners();
+      }
+      return true;
+    }
+    return false;
   }
 
   Future<bool> leaveFriendGroup(String groupId) async {

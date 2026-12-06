@@ -953,6 +953,8 @@ class ApiService {
     String? address,
     bool includeAvatar = false,
     String? avatarBase64,
+    String? moodIcon,
+    String? moodLabel,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/visitors/profile');
@@ -961,6 +963,8 @@ class ApiService {
         'phone': ?phone,
         'address': ?address,
         if (includeAvatar) 'avatarBase64': avatarBase64,
+        'moodIcon': ?moodIcon,
+        'moodLabel': ?moodLabel,
       };
       final response = await http
           .put(
@@ -1103,6 +1107,7 @@ class ApiService {
   static Future<FriendGroup?> createChatGroup({
     required String name,
     required List<String> memberEmails,
+    bool allowMembersToAdd = true,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/social/groups');
@@ -1110,12 +1115,62 @@ class ApiService {
           .post(
             uri,
             headers: _headers(json: true),
-            body: jsonEncode({'name': name, 'memberEmails': memberEmails}),
+            body: jsonEncode({
+              'name': name,
+              'memberEmails': memberEmails,
+              'allowMembersToAdd': allowMembersToAdd,
+            }),
           )
           .timeout(const Duration(seconds: 10));
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         return FriendGroup.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> updateChatGroupSettings({
+    required String groupId,
+    required bool allowMembersToAdd,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/settings',
+      );
+      final response = await http
+          .patch(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'allowMembersToAdd': allowMembersToAdd}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<String>?> addChatGroupMembers({
+    required String groupId,
+    required List<String> memberEmails,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/members',
+      );
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'memberEmails': memberEmails}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['memberIds'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList();
       }
     } catch (_) {}
     return null;

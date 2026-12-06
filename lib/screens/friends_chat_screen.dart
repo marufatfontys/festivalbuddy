@@ -299,79 +299,122 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
     }
 
     final nameCtrl = TextEditingController();
+    final searchCtrl = TextEditingController();
     final selectedEmails = <String>{};
+    bool allowMembersToAdd = true;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('Create Festival Group'),
-          content: SizedBox(
-            width: 340,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Group Name',
-                    hintText: 'e.g. Mainstage Crew',
+        builder: (ctx, setDlgState) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final visibleFriends = q.isEmpty
+              ? friends
+              : friends.where((f) {
+                  return f.name.toLowerCase().contains(q) ||
+                      f.username.toLowerCase().contains(q);
+                }).toList();
+          return AlertDialog(
+            title: const Text('Create Festival Group'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Group Name',
+                      hintText: 'e.g. Mainstage Crew',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: friends.map((f) {
-                      final checked = selectedEmails.contains(f.email);
-                      return CheckboxListTile(
-                        dense: true,
-                        value: checked,
-                        title: Text(f.name),
-                        subtitle: Text(f.username),
-                        onChanged: (v) {
-                          setDlgState(() {
-                            if (v == true) {
-                              selectedEmails.add(f.email);
-                            } else {
-                              selectedEmails.remove(f.email);
-                            }
-                          });
-                        },
-                      );
-                    }).toList(),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Allow members to add people',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    value: allowMembersToAdd,
+                    onChanged: (v) => setDlgState(() => allowMembersToAdd = v),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: searchCtrl,
+                    onChanged: (_) => setDlgState(() {}),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      hintText: 'Search friends by name or @username',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: visibleFriends.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Text(
+                              'No matching friends',
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          )
+                        : ListView(
+                            shrinkWrap: true,
+                            children: visibleFriends.map((f) {
+                              final checked = selectedEmails.contains(f.email);
+                              return CheckboxListTile(
+                                dense: true,
+                                value: checked,
+                                title: Text(f.name),
+                                subtitle: Text(f.username),
+                                onChanged: (v) {
+                                  setDlgState(() {
+                                    if (v == true) {
+                                      selectedEmails.add(f.email);
+                                    } else {
+                                      selectedEmails.remove(f.email);
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameCtrl.text.trim();
-                if (name.isEmpty || selectedEmails.isEmpty) return;
-                final created = await widget.appState.createFriendGroup(
-                  groupName: name,
-                  memberIds: selectedEmails.toList(),
-                );
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx);
-                if (created != null && mounted) {
-                  _openChatRoom(created);
-                }
-              },
-              child: const Text('Create'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final name = nameCtrl.text.trim();
+                  if (name.isEmpty || selectedEmails.isEmpty) return;
+                  final created = await widget.appState.createFriendGroup(
+                    groupName: name,
+                    memberIds: selectedEmails.toList(),
+                    allowMembersToAdd: allowMembersToAdd,
+                  );
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (created != null && mounted) {
+                    _openChatRoom(created);
+                  }
+                },
+                child: const Text('Create'),
+              ),
+            ],
+          );
+        },
       ),
     );
     nameCtrl.dispose();
+    searchCtrl.dispose();
   }
 
   Widget _buildAvatar(BuddyFriend friend) {
@@ -384,13 +427,16 @@ class _FriendsChatScreenState extends State<FriendsChatScreen> {
         );
       } catch (_) {}
     }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return CircleAvatar(
       radius: 22,
-      backgroundColor: friend.avatarColor.withValues(alpha: 0.2),
+      backgroundColor: isDark
+          ? friend.avatarColor.withValues(alpha: 0.2)
+          : ArcadeStyle.daylightText,
       child: Text(
         friend.name.isNotEmpty ? friend.name[0].toUpperCase() : '?',
         style: TextStyle(
-          color: friend.avatarColor,
+          color: isDark ? friend.avatarColor : Colors.white,
           fontWeight: FontWeight.w900,
           fontSize: 18,
         ),
@@ -1392,6 +1438,280 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
     });
   }
 
+  Future<void> _openGroupMembersSheet(BuildContext context) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final myEmail = (widget.appState.currentUserEmail ?? widget.appState.visitorEmail)
+        .trim()
+        .toLowerCase();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(
+          color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightMagenta,
+          width: 1.5,
+        ),
+      ),
+      builder: (ctx) => AnimatedBuilder(
+        animation: widget.appState,
+        builder: (ctx, _) {
+          final group = widget.appState.friendGroups
+              .where((g) => g.id == widget.groupId)
+              .firstOrNull;
+          if (group == null) return const SizedBox.shrink();
+
+          final isAdmin = group.createdBy.isNotEmpty &&
+              group.createdBy.toLowerCase() == myEmail;
+          final canAdd = isAdmin || group.allowMembersToAdd;
+          final friendsByEmail = {
+            for (final f in widget.appState.myFriends) f.email.toLowerCase(): f,
+          };
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${group.name} • ${group.memberIds.length} Members',
+                          style: ArcadeStyle.pixel(
+                            fontSize: 12.5,
+                            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightText,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      if (canAdd)
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ArcadeStyle.adaptiveCtaYellow(ctx),
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          ),
+                          onPressed: () => _openAddMembersDialog(ctx, group),
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                          label: const Text('Add', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                    ],
+                  ),
+                  if (isAdmin) ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Allow members to add people in this group',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                        ),
+                      ),
+                      value: group.allowMembersToAdd,
+                      onChanged: (v) async {
+                        await widget.appState.updateGroupAllowMembersToAdd(
+                          groupId: group.id,
+                          allow: v,
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: group.memberIds.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (ctx, i) {
+                        final email = group.memberIds[i].toLowerCase();
+                        final isMe = email == myEmail;
+                        final friend = friendsByEmail[email];
+                        final displayName = isMe
+                            ? '${widget.appState.visitorName} (You)'
+                            : (friend?.name ?? email.split('@').first);
+                        final sub = isMe
+                            ? widget.appState.visitorUsername
+                            : (friend?.username ?? email);
+                        final isMemberAdmin = group.createdBy.toLowerCase() == email;
+                        return ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                          leading: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: isDark
+                                ? ArcadeStyle.cyan.withValues(alpha: 0.2)
+                                : ArcadeStyle.daylightText,
+                            child: Text(
+                              displayName.isNotEmpty ? displayName[0].toUpperCase() : '?',
+                              style: TextStyle(
+                                color: isDark ? ArcadeStyle.cyan : Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  displayName,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              if (isMemberAdmin) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: ArcadeStyle.adaptiveCtaYellow(ctx).withValues(alpha: 0.22),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'Admin',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark ? ArcadeStyle.yellow : const Color(0xFFA16207),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Text(
+                            sub,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDark ? Colors.white54 : ArcadeStyle.daylightTextSecondary,
+                            ),
+                          ),
+                          trailing: (!isMe && friend != null && friend.moodLabel.isNotEmpty)
+                              ? GlowingMoodChip(
+                                  iconKey: friend.moodIcon,
+                                  label: friend.moodLabel,
+                                  compact: true,
+                                )
+                              : null,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openAddMembersDialog(BuildContext context, FriendGroup group) async {
+    final existing = group.memberIds.map((e) => e.toLowerCase()).toSet();
+    final available = widget.appState.myFriends
+        .where((f) => !existing.contains(f.email.toLowerCase()))
+        .toList();
+    if (available.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('All your friends are already in this group!')),
+      );
+      return;
+    }
+    final searchCtrl = TextEditingController();
+    final picked = <String>{};
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? available
+              : available.where((f) {
+                  return f.name.toLowerCase().contains(q) ||
+                      f.username.toLowerCase().contains(q);
+                }).toList();
+          return AlertDialog(
+            title: const Text('Add Friends to Group'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: searchCtrl,
+                    onChanged: (_) => setDlgState(() {}),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      hintText: 'Search by name or @username',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: filtered.map((f) {
+                        final checked = picked.contains(f.email);
+                        return CheckboxListTile(
+                          dense: true,
+                          value: checked,
+                          title: Text(f.name),
+                          subtitle: Text(f.username),
+                          onChanged: (v) {
+                            setDlgState(() {
+                              if (v == true) {
+                                picked.add(f.email);
+                              } else {
+                                picked.remove(f.email);
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: picked.isEmpty
+                    ? null
+                    : () async {
+                        await widget.appState.addMembersToFriendGroup(
+                          groupId: group.id,
+                          memberEmails: picked.toList(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                child: const Text('Add'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1440,16 +1760,19 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                     if (widget.isDirect)
                       CircleAvatar(
                         radius: 20,
-                        backgroundColor:
-                            (resolvedFriend?.avatarColor ?? const Color(0xFFFF2E93))
-                                .withValues(alpha: 0.2),
+                        backgroundColor: isDark
+                            ? (resolvedFriend?.avatarColor ?? const Color(0xFFFF2E93))
+                                .withValues(alpha: 0.2)
+                            : ArcadeStyle.daylightText,
                         backgroundImage: headerAvatarImg,
                         child: headerAvatarImg == null
                             ? Text(
                                 title.isNotEmpty ? title[0].toUpperCase() : '?',
                                 style: TextStyle(
-                                  color: resolvedFriend?.avatarColor ??
-                                      const Color(0xFFFF2E93),
+                                  color: isDark
+                                      ? (resolvedFriend?.avatarColor ??
+                                          const Color(0xFFFF2E93))
+                                      : Colors.white,
                                   fontWeight: FontWeight.w900,
                                   fontSize: 16,
                                 ),
@@ -1457,32 +1780,56 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                             : null,
                       )
                     else
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor:
-                            const Color(0xFF7C3AED).withValues(alpha: 0.2),
-                        child: const Icon(
-                          Icons.groups_rounded,
-                          color: Color(0xFF7C3AED),
+                      GestureDetector(
+                        onTap: () => _openGroupMembersSheet(context),
+                        child: CircleAvatar(
+                          radius: 20,
+                          backgroundColor: isDark
+                              ? const Color(0xFF7C3AED).withValues(alpha: 0.2)
+                              : ArcadeStyle.daylightText,
+                          child: Icon(
+                            Icons.groups_rounded,
+                            color: isDark ? const Color(0xFF7C3AED) : Colors.white,
+                          ),
                         ),
                       ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: ArcadeStyle.pixel(
-                              fontSize: 13.5,
-                              color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                              fontWeight: FontWeight.bold,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.isDirect
+                            ? null
+                            : () => _openGroupMembersSheet(context),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  title,
+                                  style: ArcadeStyle.pixel(
+                                    fontSize: 13.5,
+                                    color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (widget.isDirect &&
+                                    resolvedFriend != null &&
+                                    resolvedFriend.moodLabel.isNotEmpty)
+                                  GlowingMoodChip(
+                                    iconKey: resolvedFriend.moodIcon,
+                                    label: resolvedFriend.moodLabel,
+                                    compact: true,
+                                  ),
+                              ],
                             ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (widget.isDirect &&
-                              resolvedFriend != null &&
-                              resolvedFriend.username.isNotEmpty)
+                            if (widget.isDirect &&
+                                resolvedFriend != null &&
+                                resolvedFriend.username.isNotEmpty)
                             Text(
                               resolvedFriend.username,
                               style: TextStyle(
@@ -1493,7 +1840,18 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
+                            if (!widget.isDirect)
+                              Text(
+                                'Tap to view members',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDark
+                                      ? Colors.white54
+                                      : ArcadeStyle.daylightTextSecondary,
+                                ),
+                              ),
                         ],
+                      ),
                       ),
                     ),
                     IconButton(
@@ -1696,33 +2054,18 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (!m.isMe || widget.appState.visitorMoodLabel.isNotEmpty)
+                                  if (!m.isMe)
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 4),
-                                      child: Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            m.isMe ? widget.appState.visitorName : m.senderName,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: m.isMe
-                                                  ? Colors.white70
-                                                  : (isDark
-                                                      ? ArcadeStyle.cyanLight
-                                                      : const Color(0xFF7C3AED)),
-                                            ),
-                                          ),
-                                          if (m.isMe && widget.appState.visitorMoodLabel.isNotEmpty)
-                                            GlowingMoodChip(
-                                              iconKey: widget.appState.visitorMoodIcon,
-                                              label: widget.appState.visitorMoodLabel,
-                                              compact: true,
-                                            ),
-                                        ],
+                                      padding: const EdgeInsets.only(bottom: 3),
+                                      child: Text(
+                                        m.senderName,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: isDark
+                                              ? ArcadeStyle.cyanLight
+                                              : const Color(0xFF7C3AED),
+                                        ),
                                       ),
                                     ),
                                   if (m.text.isNotEmpty)
