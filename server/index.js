@@ -3415,12 +3415,12 @@ app.post('/api/auth/google', async (req, res) => {
       const username = `${baseHandle}_${suffix}`;
       const randomPassHash = await argon2.hash(randomBytes(24).toString('hex'), { type: argon2.argon2id });
       const nowIso = new Date().toISOString();
-      const result = await dbRun(
+      await dbRun(
         `INSERT INTO auth_users (email, username, password_hash, role, status, created_at)
          VALUES (?, ?, ?, 'visitor', 'active', ?)`,
         [email, username, randomPassHash, nowIso]
       );
-      user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [result.lastID]);
+      user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
       await dbRun(
         `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, createdAt)
          VALUES (?, ?, ?, 'Google', '', '', ?, ?)`,
