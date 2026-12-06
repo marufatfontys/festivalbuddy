@@ -1895,7 +1895,7 @@ Row(
             .toList();
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: EdgeInsets.only(bottom: isDark ? 16 : 20),
       child: Container(
         decoration: isDark
             ? null
@@ -1904,16 +1904,16 @@ Row(
               ),
         child: PixelCard(
           strokeColor: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
-          strokeWidth: isDark ? 2.8 : 3.0,
+          strokeWidth: isDark ? 2.8 : 2.0,
           fillColor: isDark ? Colors.transparent : ArcadeStyle.daylightCard,
           stepSize: 6.0,
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.all(isDark ? 12 : 14),
           onTap: () => _openFestivalDetails(festival),
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 1. TOP: Festival Name on top of banner + Favorite Heart
+            // 1. TOP: Festival Name (prominent heading) + calm secondary Favorite Heart
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -1921,22 +1921,35 @@ Row(
                   child: Text(
                     festival.name,
                     style: ArcadeStyle.pixel(
-                      fontSize: 13,
-                      color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                      fontWeight: FontWeight.bold,
+                      fontSize: isDark ? 13 : 14.5,
+                      color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightText,
+                      fontWeight: FontWeight.w800,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 8),
                 GestureDetector(
                   onTap: () => widget.appState.toggleFavorite(festival.id),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
+                  child: Container(
+                    padding: EdgeInsets.all(isDark ? 2 : 6),
+                    decoration: isDark
+                        ? null
+                        : BoxDecoration(
+                            color: isFav
+                                ? ArcadeStyle.daylightMagenta.withValues(alpha: 0.12)
+                                : ArcadeStyle.daylightBackground,
+                            shape: BoxShape.circle,
+                          ),
                     child: Icon(
                       isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
-                      size: 20,
+                      color: isDark
+                          ? ArcadeStyle.magentaHot
+                          : (isFav
+                              ? ArcadeStyle.daylightMagenta
+                              : ArcadeStyle.daylightTextSecondary),
+                      size: isDark ? 20 : 18,
                       shadows: isDark
                           ? const [
                               Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
@@ -1947,14 +1960,14 @@ Row(
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: isDark ? 10 : 12),
 
-            // 2. MIDDLE: Prominent Festival Banner Artwork (Full card width, tall and clear!)
+            // 2. MIDDLE: Prominent Festival Banner Artwork (primary visual attraction)
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(isDark ? 10 : 12),
               child: SizedBox(
                 width: double.infinity,
-                height: 140,
+                height: isDark ? 140 : 154,
                 child: buildFestivalBannerImage(
                   festival.bannerImagePath,
                   fit: BoxFit.cover,
@@ -1979,9 +1992,9 @@ Row(
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: isDark ? 10 : 13),
 
-            // 3. BELOW THE BANNER: Dates, Location & Yellow Buy Button
+            // 3. BELOW THE BANNER: Supporting Dates/Location & Yellow Price CTA
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -1990,7 +2003,7 @@ Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Dates
+                      // Dates (supporting info)
                       Row(
                         children: [
                           Icon(
@@ -1998,13 +2011,15 @@ Row(
                             size: 13,
                             color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               festival.dates,
                               style: ArcadeStyle.pixel(
-                                fontSize: 11,
-                                color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                fontSize: isDark ? 11 : 10.5,
+                                color: isDark
+                                    ? Colors.white
+                                    : ArcadeStyle.daylightTextSecondary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -2014,12 +2029,12 @@ Row(
                       ),
                       const SizedBox(height: 6),
 
-                      // Location
+                      // Location (supporting info)
                       Row(
                         children: [
                           Icon(
                             Icons.location_on_rounded,
-                            size: 13,
+                            size: 14,
                             color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                           ),
                           const SizedBox(width: 5),
@@ -2027,8 +2042,10 @@ Row(
                             child: Text(
                               festival.city,
                               style: ArcadeStyle.pixel(
-                                fontSize: 11,
-                                color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                fontSize: isDark ? 11 : 10.5,
+                                color: isDark
+                                    ? Colors.white
+                                    : ArcadeStyle.daylightTextSecondary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -2039,15 +2056,15 @@ Row(
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: isDark ? 10 : 14),
 
                 // Yellow Buy Pill Button
                 GestureDetector(
                   onTap: () => _openFestivalDetails(festival),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isDark ? 16 : 18,
+                      vertical: isDark ? 8 : 10,
                     ),
                     decoration: BoxDecoration(
                       color: ArcadeStyle.adaptiveCtaYellow(context),
