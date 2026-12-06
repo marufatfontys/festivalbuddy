@@ -948,14 +948,17 @@ class ApiService {
   }
 
   static Future<({bool ok, String? token, String? email, String? name, String? username, String? avatarBase64, String? moodIcon, String? moodLabel, String? error})>
-      authGoogleLogin({required String idToken}) async {
+      authGoogleLogin({String? idToken, String? accessToken}) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/google');
       final response = await http
           .post(
             uri,
             headers: _headers(json: true),
-            body: jsonEncode({'idToken': idToken}),
+            body: jsonEncode({
+              if (idToken != null && idToken.isNotEmpty) 'idToken': idToken,
+              if (accessToken != null && accessToken.isNotEmpty) 'accessToken': accessToken,
+            }),
           )
           .timeout(const Duration(seconds: 15));
       final data = jsonDecode(response.body);

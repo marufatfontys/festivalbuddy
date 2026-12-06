@@ -3381,20 +3381,48 @@ app.post('/api/auth/google', async (req, res) => {
   try {
     await ensureDbInitialized();
     const idToken = String(req.body?.idToken || '').trim();
-    if (!idToken) {
-      return res.status(400).json({ error: 'Google ID token is required.' });
+    const accessToken = String(req.body?.accessToken || '').trim();
+    if (!idToken && !accessToken) {
+      return res.status(400).json({ error: 'Google token is required.' });
     }
-    const verifyRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
-      { signal: AbortSignal.timeout(10000) }
-    );
-    const info = await verifyRes.json().catch(() => ({}));
-    const emailVerified = info.email_verified === 'true' || info.email_verified === true;
-    if (!verifyRes.ok || !info.email || !emailVerified) {
-      return res.status(401).json({ error: 'Invalid or unverified Google token.' });
-    }
-    if (!ALLOWED_GOOGLE_CLIENT_IDS.has(String(info.aud || ''))) {
-      return res.status(401).json({ error: 'Google token audience mismatch.' });
+
+    let info = {};
+    if (idToken) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      info = await verifyRes.json().catch(() => ({}));
+      const emailVerified = info.email_verified === 'true' || info.email_verified === true;
+      if (!verifyRes.ok || !info.email || !emailVerified) {
+        return res.status(401).json({ error: 'Invalid or unverified Google token.' });
+      }
+      if (!ALLOWED_GOOGLE_CLIENT_IDS.has(String(info.aud || ''))) {
+        return res.status(401).json({ error: 'Google token audience mismatch.' });
+      }
+    } else {
+      // Android without Web serverClientId returns a Google OAuth accessToken
+      const [tokenRes, userRes] = await Promise.all([
+        fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+          { signal: AbortSignal.timeout(10000) }
+        ),
+        fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(10000),
+        }),
+      ]);
+      const tokenInfo = await tokenRes.json().catch(() => ({}));
+      const userInfo = await userRes.json().catch(() => ({}));
+      const aud = String(tokenInfo.aud || tokenInfo.azp || '');
+      if (!tokenRes.ok || !ALLOWED_GOOGLE_CLIENT_IDS.has(aud)) {
+        return res.status(401).json({ error: 'Invalid Google access token or audience mismatch.' });
+      }
+      const emailVerified = userInfo.email_verified === true || userInfo.email_verified === 'true';
+      if (!userRes.ok || !userInfo.email || !emailVerified) {
+        return res.status(401).json({ error: 'Could not verify Google account profile.' });
+      }
+      info = userInfo;
     }
 
     const email = String(info.email).trim().toLowerCase();

@@ -115,13 +115,18 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       if (account == null) return; // User cancelled
       final auth = await account.authentication;
       final idToken = auth.idToken;
-      if (idToken == null || idToken.isEmpty) {
+      final accessToken = auth.accessToken;
+      if ((idToken == null || idToken.isEmpty) &&
+          (accessToken == null || accessToken.isEmpty)) {
         if (mounted) {
-          setState(() => _authError = 'Could not retrieve Google ID token.');
+          setState(() => _authError = 'Could not retrieve Google authentication token.');
         }
         return;
       }
-      final res = await ApiService.authGoogleLogin(idToken: idToken);
+      final res = await ApiService.authGoogleLogin(
+        idToken: idToken,
+        accessToken: accessToken,
+      );
       if (!mounted) return;
       if (!res.ok || res.token == null) {
         setState(() => _authError = res.error ?? 'Google sign-in failed.');
