@@ -3417,7 +3417,7 @@ app.post('/api/auth/google', async (req, res) => {
       const nowIso = new Date().toISOString();
       const result = await dbRun(
         `INSERT INTO auth_users (email, username, password_hash, role, status, created_at)
-         VALUES (?, ?, ?, 'visitor', 'approved', ?)`,
+         VALUES (?, ?, ?, 'visitor', 'active', ?)`,
         [email, username, randomPassHash, nowIso]
       );
       user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [result.lastID]);
