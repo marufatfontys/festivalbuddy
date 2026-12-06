@@ -73,6 +73,7 @@ Widget buildFestivalBannerImage(
       fit: fit,
       width: width,
       height: height,
+      gaplessPlayback: true,
       errorBuilder: (context, error, stackTrace) {
         return fallbackWidget ?? const SizedBox.shrink();
       },
@@ -86,6 +87,7 @@ Widget buildFestivalBannerImage(
       fit: fit,
       width: width,
       height: height,
+      gaplessPlayback: true,
       errorBuilder: (context, error, stackTrace) {
         return fallbackWidget ?? const SizedBox.shrink();
       },
@@ -101,6 +103,7 @@ Widget buildFestivalBannerImage(
         fit: fit,
         width: width,
         height: height,
+        gaplessPlayback: true,
         errorBuilder: (context, error, stackTrace) {
           return fallbackWidget ?? const SizedBox.shrink();
         },
