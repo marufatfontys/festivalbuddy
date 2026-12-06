@@ -2140,156 +2140,227 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
             ),
           ),
 
-          // Left-Side Collapsible Pin Locations Rail
-          if (fest.mapPins.isNotEmpty)
-            Positioned(
-              top: widget.embedded ? MediaQuery.paddingOf(context).top + 60 : 66,
-              left: 10,
-              bottom: (_selectedMapPin != null ||
-                      _selectedPersonalPin != null ||
-                      _selectedFriendPin != null)
-                  ? 220
-                  : 92,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Material(
-                    color: const Color(0xFF131124).withValues(alpha: 0.90),
-                    borderRadius: BorderRadius.circular(999),
-                    elevation: 6,
-                    child: InkWell(
+          // Left-Side Collapsible Personal Pin Locations Rail (Tent, Car, Bike, Meetup)
+          Positioned(
+            top: widget.embedded ? MediaQuery.paddingOf(context).top + 60 : 66,
+            left: 10,
+            child: AnimatedBuilder(
+              animation: widget.appState,
+              builder: (context, _) {
+                final personalPins = widget.appState.getPersonalPins(fest.id);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Material(
+                      color: const Color(0xFF131124).withValues(alpha: 0.90),
                       borderRadius: BorderRadius.circular(999),
-                      onTap: () => setState(() => _showPinRail = !_showPinRail),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: const Color(0xFF00E5FF).withValues(alpha: 0.55),
-                            width: 1.2,
+                      elevation: 6,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => setState(() => _showPinRail = !_showPinRail),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFF00E5FF).withValues(alpha: 0.55),
+                              width: 1.2,
+                            ),
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.place_rounded,
-                              size: 14,
-                              color: Color(0xFF00E5FF),
-                            ),
-                            const SizedBox(width: 4),
-                            const Text(
-                              'Pins',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.location_on_rounded,
+                                size: 14,
+                                color: Color(0xFF00E5FF),
                               ),
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              _showPinRail
-                                  ? Icons.keyboard_arrow_up_rounded
-                                  : Icons.keyboard_arrow_down_rounded,
-                              size: 16,
-                              color: Colors.white70,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_showPinRail) ...[
-                    const SizedBox(height: 6),
-                    Flexible(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 168),
-                        child: ListView.separated(
-                          padding: EdgeInsets.zero,
-                          shrinkWrap: true,
-                          itemCount: fest.mapPins.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 6),
-                          itemBuilder: (context, idx) {
-                            final pin = fest.mapPins[idx];
-                            final isSelected = _selectedMapPin?.id == pin.id;
-                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
-                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
-                            return Material(
-                              color: const Color(0xFF131124).withValues(
-                                alpha: isSelected ? 0.96 : 0.84,
+                              const SizedBox(width: 5),
+                              const Text(
+                                'Pins',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(12),
-                              elevation: 4,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () {
-                                  setState(() {
-                                    _selectedMapPin = pin;
-                                    _selectedPersonalPin = null;
-                                    _selectedFriendPin = null;
-                                  });
-                                  _mapboxMap?.flyTo(
-                                    mbx.CameraOptions(
-                                      center: mbx.Point(
-                                        coordinates: mbx.Position(
-                                          pLng,
-                                          pLat,
-                                        ),
-                                      ),
-                                      zoom: 16.5,
-                                    ),
-                                    mbx.MapAnimationOptions(duration: 700),
-                                  );
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: isSelected
-                                          ? const Color(0xFF00E5FF)
-                                          : pin.category.color.withValues(alpha: 0.5),
-                                      width: isSelected ? 1.5 : 1.0,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        pin.category.icon,
-                                        size: 14,
-                                        color: pin.category.color,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          pin.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                              const SizedBox(width: 5),
+                              AnimatedRotation(
+                                turns: _showPinRail ? 0.5 : 0.0,
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOutCubic,
+                                child: const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CustomPaint(
+                                    painter: _PinChevronPainter(color: Colors.white70),
                                   ),
                                 ),
                               ),
-                            );
-                          },
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    ClipRect(
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topLeft,
+                        child: AnimatedOpacity(
+                          opacity: _showPinRail ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                          child: _showPinRail
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: PersonalPinType.values.map((type) {
+                                      final existing = personalPins
+                                          .where((p) => p.type == type)
+                                          .firstOrNull;
+                                      final isPinned = existing != null;
+                                      final isSelected = _selectedPersonalPin?.type == type;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(bottom: 6),
+                                        child: Material(
+                                          color: const Color(0xFF131124).withValues(
+                                            alpha: isSelected ? 0.96 : 0.86,
+                                          ),
+                                          borderRadius: BorderRadius.circular(12),
+                                          elevation: 4,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(12),
+                                            onTap: () async {
+                                              if (existing != null) {
+                                                setState(() {
+                                                  _selectedPersonalPin = existing;
+                                                  _selectedMapPin = null;
+                                                  _selectedFriendPin = null;
+                                                });
+                                                _mapboxMap?.flyTo(
+                                                  mbx.CameraOptions(
+                                                    center: mbx.Point(
+                                                      coordinates: mbx.Position(
+                                                        existing.longitude,
+                                                        existing.latitude,
+                                                      ),
+                                                    ),
+                                                    zoom: 17.5,
+                                                    pitch: 50.0,
+                                                  ),
+                                                  mbx.MapAnimationOptions(duration: 750),
+                                                );
+                                                return;
+                                              }
+                                              final saved = await widget.appState
+                                                  .autoDetectAndPinSpot(
+                                                festival: fest,
+                                                type: type,
+                                              );
+                                              if (saved != null && mounted) {
+                                                setState(() {
+                                                  _selectedPersonalPin = saved;
+                                                  _selectedMapPin = null;
+                                                  _selectedFriendPin = null;
+                                                });
+                                                _mapboxMap?.flyTo(
+                                                  mbx.CameraOptions(
+                                                    center: mbx.Point(
+                                                      coordinates: mbx.Position(
+                                                        saved.longitude,
+                                                        saved.latitude,
+                                                      ),
+                                                    ),
+                                                    zoom: 17.5,
+                                                    pitch: 50.0,
+                                                  ),
+                                                  mbx.MapAnimationOptions(duration: 750),
+                                                );
+                                              }
+                                            },
+                                            onLongPress: isPinned
+                                                ? () {
+                                                    widget.appState.removePersonalPin(
+                                                      festivalId: fest.id,
+                                                      type: type,
+                                                    );
+                                                    if (_selectedPersonalPin?.type == type) {
+                                                      setState(() => _selectedPersonalPin = null);
+                                                    }
+                                                  }
+                                                : null,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 7,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(
+                                                  color: isSelected
+                                                      ? const Color(0xFF00E5FF)
+                                                      : isPinned
+                                                          ? type.color
+                                                          : Colors.white.withValues(alpha: 0.22),
+                                                  width: isSelected || isPinned ? 1.4 : 1.0,
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    type.icon,
+                                                    size: 15,
+                                                    color: isPinned
+                                                        ? type.color
+                                                        : Colors.white70,
+                                                  ),
+                                                  const SizedBox(width: 7),
+                                                  Text(
+                                                    type.label,
+                                                    style: TextStyle(
+                                                      color: isPinned
+                                                          ? Colors.white
+                                                          : Colors.white70,
+                                                      fontSize: 11.5,
+                                                      fontWeight: isPinned
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  if (isPinned) ...[
+                                                    const SizedBox(width: 5),
+                                                    Container(
+                                                      width: 6,
+                                                      height: 6,
+                                                      decoration: BoxDecoration(
+                                                        color: type.color,
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ),
                     ),
                   ],
-                ],
-              ),
+                );
+              },
             ),
+          ),
 
                 // Woov-style Floating Right Controls: "me" (My Location) & "event" (Festival Center)
                 Positioned(
@@ -2716,4 +2787,28 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       ),
     );
   }
+}
+
+class _PinChevronPainter extends CustomPainter {
+  const _PinChevronPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(size.width * 0.18, size.height * 0.35)
+      ..lineTo(size.width * 0.50, size.height * 0.68)
+      ..lineTo(size.width * 0.82, size.height * 0.35);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PinChevronPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

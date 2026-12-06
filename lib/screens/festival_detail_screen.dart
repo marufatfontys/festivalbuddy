@@ -253,7 +253,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                       : const BouncingScrollPhysics(),
                   children: [
                     Padding(
-                      padding: EdgeInsets.only(top: topInset + 108),
+                      padding: EdgeInsets.only(top: topInset + 60),
                       child: _buildOverviewTab(context, festival, recommendation),
                     ),
                     _hasLoadedVenueMap
@@ -269,15 +269,15 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                             ),
                           ),
                     Padding(
-                      padding: EdgeInsets.only(top: topInset + 108),
+                      padding: EdgeInsets.only(top: topInset + 60),
                       child: _buildLineupTab(context, festival),
                     ),
                   ],
                 ),
               ),
 
-              // Top Header: floats transparently over the fullscreen Map,
-              // solid background on Description & Lineup tabs.
+              // Unified Top Header: exact same position & width across all 3 tabs
+              // (transparent floating over Map, solid on Description & Lineup).
               Positioned(
                 top: 0,
                 left: 0,
@@ -290,103 +290,90 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                   child: SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        isMapTab ? 8 : 4,
-                        12,
-                        isMapTab ? 4 : 8,
-                      ),
-                      child: isMapTab
-                          ? Row(
-                              children: [
-                                Material(
-                                  color: const Color(0xFF131124).withValues(alpha: 0.88),
-                                  shape: CircleBorder(
-                                    side: BorderSide(
-                                      color: Colors.white.withValues(alpha: 0.22),
-                                      width: 1.2,
-                                    ),
-                                  ),
-                                  elevation: 6,
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: () => Navigator.of(context).pop(),
-                                    child: const SizedBox(
-                                      width: 42,
-                                      height: 42,
-                                      child: Icon(
-                                        Icons.arrow_back_ios_new_rounded,
-                                        color: Colors.white,
-                                        size: 18,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _buildIconPillTabBar(context, isDark, floating: true),
-                                ),
-                              ],
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  height: 44,
-                                  child: Row(
-                                    children: [
-                                      IconButton(
-                                        icon: Text(
-                                          '<',
-                                          style: ArcadeStyle.pixel(
-                                            fontSize: 20,
-                                            color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        onPressed: () => Navigator.of(context).pop(),
-                                      ),
-                                      Expanded(
-                                        child: Text(
-                                          festival.name,
-                                          textAlign: TextAlign.center,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ArcadeStyle.pixel(
-                                            fontSize: 14,
-                                            color: isDark
-                                                ? ArcadeStyle.yellow
-                                                : ArcadeStyle.daylightYellow,
-                                            fontWeight: FontWeight.bold,
-                                            shadows: isDark ? ArcadeStyle.yellowGlow : null,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        onPressed: () =>
-                                            widget.appState.toggleFavorite(festival.id),
-                                        icon: Icon(
-                                          isFav
-                                              ? Icons.favorite_rounded
-                                              : Icons.favorite_border_rounded,
-                                          color: isFav
-                                              ? (isDark
-                                                  ? ArcadeStyle.magentaHot
-                                                  : ArcadeStyle.daylightMagenta)
-                                              : ArcadeStyle.magenta,
-                                          size: 26,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                                  child: _buildIconPillTabBar(context, isDark),
-                                ),
-                              ],
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                      child: Row(
+                        children: [
+                          Material(
+                            color: isMapTab
+                                ? const Color(0xFF131124).withValues(alpha: 0.88)
+                                : (isDark
+                                    ? const Color(0xFF1A1432)
+                                    : const Color(0xFFEEEFF7)),
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: isMapTab
+                                    ? Colors.white.withValues(alpha: 0.22)
+                                    : (isDark
+                                        ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+                                        : const Color(0xFFD9DCEB)),
+                                width: 1.2,
+                              ),
                             ),
+                            elevation: isMapTab ? 6 : 0,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => Navigator.of(context).pop(),
+                              child: SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: Icon(
+                                  Icons.arrow_back_ios_new_rounded,
+                                  color: isMapTab || isDark
+                                      ? Colors.white
+                                      : ArcadeStyle.daylightText,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildIconPillTabBar(
+                              context,
+                              isDark,
+                              floating: isMapTab,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Material(
+                            color: isMapTab
+                                ? const Color(0xFF131124).withValues(alpha: 0.88)
+                                : (isDark
+                                    ? const Color(0xFF1A1432)
+                                    : const Color(0xFFEEEFF7)),
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: isMapTab
+                                    ? Colors.white.withValues(alpha: 0.22)
+                                    : (isDark
+                                        ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+                                        : const Color(0xFFD9DCEB)),
+                                width: 1.2,
+                              ),
+                            ),
+                            elevation: isMapTab ? 6 : 0,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => widget.appState.toggleFavorite(festival.id),
+                              child: SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: Icon(
+                                  isFav
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  color: isFav
+                                      ? (isDark || isMapTab
+                                          ? ArcadeStyle.magentaHot
+                                          : ArcadeStyle.daylightMagenta)
+                                      : ArcadeStyle.magenta,
+                                  size: 21,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

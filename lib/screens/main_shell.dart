@@ -124,6 +124,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   SearchFilterState _searchFilter = SearchFilterState();
   String? _selectedGenreFilter;
   bool _showFavoritesOnly = false;
+  bool _showTrendingOnly = false;
 
   @override
   void initState() {
@@ -1405,6 +1406,15 @@ Row(
       return true;
     }).toList();
 
+    if (_showTrendingOnly) {
+      filteredFestivals.sort((a, b) {
+        final favA = appState.isFavorite(a.id) ? 1 : 0;
+        final favB = appState.isFavorite(b.id) ? 1 : 0;
+        if (favA != favB) return favB.compareTo(favA);
+        return b.lineup.length.compareTo(a.lineup.length);
+      });
+    }
+
     return RefreshIndicator(
       onRefresh: () async {
         await widget.appState.refreshFromBackend();
@@ -1458,6 +1468,43 @@ Row(
                       size: 20,
                     ),
                   ),
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: 'Sort Festivals',
+                      onPressed: () => _openSortPickerSheet(context),
+                      icon: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CustomPaint(
+                          painter: _SortDescendingIconPainter(
+                            color: _searchFilter.sortBy != 'recommended'
+                                ? (Theme.of(context).brightness == Brightness.dark
+                                    ? ArcadeStyle.yellow
+                                    : ArcadeStyle.daylightYellow)
+                                : (Theme.of(context).brightness == Brightness.dark
+                                    ? ArcadeStyle.cyan
+                                    : ArcadeStyle.daylightCyan),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_searchFilter.sortBy != 'recommended')
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: ArcadeStyle.yellow,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
                 Stack(
                   alignment: Alignment.center,
                   children: [
@@ -1564,7 +1611,7 @@ Row(
 
         const SizedBox(height: 14),
 
-        // Discover Action Pills: All Fest., Sort, AI, plus up to 3 recent searches
+        // Discover Action Pills: All Fest., Trending, plus up to 3 recent searches
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1573,12 +1620,14 @@ Row(
                 context,
                 label: 'All Fest.',
                 isSelected: !_showFavoritesOnly &&
+                    !_showTrendingOnly &&
                     _searchCtrl.text.trim().isEmpty &&
                     _selectedGenreFilter == null &&
                     _searchFilter.sortBy == 'recommended' &&
                     !_searchFilter.hasActiveFilters,
                 onTap: () => setState(() {
                   _showFavoritesOnly = false;
+                  _showTrendingOnly = false;
                   _selectedGenreFilter = null;
                   _searchCtrl.clear();
                   _searchFilter.reset();
@@ -1586,15 +1635,14 @@ Row(
               ),
               _buildVibePill(
                 context,
-                label: _sortChipLabel(_searchFilter.sortBy),
-                isSelected: _searchFilter.sortBy != 'recommended',
-                onTap: () => _openSortPickerSheet(context),
-              ),
-              _buildVibePill(
-                context,
-                label: 'AI',
-                isSelected: false,
-                onTap: () {},
+                label: '🔥 Trending',
+                isSelected: _showTrendingOnly,
+                onTap: () => setState(() {
+                  _showTrendingOnly = !_showTrendingOnly;
+                  if (_showTrendingOnly) {
+                    _showFavoritesOnly = false;
+                  }
+                }),
               ),
               ...appState.recentSearches.map(
                 (term) => _buildVibePill(
@@ -1707,21 +1755,6 @@ Row(
     ),
   );
 }
-
-  String _sortChipLabel(String sortBy) {
-    switch (sortBy) {
-      case 'price_asc':
-        return 'Sort: € Low→High';
-      case 'price_desc':
-        return 'Sort: € High→Low';
-      case 'date_asc':
-        return 'Sort: Date';
-      case 'time_asc':
-        return 'Sort: Time';
-      default:
-        return 'Sort';
-    }
-  }
 
   void _openSortPickerSheet(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2583,4 +2616,47 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
       ),
     );
   }
+}
+
+/// Custom sort icon matching the reference: downward arrow on the left
+/// and 4 descending horizontal bars on the right.
+class _SortDescendingIconPainter extends CustomPainter {
+  const _SortDescendingIconPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.115
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Downward arrow on the left
+    final ax = s * 0.24;
+    canvas.drawLine(Offset(ax, s * 0.16), Offset(ax, s * 0.82), stroke);
+    final head = Path()
+      ..moveTo(ax - s * 0.13, s * 0.68)
+      ..lineTo(ax, s * 0.84)
+      ..lineTo(ax + s * 0.13, s * 0.68);
+    canvas.drawPath(head, stroke);
+
+    // 4 descending horizontal bars on the right
+    final bx = s * 0.48;
+    const ys = [0.20, 0.41, 0.62, 0.83];
+    const ws = [0.42, 0.33, 0.24, 0.15];
+    for (var i = 0; i < 4; i++) {
+      canvas.drawLine(
+        Offset(bx, s * ys[i]),
+        Offset(bx + s * ws[i], s * ys[i]),
+        stroke,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SortDescendingIconPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
