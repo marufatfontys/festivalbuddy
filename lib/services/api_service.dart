@@ -947,7 +947,7 @@ class ApiService {
     return null;
   }
 
-  static Future<({bool ok, String? token, String? email, String? name, String? username, String? error})>
+  static Future<({bool ok, String? token, String? email, String? name, String? username, String? avatarBase64, String? error})>
       authGoogleLogin({required String idToken}) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/google');
@@ -967,6 +967,7 @@ class ApiService {
           email: u['email'] as String?,
           name: u['name'] as String?,
           username: u['username'] as String?,
+          avatarBase64: u['avatarBase64'] as String?,
           error: null,
         );
       }
@@ -977,6 +978,7 @@ class ApiService {
         email: null,
         name: null,
         username: null,
+        avatarBase64: null,
         error: err ?? 'Google sign-in failed.',
       );
     } catch (_) {
@@ -986,6 +988,7 @@ class ApiService {
         email: null,
         name: null,
         username: null,
+        avatarBase64: null,
         error: 'Could not reach server for Google sign-in.',
       );
     }

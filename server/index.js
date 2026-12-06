@@ -964,19 +964,21 @@ app.get('/api/visitors/profile', async (req, res) => {
       return res.status(401).json({ error: 'You must be logged in.' });
     }
     const row = await dbGet(
-      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt
        FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
       [user.email]
     );
     if (!row) {
       return res.json({
         email: user.email,
-        name: user.username || '',
+        name: '',
         username: user.username ? `@${user.username}` : '',
         authMethod: 'Email',
         phone: '',
         address: '',
-        avatarBase64: null
+        avatarBase64: null,
+        moodIcon: '',
+        moodLabel: '',
       });
     }
     res.json(row);
@@ -1002,8 +1004,6 @@ app.put('/api/visitors/profile', async (req, res) => {
     const hasMoodIcon = Object.prototype.hasOwnProperty.call(body, 'moodIcon');
     const hasMoodLabel = Object.prototype.hasOwnProperty.call(body, 'moodLabel');
     const email = String(user.email || '').trim().toLowerCase();
-    await dbRun('ALTER TABLE visitor_accounts ADD COLUMN moodIcon TEXT DEFAULT ""').catch(() => {});
-    await dbRun('ALTER TABLE visitor_accounts ADD COLUMN moodLabel TEXT DEFAULT ""').catch(() => {});
     const existing = await dbGet(
       'SELECT email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
       [email]
@@ -1790,8 +1790,6 @@ async function buildFriendProfilePayload(friendEmail) {
     'SELECT id, email, username, role, status FROM auth_users WHERE LOWER(email) = LOWER(?)',
     [email]
   );
-  await dbRun('ALTER TABLE visitor_accounts ADD COLUMN moodIcon TEXT DEFAULT ""').catch(() => {});
-  await dbRun('ALTER TABLE visitor_accounts ADD COLUMN moodLabel TEXT DEFAULT ""').catch(() => {});
   const visitorRow = await dbGet(
     'SELECT name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
     [email]
@@ -1968,7 +1966,6 @@ app.get('/api/social/groups', async (req, res) => {
       return res.status(401).json({ error: 'You must be logged in.' });
     }
     const myEmail = String(user.email).trim().toLowerCase();
-    await dbRun('ALTER TABLE chat_groups ADD COLUMN allowMembersToAdd INTEGER DEFAULT 1').catch(() => {});
     const groups = await dbAll(
       `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt, g.allowMembersToAdd, m.lastReadAt
        FROM chat_groups g
@@ -2114,7 +2111,6 @@ app.post('/api/social/groups', async (req, res) => {
     }
 
     const allowMembersToAdd = body.allowMembersToAdd === false ? 0 : 1;
-    await dbRun('ALTER TABLE chat_groups ADD COLUMN allowMembersToAdd INTEGER DEFAULT 1').catch(() => {});
     const groupId = `grp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     await dbRun(
       'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt, allowMembersToAdd) VALUES (?, ?, 0, ?, ?, ?)',
@@ -2150,7 +2146,6 @@ app.patch('/api/social/groups/:groupId/settings', async (req, res) => {
     if (!user) return res.status(401).json({ error: 'You must be logged in.' });
     const myEmail = String(user.email).trim().toLowerCase();
     const { groupId } = req.params;
-    await dbRun('ALTER TABLE chat_groups ADD COLUMN allowMembersToAdd INTEGER DEFAULT 1').catch(() => {});
     const group = await dbGet('SELECT id, createdBy, isDirect FROM chat_groups WHERE id = ?', [groupId]);
     if (!group || Number(group.isDirect) === 1) {
       return res.status(404).json({ error: 'Group not found.' });
@@ -2173,7 +2168,6 @@ app.post('/api/social/groups/:groupId/members', async (req, res) => {
     if (!user) return res.status(401).json({ error: 'You must be logged in.' });
     const myEmail = String(user.email).trim().toLowerCase();
     const { groupId } = req.params;
-    await dbRun('ALTER TABLE chat_groups ADD COLUMN allowMembersToAdd INTEGER DEFAULT 1').catch(() => {});
     const group = await dbGet('SELECT id, createdBy, isDirect, allowMembersToAdd FROM chat_groups WHERE id = ?', [groupId]);
     if (!group || Number(group.isDirect) === 1) {
       return res.status(404).json({ error: 'Group not found.' });
@@ -3396,6 +3390,23 @@ app.post('/api/auth/google', async (req, res) => {
 
     const email = String(info.email).trim().toLowerCase();
     const displayName = String(info.name || email.split('@')[0]).trim();
+    const pictureUrl = typeof info.picture === 'string' && info.picture.startsWith('https://')
+      ? info.picture
+      : null;
+
+    let fetchedAvatarBase64 = null;
+    if (pictureUrl) {
+      try {
+        const picRes = await fetch(pictureUrl, { signal: AbortSignal.timeout(5000) });
+        if (picRes.ok) {
+          const buf = Buffer.from(await picRes.arrayBuffer());
+          if (buf.length > 0 && buf.length < 1024 * 1024) {
+            fetchedAvatarBase64 = buf.toString('base64');
+          }
+        }
+      } catch (_) {}
+    }
+
     let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
 
     if (!user) {
@@ -3411,12 +3422,27 @@ app.post('/api/auth/google', async (req, res) => {
       );
       user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [result.lastID]);
       await dbRun(
-        `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, createdAt)
-         VALUES (?, ?, ?, 'Google', '', '', ?)`,
-        [email, displayName, `@${username}`, nowIso]
+        `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, createdAt)
+         VALUES (?, ?, ?, 'Google', '', '', ?, ?)`,
+        [email, displayName, `@${username}`, fetchedAvatarBase64, nowIso]
       );
+    } else if (fetchedAvatarBase64) {
+      const existingVisitor = await dbGet(
+        'SELECT avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+        [email]
+      );
+      if (existingVisitor && !existingVisitor.avatarBase64) {
+        await dbRun(
+          'UPDATE visitor_accounts SET avatarBase64 = ? WHERE LOWER(email) = LOWER(?)',
+          [fetchedAvatarBase64, email]
+        );
+      }
     }
 
+    const visitorRow = await dbGet(
+      'SELECT avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
+    );
     const token = await issueAuthSession(req, user.id);
     return res.json({
       token,
@@ -3425,6 +3451,7 @@ app.post('/api/auth/google', async (req, res) => {
         email: user.email,
         username: user.username,
         name: displayName,
+        avatarBase64: visitorRow?.avatarBase64 || fetchedAvatarBase64 || null,
         role: user.role,
         status: user.status,
       },

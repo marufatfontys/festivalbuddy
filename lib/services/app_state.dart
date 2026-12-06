@@ -403,6 +403,12 @@ class AppState extends ChangeNotifier {
             if (fetchedProfile.containsKey('avatarBase64')) {
               visitorAvatarBase64 = fetchedProfile['avatarBase64'] as String?;
             }
+            final remoteMoodIcon = (fetchedProfile['moodIcon'] as String? ?? '').trim();
+            final remoteMoodLabel = (fetchedProfile['moodLabel'] as String? ?? '').trim();
+            if (remoteMoodLabel.isNotEmpty) {
+              visitorMoodIcon = remoteMoodIcon;
+              visitorMoodLabel = remoteMoodLabel;
+            }
             changedScopedState = true;
           }
           if (changedScopedState) {
@@ -421,11 +427,13 @@ class AppState extends ChangeNotifier {
 
   void _resetAccountScopedMemoryState() {
     visitorAvatarBase64 = null;
-    visitorName = 'Festival Visitor';
+    visitorName = '';
     visitorEmail = '';
     visitorUsername = '';
     visitorPhone = '';
     visitorAddress = '';
+    visitorMoodIcon = '';
+    visitorMoodLabel = '';
     _allTickets.clear();
     _checkedInTicketTimestamps.clear();
     _favoriteFestivalIds.clear();
@@ -2441,10 +2449,8 @@ class AppState extends ChangeNotifier {
     }
     if (name != null && name.trim().isNotEmpty) {
       visitorName = sanitizeAndValidateInput(name, maxLength: 80);
-    } else if (visitorName.trim().isEmpty || visitorName == 'Festival Visitor') {
-      visitorName = visitorEmail.isNotEmpty
-          ? visitorEmail.split('@').first
-          : 'Festival Visitor';
+    } else if (method != 'Google' && method != 'Apple ID') {
+      visitorName = '';
     }
     if (visitorUsername.trim().isEmpty) {
       visitorUsername = _generateUniqueAvailableUsername(

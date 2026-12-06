@@ -138,6 +138,12 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           email: res.email ?? account.email,
           name: res.name ?? account.displayName ?? 'Festival Visitor',
         );
+        if (res.avatarBase64 != null &&
+            res.avatarBase64!.isNotEmpty &&
+            (appState.visitorAvatarBase64 == null ||
+                appState.visitorAvatarBase64!.isEmpty)) {
+          appState.setVisitorAvatar(res.avatarBase64);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -1094,7 +1100,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     required String dividerLabel,
     required Color accent,
     required VoidCallback onGoogle,
-    required VoidCallback onApple,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final secondaryText = ArcadeStyle.adaptiveTextSecondary(context);
@@ -1120,74 +1125,41 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: onGoogle,
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: btnBg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.65),
-                      width: 1.4,
-                    ),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: InkWell(
+              onTap: onGoogle,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: btnBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.65),
+                    width: 1.4,
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.g_mobiledata_rounded, color: accent, size: 26),
-                      const SizedBox(width: 4),
-                      Text(
-                        'GOOGLE',
-                        style: ArcadeStyle.pixel(
-                          fontSize: 8.5,
-                          color: btnText,
-                          fontWeight: FontWeight.bold,
-                        ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.g_mobiledata_rounded, color: accent, size: 26),
+                    const SizedBox(width: 4),
+                    Text(
+                      'GOOGLE',
+                      style: ArcadeStyle.pixel(
+                        fontSize: 8.5,
+                        color: btnText,
+                        fontWeight: FontWeight.bold,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: InkWell(
-                onTap: onApple,
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: btnBg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark ? Colors.white38 : Colors.black26,
-                      width: 1.4,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.apple_rounded, color: btnText, size: 20),
-                      const SizedBox(width: 6),
-                      Text(
-                        'APPLE',
-                        style: ArcadeStyle.pixel(
-                          fontSize: 8.5,
-                          color: btnText,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -1237,7 +1209,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           Text(
             isOrg
                 ? 'Log in to manage your festivals, ticket check-in, and organizer profile.'
-                : 'Log in with your email and password, or continue with Google or Apple.',
+                : 'Log in with your email and password, or continue with Google.',
             style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
           ),
           const SizedBox(height: 14),
@@ -1390,25 +1362,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             dividerLabel: 'OR LOG IN WITH',
             accent: accent,
             onGoogle: () => _handleGoogleSignIn(appState, isOrg: isOrg),
-            onApple: () {
-              setState(() {
-                _authError = null;
-                _authSuccessMessage = null;
-              });
-              if (isOrg) {
-                appState.completeOrganizerLogin(
-                  method: 'Apple ID',
-                  email: 'organizer.apple@icloud.com',
-                  name: 'Pulse Live Events B.V.',
-                );
-              } else {
-                appState.completeVisitorSignIn(
-                  method: 'Apple ID',
-                  email: 'maruf.apple@icloud.com',
-                  name: 'Maruf Ahmed',
-                );
-              }
-            },
           ),
           const SizedBox(height: 16),
           Row(
@@ -1743,7 +1696,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Create your account with email & password, or continue with Google or Apple.',
+            'Create your account with email & password, or continue with Google.',
             style: ArcadeStyle.body(fontSize: 11.5, color: secondaryText),
           ),
           const SizedBox(height: 14),
@@ -1971,19 +1924,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             accent: accent,
             onGoogle: () {
               setState(() => _authMode = _AuthViewMode.login);
-              appState.completeVisitorSignIn(
-                method: 'Google',
-                email: 'maruf.google@gmail.com',
-                name: 'Maruf Ahmed',
-              );
-            },
-            onApple: () {
-              setState(() => _authMode = _AuthViewMode.login);
-              appState.completeVisitorSignIn(
-                method: 'Apple ID',
-                email: 'maruf.apple@icloud.com',
-                name: 'Maruf Ahmed',
-              );
+              _handleGoogleSignIn(appState, isOrg: false);
             },
           ),
         ],
@@ -2011,7 +1952,11 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildProfileBanner(
-          title: appState.visitorName,
+          title: appState.visitorName.trim().isNotEmpty
+              ? appState.visitorName
+              : (appState.visitorUsername.trim().isNotEmpty
+                  ? appState.visitorUsername
+                  : appState.visitorEmail),
           subtitle: '',
           subtitleWidget: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2127,7 +2072,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             children: [
               _buildDetailTile(
                 icon: Icons.alternate_email_rounded,
-                label: 'Unique Community Username',
+                label: 'Username',
                 value: appState.visitorUsername,
                 iconColor: ArcadeStyle.adaptiveCyan(context),
               ),
@@ -2212,46 +2157,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   // ============================================================================
   // ORGANIZER SECTION: LOG IN / CREATE ACCOUNT (3-STEP + SOCIAL) / FORGOT PW
   // ============================================================================
-  void _submitOrganizerSocialCreateAccount(
-    AppState appState, {
-    required String method,
-    required String defaultEmail,
-  }) {
-    setState(() {
-      _selectedOrganizerAuthMethod = method;
-      _organizerEmailCodeVerified = true;
-      if (_orgAuthEmailCtrl.text.trim().isEmpty) {
-        _orgAuthEmailCtrl.text = defaultEmail;
-      }
-      _authError = null;
-      _authSuccessMessage =
-          'Connected via $method — complete Steps 2 & 3 above and submit.';
-    });
-
-    final step2Ready = _companyNameCtrl.text.trim().isNotEmpty &&
-        _kvkNumberCtrl.text.trim().length >= 6 &&
-        _vatNumberCtrl.text.trim().isNotEmpty &&
-        _orgPhoneCtrl.text.trim().isNotEmpty &&
-        _orgAddressCtrl.text.trim().isNotEmpty &&
-        _govIdNumberCtrl.text.trim().isNotEmpty;
-
-    if (step2Ready && _uploadedGovIdFileName != null) {
-      setState(() => _authMode = _AuthViewMode.login);
-      appState.completeOrganizerRegistration(
-        authMethod: method,
-        companyName: _companyNameCtrl.text,
-        email: _orgAuthEmailCtrl.text,
-        phone: _orgPhoneCtrl.text,
-        businessAddress: _orgAddressCtrl.text,
-        kvkNumber: _kvkNumberCtrl.text,
-        vatNumber: _vatNumberCtrl.text,
-        govIdType: _selectedGovIdType,
-        govIdDocumentNumber: _govIdNumberCtrl.text,
-        govIdFileName: _uploadedGovIdFileName!,
-      );
-    }
-  }
-
   Widget _buildOrganizerSection(BuildContext context, AppState appState) {
     if (!appState.isOrganizerAuthenticated) {
       if (_authMode == _AuthViewMode.forgotPassword) {
@@ -2943,16 +2848,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
             _buildSocialAuthRow(
               dividerLabel: 'OR CONTINUE WITH',
               accent: ArcadeStyle.magenta,
-              onGoogle: () => _submitOrganizerSocialCreateAccount(
-                appState,
-                method: 'Google',
-                defaultEmail: 'contact@pulselive.nl',
-              ),
-              onApple: () => _submitOrganizerSocialCreateAccount(
-                appState,
-                method: 'Apple',
-                defaultEmail: 'organizer.apple@icloud.com',
-              ),
+              onGoogle: () => _handleGoogleSignIn(appState, isOrg: true),
             ),
           ],
         ),
