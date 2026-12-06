@@ -799,10 +799,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 14),
               decoration: BoxDecoration(
-                color: ArcadeStyle.magenta,
+                color: ArcadeStyle.yellow,
                 borderRadius: BorderRadius.circular(10),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x66CB30E0), blurRadius: 8),
+                  BoxShadow(color: Color(0x55FFCC00), blurRadius: 8),
                 ],
               ),
               child: Center(

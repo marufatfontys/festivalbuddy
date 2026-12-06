@@ -9,6 +9,7 @@ import '../services/app_state.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../widgets/live_location_map_page.dart';
+import '../widgets/mood_status_widgets.dart';
 
 class FriendsChatScreen extends StatefulWidget {
   const FriendsChatScreen({
@@ -1695,18 +1696,33 @@ class _ChatRoomSheetState extends State<_ChatRoomSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (!m.isMe)
+                                  if (!m.isMe || widget.appState.visitorMoodLabel.isNotEmpty)
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 3),
-                                      child: Text(
-                                        m.senderName,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: isDark
-                                              ? ArcadeStyle.cyanLight
-                                              : const Color(0xFF7C3AED),
-                                        ),
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            m.isMe ? widget.appState.visitorName : m.senderName,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: m.isMe
+                                                  ? Colors.white70
+                                                  : (isDark
+                                                      ? ArcadeStyle.cyanLight
+                                                      : const Color(0xFF7C3AED)),
+                                            ),
+                                          ),
+                                          if (m.isMe && widget.appState.visitorMoodLabel.isNotEmpty)
+                                            GlowingMoodChip(
+                                              iconKey: widget.appState.visitorMoodIcon,
+                                              label: widget.appState.visitorMoodLabel,
+                                              compact: true,
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   if (m.text.isNotEmpty)

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/arcade_style.dart';
 
 const _kIosFluidCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
@@ -149,20 +150,23 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
             width: pillWidth,
             height: pillHeight,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  (isDark ? Colors.white : Colors.black)
-                      .withValues(alpha: lensTopAlpha),
-                  (isDark ? Colors.white : Colors.black)
-                      .withValues(alpha: lensBottomAlpha),
-                ],
-              ),
+              color: isDark ? null : ArcadeStyle.daylightActiveNav,
+              gradient: isDark
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white.withValues(alpha: lensTopAlpha),
+                        Colors.white.withValues(alpha: lensBottomAlpha),
+                      ],
+                    )
+                  : null,
               borderRadius: BorderRadius.circular(pillHeight / 2),
               border: Border.all(
-                color: Colors.white.withValues(alpha: borderAlpha),
-                width: 0.8,
+                color: isDark
+                    ? Colors.white.withValues(alpha: borderAlpha)
+                    : ArcadeStyle.daylightBorder,
+                width: isDark ? 0.8 : 1.0,
               ),
             ),
           ),
@@ -223,12 +227,12 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
 
     final outerBg = isDark
         ? const Color(0xFF101014).withValues(alpha: 0.62)
-        : Colors.white.withValues(alpha: 0.68);
+        : ArcadeStyle.daylightCard;
     final selectedIconColor =
-        isDark ? Colors.white : const Color(0xFF0F172A);
+        isDark ? Colors.white : ArcadeStyle.daylightMagenta;
     final unselectedIconColor = isDark
         ? Colors.white.withValues(alpha: 0.86)
-        : const Color(0xFF0F172A).withValues(alpha: 0.72);
+        : ArcadeStyle.daylightText;
 
     const double barHeight = 62.0;
 
@@ -249,14 +253,15 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
                 height: barHeight,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(barHeight / 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-                      blurRadius: 24,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
+                  boxShadow: isDark
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.42),
+                            blurRadius: 24,
+                            offset: const Offset(0, 8),
+                          ),
+                        ]
+                      : ArcadeStyle.daylightNavShadow,
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(barHeight / 2),

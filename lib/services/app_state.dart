@@ -106,6 +106,8 @@ class AppState extends ChangeNotifier {
         visitorEmail = prefs.getString('saved_visitor_email') ?? visitorEmail;
         visitorName = prefs.getString('saved_visitor_name') ?? visitorName;
         visitorBio = prefs.getString('saved_visitor_bio') ?? '';
+        visitorMoodIcon = prefs.getString('saved_visitor_mood_icon') ?? '';
+        visitorMoodLabel = prefs.getString('saved_visitor_mood_label') ?? '';
         visitorUsername = prefs.getString('saved_visitor_username') ?? visitorUsername;
         visitorAuthMethod = prefs.getString('saved_visitor_auth_method') ?? visitorAuthMethod;
         visitorPhone = prefs.getString('saved_visitor_phone') ?? visitorPhone;
@@ -563,6 +565,8 @@ class AppState extends ChangeNotifier {
         await prefs.setString('saved_visitor_email', visitorEmail);
         await prefs.setString('saved_visitor_name', visitorName);
         await prefs.setString('saved_visitor_bio', visitorBio);
+        await prefs.setString('saved_visitor_mood_icon', visitorMoodIcon);
+        await prefs.setString('saved_visitor_mood_label', visitorMoodLabel);
         await prefs.setString('saved_visitor_username', visitorUsername);
         await prefs.setString('saved_visitor_auth_method', visitorAuthMethod);
         await prefs.setString('saved_visitor_phone', visitorPhone);
@@ -573,6 +577,8 @@ class AppState extends ChangeNotifier {
         await prefs.remove('saved_visitor_email');
         await prefs.remove('saved_visitor_name');
         await prefs.remove('saved_visitor_bio');
+        await prefs.remove('saved_visitor_mood_icon');
+        await prefs.remove('saved_visitor_mood_label');
         await prefs.remove('saved_visitor_username');
         await prefs.remove('saved_visitor_phone');
         await prefs.remove('saved_visitor_address');
@@ -3117,9 +3123,18 @@ class AppState extends ChangeNotifier {
   }
 
   String visitorBio = '';
+  String visitorMoodIcon = '';
+  String visitorMoodLabel = '';
 
   void updateVisitorBio(String bio) {
     visitorBio = bio.trim();
+    _savePersistedState();
+    notifyListeners();
+  }
+
+  void updateVisitorMood({required String iconKey, required String label}) {
+    visitorMoodIcon = iconKey.trim();
+    visitorMoodLabel = label.trim();
     _savePersistedState();
     notifyListeners();
   }

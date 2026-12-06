@@ -196,14 +196,18 @@ class SearchFilterSheet extends StatefulWidget {
     required String currentQuery,
     required ValueChanged<SearchFilterState> onApply,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: ArcadeStyle.background,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: ArcadeStyle.cyan, width: 2),
+      backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(
+          color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightMagenta,
+          width: 2,
+        ),
       ),
       builder: (_) => DraggableScrollableSheet(
         expand: false,

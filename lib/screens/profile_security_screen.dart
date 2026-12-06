@@ -10,6 +10,7 @@ import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../utils/festival_date_utils.dart';
+import '../widgets/mood_status_widgets.dart';
 import '../widgets/avatar_crop_dialog.dart';
 import '../widgets/festival_banner_image.dart';
 import '../widgets/festival_date_dropdown_selector.dart';
@@ -1974,23 +1975,16 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           subtitleWidget: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (appState.visitorBio.isNotEmpty) ...[
-                Text(
-                  appState.visitorBio,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: ArcadeStyle.body(
-                    color: isDarkVisitor
-                        ? Colors.white70
-                        : ArcadeStyle.daylightTextSecondary,
-                    fontSize: 12,
-                  ),
+              if (appState.visitorMoodLabel.isNotEmpty) ...[
+                GlowingMoodChip(
+                  iconKey: appState.visitorMoodIcon,
+                  label: appState.visitorMoodLabel,
                 ),
                 const SizedBox(height: 6),
               ],
               InkWell(
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => _openEditBioDialog(context, appState),
+                onTap: () => showMoodPickerDialog(context, appState),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -2018,7 +2012,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                       ),
                       const SizedBox(width: 5),
                       Text(
-                        appState.visitorBio.isEmpty ? 'Bio' : 'Edit Bio',
+                        appState.visitorMoodLabel.isEmpty ? 'Mood' : 'Edit Mood',
                         style: ArcadeStyle.pixel(
                           fontSize: 9.5,
                           color: isDarkVisitor
@@ -3207,71 +3201,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           SnackBar(content: Text('Could not pick image: $e')),
         );
       }
-    }
-  }
-
-  Future<void> _openEditBioDialog(BuildContext context, AppState appState) async {
-    final ctrl = TextEditingController(text: appState.visitorBio);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark ? ArcadeStyle.background : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
-            width: 1.5,
-          ),
-        ),
-        title: Text(
-          appState.visitorBio.isEmpty ? 'ADD BIO' : 'EDIT BIO',
-          style: ArcadeStyle.pixel(
-            fontSize: 12,
-            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightText,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: TextField(
-          controller: ctrl,
-          maxLength: 140,
-          maxLines: 3,
-          autofocus: true,
-          style: TextStyle(
-            color: isDark ? Colors.white : ArcadeStyle.daylightText,
-            fontSize: 13,
-          ),
-          decoration: InputDecoration(
-            hintText: 'Tell festival buddies a little about yourself...',
-            hintStyle: TextStyle(
-              color: isDark ? Colors.white38 : Colors.black38,
-              fontSize: 12,
-            ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: ArcadeStyle.yellow,
-              foregroundColor: Colors.black,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: Text(
-              'Save',
-              style: ArcadeStyle.pixel(fontSize: 10, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (saved != null) {
-      appState.updateVisitorBio(saved);
     }
   }
 

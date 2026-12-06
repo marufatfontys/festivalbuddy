@@ -1521,7 +1521,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
   MapPinPoint? _selectedMapPin;
   PersonalSavedPin? _selectedPersonalPin;
   BuddyFriend? _selectedFriendPin;
-  bool _showPinRail = true;
+  bool _showPinRail = false;
   final Map<String, MapPinPoint> _annotationToMapPin = {};
   final Map<String, PersonalSavedPin> _annotationToPersonalPin = {};
   final Map<String, BuddyFriend> _annotationToFriendPin = {};
@@ -2333,13 +2333,28 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                                                     ),
                                                   ),
                                                   if (isPinned) ...[
-                                                    const SizedBox(width: 5),
-                                                    Container(
-                                                      width: 6,
-                                                      height: 6,
-                                                      decoration: BoxDecoration(
-                                                        color: type.color,
-                                                        shape: BoxShape.circle,
+                                                    const SizedBox(width: 6),
+                                                    GestureDetector(
+                                                      onTap: () {
+                                                        widget.appState.removePersonalPin(
+                                                          festivalId: fest.id,
+                                                          type: type,
+                                                        );
+                                                        if (_selectedPersonalPin?.type == type) {
+                                                          setState(() => _selectedPersonalPin = null);
+                                                        }
+                                                      },
+                                                      child: Container(
+                                                        padding: const EdgeInsets.all(2),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.white.withValues(alpha: 0.14),
+                                                          shape: BoxShape.circle,
+                                                        ),
+                                                        child: const Icon(
+                                                          Icons.close_rounded,
+                                                          size: 12,
+                                                          color: Colors.white70,
+                                                        ),
                                                       ),
                                                     ),
                                                   ],

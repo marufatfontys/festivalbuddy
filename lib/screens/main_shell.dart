@@ -1473,6 +1473,9 @@ Row(
                   children: [
                     IconButton(
                       tooltip: 'Sort Festivals',
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
                       onPressed: () => _openSortPickerSheet(context),
                       icon: SizedBox(
                         width: 20,
@@ -1492,8 +1495,8 @@ Row(
                     ),
                     if (_searchFilter.sortBy != 'recommended')
                       Positioned(
-                        top: 8,
-                        right: 8,
+                        top: 6,
+                        right: 4,
                         child: Container(
                           width: 7,
                           height: 7,
@@ -1510,6 +1513,9 @@ Row(
                   children: [
                     IconButton(
                       tooltip: 'Filter Festivals',
+                      padding: const EdgeInsets.only(right: 6),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
                       onPressed: () => _openSearchFilter(),
                       icon: Icon(
                         Icons.tune_rounded,
@@ -1890,14 +1896,20 @@ Row(
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: PixelCard(
-        strokeColor: ArcadeStyle.magenta,
-        strokeWidth: 2.8,
-        fillColor: Colors.transparent,
-        stepSize: 6.0,
-        padding: const EdgeInsets.all(12),
-        onTap: () => _openFestivalDetails(festival),
-        child: Column(
+      child: Container(
+        decoration: isDark
+            ? null
+            : const BoxDecoration(
+                boxShadow: ArcadeStyle.daylightCardShadow,
+              ),
+        child: PixelCard(
+          strokeColor: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
+          strokeWidth: isDark ? 2.8 : 3.0,
+          fillColor: isDark ? Colors.transparent : ArcadeStyle.daylightCard,
+          stepSize: 6.0,
+          padding: const EdgeInsets.all(12),
+          onTap: () => _openFestivalDetails(festival),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1923,11 +1935,13 @@ Row(
                     padding: const EdgeInsets.all(2),
                     child: Icon(
                       isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      color: ArcadeStyle.magentaHot,
+                      color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                       size: 20,
-                      shadows: const [
-                        Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
-                      ],
+                      shadows: isDark
+                          ? const [
+                              Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
+                            ]
+                          : null,
                     ),
                   ),
                 ),
@@ -2036,11 +2050,13 @@ Row(
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: ArcadeStyle.yellow,
+                      color: ArcadeStyle.adaptiveCtaYellow(context),
                       borderRadius: BorderRadius.circular(10),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
-                      ],
+                      boxShadow: isDark
+                          ? const [
+                              BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
+                            ]
+                          : ArcadeStyle.daylightButtonShadow,
                     ),
                     child: Text(
                       '€${festival.priceEur.toInt()}',
@@ -2093,6 +2109,7 @@ Row(
             ],
           ],
         ),
+      ),
       ),
     );
   }
