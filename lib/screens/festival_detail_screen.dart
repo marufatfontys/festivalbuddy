@@ -49,6 +49,9 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
           }
         });
       }
+      if (!_tabController.indexIsChanging && mounted) {
+        setState(() {});
+      }
     });
   }
 
@@ -230,73 +233,169 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             .firstOrNull;
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
+        final activeTab = _tabController.index;
+        final isMapTab = activeTab == 1;
+        final topInset = MediaQuery.paddingOf(context).top;
 
         return Scaffold(
           backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
-          appBar: AppBar(
-            backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
-            elevation: 0,
-            leading: IconButton(
-              icon: Text(
-                '<',
-                style: ArcadeStyle.pixel(
-                  fontSize: 20,
-                  color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: Text(
-              festival.name,
-              style: ArcadeStyle.pixel(
-                fontSize: 14,
-                color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                fontWeight: FontWeight.bold,
-                shadows: isDark ? ArcadeStyle.yellowGlow : null,
-              ),
-            ),
-            centerTitle: true,
-            actions: [
-              IconButton(
-                onPressed: () => widget.appState.toggleFavorite(festival.id),
-                icon: Icon(
-                  isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  color: isFav
-                      ? (isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta)
-                      : ArcadeStyle.magenta,
-                  size: 26,
-                ),
-              ),
-            ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(54),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: _buildIconPillTabBar(context, isDark),
-              ),
-            ),
-          ),
-          body: TabBarView(
-            controller: _tabController,
+          extendBodyBehindAppBar: true,
+          extendBody: isMapTab,
+          body: Stack(
             children: [
-              _buildOverviewTab(context, festival, recommendation),
-              _hasLoadedVenueMap
-                  ? CompanionView(
-                      appState: widget.appState,
-                      festival: festival,
-                      showFestivalSelector: false,
-                      embeddedFullScreen: true,
-                    )
-                  : Center(
-                      child: CircularProgressIndicator(
-                        color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
-                      ),
+              // Main 3-tab content: Map tab is true edge-to-edge fullscreen;
+              // Info & Lineup tabs sit cleanly below the header.
+              Positioned.fill(
+                child: TabBarView(
+                  controller: _tabController,
+                  physics: isMapTab
+                      ? const NeverScrollableScrollPhysics()
+                      : const BouncingScrollPhysics(),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(top: topInset + 108),
+                      child: _buildOverviewTab(context, festival, recommendation),
                     ),
-              _buildLineupTab(context, festival),
+                    _hasLoadedVenueMap
+                        ? CompanionView(
+                            appState: widget.appState,
+                            festival: festival,
+                            showFestivalSelector: false,
+                            embeddedFullScreen: true,
+                          )
+                        : Center(
+                            child: CircularProgressIndicator(
+                              color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                            ),
+                          ),
+                    Padding(
+                      padding: EdgeInsets.only(top: topInset + 108),
+                      child: _buildLineupTab(context, festival),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Top Header: floats transparently over the fullscreen Map,
+              // solid background on Description & Lineup tabs.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  color: isMapTab
+                      ? Colors.transparent
+                      : (isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        12,
+                        isMapTab ? 8 : 4,
+                        12,
+                        isMapTab ? 4 : 8,
+                      ),
+                      child: isMapTab
+                          ? Row(
+                              children: [
+                                Material(
+                                  color: const Color(0xFF131124).withValues(alpha: 0.88),
+                                  shape: CircleBorder(
+                                    side: BorderSide(
+                                      color: Colors.white.withValues(alpha: 0.22),
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  elevation: 6,
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => Navigator.of(context).pop(),
+                                    child: const SizedBox(
+                                      width: 42,
+                                      height: 42,
+                                      child: Icon(
+                                        Icons.arrow_back_ios_new_rounded,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _buildIconPillTabBar(context, isDark, floating: true),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  height: 44,
+                                  child: Row(
+                                    children: [
+                                      IconButton(
+                                        icon: Text(
+                                          '<',
+                                          style: ArcadeStyle.pixel(
+                                            fontSize: 20,
+                                            color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        onPressed: () => Navigator.of(context).pop(),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          festival.name,
+                                          textAlign: TextAlign.center,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: ArcadeStyle.pixel(
+                                            fontSize: 14,
+                                            color: isDark
+                                                ? ArcadeStyle.yellow
+                                                : ArcadeStyle.daylightYellow,
+                                            fontWeight: FontWeight.bold,
+                                            shadows: isDark ? ArcadeStyle.yellowGlow : null,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        onPressed: () =>
+                                            widget.appState.toggleFavorite(festival.id),
+                                        icon: Icon(
+                                          isFav
+                                              ? Icons.favorite_rounded
+                                              : Icons.favorite_border_rounded,
+                                          color: isFav
+                                              ? (isDark
+                                                  ? ArcadeStyle.magentaHot
+                                                  : ArcadeStyle.daylightMagenta)
+                                              : ArcadeStyle.magenta,
+                                          size: 26,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                                  child: _buildIconPillTabBar(context, isDark),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
-          bottomNavigationBar: SafeArea(
+          bottomNavigationBar: activeTab != 0
+              ? null
+              : SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
@@ -1050,15 +1149,25 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     );
   }
 
-  Widget _buildIconPillTabBar(BuildContext context, bool isDark) {
-    final barBg = isDark
-        ? const Color(0xFF1A1432)
-        : const Color(0xFFEEEFF7);
-    final barBorder = isDark
-        ? ArcadeStyle.cyan.withValues(alpha: 0.28)
-        : const Color(0xFFD9DCEB);
-    final activeColor = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
-    final inactiveColor = isDark ? Colors.white70 : const Color(0xFF1B1931);
+  Widget _buildIconPillTabBar(
+    BuildContext context,
+    bool isDark, {
+    bool floating = false,
+  }) {
+    final barBg = floating
+        ? const Color(0xFF131124).withValues(alpha: 0.88)
+        : (isDark ? const Color(0xFF1A1432) : const Color(0xFFEEEFF7));
+    final barBorder = floating
+        ? Colors.white.withValues(alpha: 0.22)
+        : (isDark
+            ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+            : const Color(0xFFD9DCEB));
+    final activeColor = floating
+        ? ArcadeStyle.cyan
+        : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan);
+    final inactiveColor = floating
+        ? Colors.white70
+        : (isDark ? Colors.white70 : const Color(0xFF1B1931));
 
     const tooltips = ['Description', 'Venue & Map', 'Lineup'];
     const kinds = [

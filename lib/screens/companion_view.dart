@@ -2075,7 +2075,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
 
           // Top-Right Location Hidden / Share Toggle
           Positioned(
-            top: widget.embedded ? 12 : 0,
+            top: widget.embedded ? MediaQuery.paddingOf(context).top + 60 : 0,
             right: 12,
             child: SafeArea(
               top: !widget.embedded,
@@ -2143,7 +2143,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
           // Left-Side Collapsible Pin Locations Rail
           if (fest.mapPins.isNotEmpty)
             Positioned(
-              top: widget.embedded ? 12 : 66,
+              top: widget.embedded ? MediaQuery.paddingOf(context).top + 60 : 66,
               left: 10,
               bottom: (_selectedMapPin != null ||
                       _selectedPersonalPin != null ||
