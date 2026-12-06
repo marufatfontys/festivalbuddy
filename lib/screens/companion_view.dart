@@ -2209,10 +2209,12 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                           padding: EdgeInsets.zero,
                           shrinkWrap: true,
                           itemCount: fest.mapPins.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          separatorBuilder: (_, _) => const SizedBox(height: 6),
                           itemBuilder: (context, idx) {
                             final pin = fest.mapPins[idx];
                             final isSelected = _selectedMapPin?.id == pin.id;
+                            final pLat = fest.latitude + (pin.y - 0.5) * 0.005;
+                            final pLng = fest.longitude + (pin.x - 0.5) * 0.007;
                             return Material(
                               color: const Color(0xFF131124).withValues(
                                 alpha: isSelected ? 0.96 : 0.84,
@@ -2231,8 +2233,8 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                                     mbx.CameraOptions(
                                       center: mbx.Point(
                                         coordinates: mbx.Position(
-                                          pin.longitude,
-                                          pin.latitude,
+                                          pLng,
+                                          pLat,
                                         ),
                                       ),
                                       zoom: 16.5,
