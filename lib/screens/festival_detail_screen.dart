@@ -36,14 +36,15 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     super.initState();
     _hasLoadedVenueMap = widget.initialTab == 1;
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTab,
+      initialIndex: widget.initialTab.clamp(0, 2),
     );
     _tabController.addListener(() {
       if (_tabController.index == 1 && !_hasLoadedVenueMap) {
-        setState(() => _hasLoadedVenueMap = true);
+        _hasLoadedVenueMap = true;
       }
+      if (mounted) setState(() {});
     });
   }
 
@@ -265,18 +266,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               ),
             ],
             bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(38),
-              child: TabBar(
-                controller: _tabController,
-                indicatorColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                labelColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                unselectedLabelColor: isDark ? Colors.white60 : ArcadeStyle.daylightTextSecondary,
-                labelStyle: ArcadeStyle.pixel(fontSize: 11, fontWeight: FontWeight.bold),
-                unselectedLabelStyle: ArcadeStyle.pixel(fontSize: 11),
-                tabs: const [
-                  Tab(text: 'Description'),
-                  Tab(text: 'Venue & Lineup'),
-                ],
+              preferredSize: const Size.fromHeight(54),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: _buildIconPillTabBar(context, isDark),
               ),
             ),
           ),
@@ -295,6 +288,7 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
                         color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
                       ),
                     ),
+              _buildLineupTab(context, festival),
             ],
           ),
           bottomNavigationBar: SafeArea(
@@ -1050,4 +1044,312 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
       ),
     );
   }
+
+  Widget _buildIconPillTabBar(BuildContext context, bool isDark) {
+    final activeIdx = _tabController.index;
+    final barBg = isDark
+        ? const Color(0xFF1A1432)
+        : const Color(0xFFEEEFF7);
+    final barBorder = isDark
+        ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+        : const Color(0xFFD9DCEB);
+    final activeColor = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
+    final inactiveColor = isDark ? Colors.white70 : const Color(0xFF1B1931);
+
+    const tooltips = ['Description', 'Venue & Map', 'Lineup'];
+    const kinds = [
+      _DetailTabIconKind.info,
+      _DetailTabIconKind.pin,
+      _DetailTabIconKind.music,
+    ];
+
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: barBg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: barBorder, width: 1.2),
+      ),
+      child: Row(
+        children: List.generate(3, (i) {
+          final isSelected = activeIdx == i;
+          return Expanded(
+            child: Tooltip(
+              message: tooltips[i],
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _tabController.animateTo(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? activeColor.withValues(alpha: isDark ? 0.22 : 0.16)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                    border: isSelected
+                        ? Border.all(
+                            color: activeColor.withValues(alpha: 0.75),
+                            width: 1.2,
+                          )
+                        : null,
+                    boxShadow: isSelected
+                        ? [
+                            BoxShadow(
+                              color: activeColor.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CustomPaint(
+                      painter: _DetailTabIconPainter(
+                        kind: kinds[i],
+                        color: isSelected ? activeColor : inactiveColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildLineupTab(BuildContext context, Festival festival) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
+    final secondary = isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta;
+    final textPrimary = isDark ? Colors.white : ArcadeStyle.daylightText;
+    final textSecondary = isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary;
+
+    if (festival.lineup.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 40,
+                height: 40,
+                child: CustomPaint(
+                  painter: _DetailTabIconPainter(
+                    kind: _DetailTabIconKind.music,
+                    color: accent,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'LINEUP COMING SOON',
+                style: ArcadeStyle.pixel(
+                  fontSize: 12,
+                  color: textPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Stage times and artists will appear here once announced.',
+                textAlign: TextAlign.center,
+                style: ArcadeStyle.body(fontSize: 12, color: textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        if (festival.genres.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: festival.genres.map((g) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: secondary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: secondary.withValues(alpha: 0.5)),
+                ),
+                child: Text(
+                  g,
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9.5,
+                    color: secondary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+        ],
+        ...festival.lineup.map((slot) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: ArcadeStyle.adaptiveCard(context),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CustomPaint(
+                        painter: _DetailTabIconPainter(
+                          kind: _DetailTabIconKind.music,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          slot.artist,
+                          style: ArcadeStyle.pixel(
+                            fontSize: 12,
+                            color: textPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${slot.stageName} • ${slot.dayLabel}',
+                          style: ArcadeStyle.body(
+                            fontSize: 12,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                          .withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      slot.timeRange,
+                      style: ArcadeStyle.pixel(
+                        fontSize: 9.5,
+                        color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+enum _DetailTabIconKind { info, pin, music }
+
+/// Custom thin-stroke outline icons matching the minimalist reference pill bar:
+/// 1) Info circle (i), 2) Teardrop location pin, 3) Open-head eighth note (♪).
+class _DetailTabIconPainter extends CustomPainter {
+  const _DetailTabIconPainter({
+    required this.kind,
+    required this.color,
+  });
+
+  final _DetailTabIconKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.095
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    switch (kind) {
+      case _DetailTabIconKind.info:
+        final c = Offset(s / 2, s / 2);
+        canvas.drawCircle(c, s * 0.41, stroke);
+        // Dot of 'i'
+        canvas.drawCircle(Offset(s * 0.5, s * 0.34), s * 0.048, fill);
+        // Stem of 'i'
+        canvas.drawLine(
+          Offset(s * 0.5, s * 0.47),
+          Offset(s * 0.5, s * 0.67),
+          stroke,
+        );
+        break;
+      case _DetailTabIconKind.pin:
+        final path = Path()
+          ..moveTo(s * 0.5, s * 0.88)
+          ..cubicTo(s * 0.5, s * 0.88, s * 0.16, s * 0.60, s * 0.16, s * 0.40)
+          ..arcToPoint(
+            Offset(s * 0.84, s * 0.40),
+            radius: Radius.circular(s * 0.34),
+            clockwise: true,
+          )
+          ..cubicTo(s * 0.84, s * 0.60, s * 0.5, s * 0.88, s * 0.5, s * 0.88)
+          ..close();
+        canvas.drawPath(path, stroke);
+        canvas.drawCircle(Offset(s * 0.5, s * 0.40), s * 0.13, stroke);
+        break;
+      case _DetailTabIconKind.music:
+        // Open-head eighth note (♪) matching the reference outline
+        final headCenter = Offset(s * 0.38, s * 0.72);
+        final headR = s * 0.145;
+        canvas.drawCircle(headCenter, headR, stroke);
+        final stemX = headCenter.dx + headR;
+        final stemTopY = s * 0.18;
+        final stem = Path()
+          ..moveTo(stemX, headCenter.dy)
+          ..lineTo(stemX, stemTopY)
+          ..lineTo(s * 0.78, s * 0.30);
+        canvas.drawPath(stem, stroke);
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DetailTabIconPainter oldDelegate) =>
+      oldDelegate.kind != kind || oldDelegate.color != color;
 }

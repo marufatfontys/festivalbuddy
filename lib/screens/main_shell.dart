@@ -1572,11 +1572,13 @@ Row(
               _buildVibePill(
                 context,
                 label: 'All Fest.',
-                isSelected: _searchCtrl.text.trim().isEmpty &&
+                isSelected: !_showFavoritesOnly &&
+                    _searchCtrl.text.trim().isEmpty &&
                     _selectedGenreFilter == null &&
                     _searchFilter.sortBy == 'recommended' &&
                     !_searchFilter.hasActiveFilters,
                 onTap: () => setState(() {
+                  _showFavoritesOnly = false;
                   _selectedGenreFilter = null;
                   _searchCtrl.clear();
                   _searchFilter.reset();
@@ -1631,13 +1633,20 @@ Row(
               child: Column(
                 children: [
                   Icon(
-                    Icons.tune_rounded,
+                    _showFavoritesOnly
+                        ? Icons.favorite_border_rounded
+                        : Icons.tune_rounded,
                     size: 40,
-                    color: ArcadeStyle.adaptiveCyan(context),
+                    color: _showFavoritesOnly
+                        ? ArcadeStyle.adaptiveMagenta(context)
+                        : ArcadeStyle.adaptiveCyan(context),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'No festivals match your search & filters',
+                    _showFavoritesOnly
+                        ? 'No favorite festivals yet'
+                        : 'No festivals match your search & filters',
+                    textAlign: TextAlign.center,
                     style: ArcadeStyle.pixel(
                       fontSize: 12,
                       color: Theme.of(context).brightness == Brightness.dark
@@ -1646,6 +1655,19 @@ Row(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (_showFavoritesOnly) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Tap the heart icon on any festival to save it here.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white70
+                            : ArcadeStyle.daylightTextSecondary,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   FilledButton.tonal(
                     style: FilledButton.styleFrom(
@@ -1654,13 +1676,16 @@ Row(
                     ),
                     onPressed: () {
                       setState(() {
+                        _showFavoritesOnly = false;
                         _selectedGenreFilter = null;
                         _searchCtrl.clear();
                         _searchFilter.reset();
                       });
                     },
                     child: Text(
-                      'Reset All Filters',
+                      _showFavoritesOnly
+                          ? 'Show All Festivals'
+                          : 'Reset All Filters',
                       style: ArcadeStyle.pixel(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                   ),

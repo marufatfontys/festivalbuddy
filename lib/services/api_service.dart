@@ -299,6 +299,8 @@ class ApiService {
     String message, {
     String userRole = 'guest',
     String? userName,
+    double? userLat,
+    double? userLng,
     List<Map<String, String>> conversationHistory = const [],
   }) async {
     // The backend owns Gemini credentials; Flutter only calls this endpoint.
@@ -312,7 +314,11 @@ class ApiService {
               'message': message,
               'role': userRole,
               'userName': userName,
-              'conversation_history': conversationHistory.take(12).toList(),
+              if (userLat != null && userLng != null) 'userLat': userLat,
+              if (userLat != null && userLng != null) 'userLng': userLng,
+              'conversation_history': conversationHistory.length > 12
+                  ? conversationHistory.sublist(conversationHistory.length - 12)
+                  : conversationHistory,
             }),
           )
           .timeout(const Duration(seconds: 80));

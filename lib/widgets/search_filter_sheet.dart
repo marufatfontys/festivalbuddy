@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../data/festival_categories.dart';
 import '../models/festival_models.dart';
 import '../theme/arcade_style.dart';
 
 class SearchFilterState {
   String? selectedCity;
   String? selectedCategory;
+  Set<String> selectedSubCategories;
   double? maxPrice;
   bool freeWaterOnly;
   bool transitIncludedOnly;
@@ -15,17 +17,19 @@ class SearchFilterState {
   SearchFilterState({
     this.selectedCity,
     this.selectedCategory,
+    Set<String>? selectedSubCategories,
     this.maxPrice,
     this.freeWaterOnly = false,
     this.transitIncludedOnly = false,
     this.bikeParkingOnly = false,
     this.reusableCupsOnly = false,
     this.sortBy = 'recommended',
-  });
+  }) : selectedSubCategories = selectedSubCategories ?? <String>{};
 
   bool get hasActiveFilters =>
       selectedCity != null ||
       selectedCategory != null ||
+      selectedSubCategories.isNotEmpty ||
       maxPrice != null ||
       freeWaterOnly ||
       transitIncludedOnly ||
@@ -37,6 +41,7 @@ class SearchFilterState {
     int count = 0;
     if (selectedCity != null) count++;
     if (selectedCategory != null) count++;
+    count += selectedSubCategories.length;
     if (maxPrice != null) count++;
     if (freeWaterOnly) count++;
     if (transitIncludedOnly) count++;
@@ -49,6 +54,7 @@ class SearchFilterState {
   void reset() {
     selectedCity = null;
     selectedCategory = null;
+    selectedSubCategories.clear();
     maxPrice = null;
     freeWaterOnly = false;
     transitIncludedOnly = false;
@@ -61,6 +67,7 @@ class SearchFilterState {
     return SearchFilterState(
       selectedCity: selectedCity,
       selectedCategory: selectedCategory,
+      selectedSubCategories: Set<String>.from(selectedSubCategories),
       maxPrice: maxPrice,
       freeWaterOnly: freeWaterOnly,
       transitIncludedOnly: transitIncludedOnly,
@@ -89,11 +96,13 @@ class SearchFilterState {
         }
       }
 
-      // 3. Category / Type Filter
-      if (selectedCategory != null && selectedCategory!.isNotEmpty && selectedCategory != 'All Types') {
-        final matchesCat = f.categoryLabel.toLowerCase() == selectedCategory!.toLowerCase();
-        final matchesGenre = f.genres.any((g) => g.toLowerCase() == selectedCategory!.toLowerCase());
-        if (!matchesCat && !matchesGenre) return false;
+      // 3. Category / Sub-Category Filter
+      if (!FestivalCategories.matchesFestival(
+        f,
+        mainCategory: selectedCategory,
+        subCategories: selectedSubCategories,
+      )) {
+        return false;
       }
 
       // 4. Price Filter
@@ -228,14 +237,9 @@ class _SearchFilterSheetState extends State<SearchFilterSheet> {
     'Utrecht',
   ];
 
-  static const List<String> _categories = [
-    'All Types',
-    'Music',
-    'Arts',
-    'Food',
-    'Rock',
-    'Street Food',
-    'Sculpture',
+  static final List<String> _categories = [
+    FestivalCategories.allTypes,
+    ...FestivalCategories.mainCategories,
   ];
 
   static const List<(String, String)> _sortOptions = [
@@ -344,14 +348,14 @@ class _SearchFilterSheetState extends State<SearchFilterSheet> {
 
               const SizedBox(height: 18),
 
-              // 2. Festival Category / Type
+              // 2. Festival Category / Type (Main + expandable Sub-Categories)
               _buildSectionTitle('2. TYPE OF FESTIVAL', Icons.category_outlined, ArcadeStyle.magenta),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: _categories.map((cat) {
-                  final isSelected = (_filter.selectedCategory == null && cat == 'All Types') ||
+                  final isSelected = (_filter.selectedCategory == null && cat == FestivalCategories.allTypes) ||
                       _filter.selectedCategory == cat;
                   return _buildRetroChoiceChip(
                     label: cat,
@@ -359,11 +363,111 @@ class _SearchFilterSheetState extends State<SearchFilterSheet> {
                     activeColor: ArcadeStyle.magenta,
                     onTap: () {
                       setState(() {
-                        _filter.selectedCategory = cat == 'All Types' ? null : cat;
+                        if (cat == FestivalCategories.allTypes) {
+                          _filter.selectedCategory = null;
+                          _filter.selectedSubCategories.clear();
+                        } else if (_filter.selectedCategory != cat) {
+                          _filter.selectedCategory = cat;
+                          _filter.selectedSubCategories.clear();
+                        }
                       });
                     },
                   );
                 }).toList(),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topLeft,
+                child: _filter.selectedCategory == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: ArcadeStyle.magenta.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: ArcadeStyle.magenta.withValues(alpha: 0.35),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.subdirectory_arrow_right_rounded,
+                                    size: 16,
+                                    color: ArcadeStyle.cyan,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      '${_filter.selectedCategory!.toUpperCase()} SUB-CATEGORIES',
+                                      style: ArcadeStyle.pixel(
+                                        fontSize: 9.5,
+                                        color: ArcadeStyle.cyan,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_filter.selectedSubCategories.isNotEmpty)
+                                    GestureDetector(
+                                      onTap: () => setState(
+                                        () => _filter.selectedSubCategories.clear(),
+                                      ),
+                                      child: Text(
+                                        'Clear',
+                                        style: ArcadeStyle.pixel(
+                                          fontSize: 9,
+                                          color: ArcadeStyle.yellow,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Pick one or more, or tap Show Matching for all ${_filter.selectedCategory}.',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.white60,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: FestivalCategories.subCategoriesFor(
+                                  _filter.selectedCategory,
+                                ).map((sub) {
+                                  final isSubSelected =
+                                      _filter.selectedSubCategories.contains(sub);
+                                  return _buildRetroChoiceChip(
+                                    label: sub,
+                                    isSelected: isSubSelected,
+                                    activeColor: ArcadeStyle.cyan,
+                                    onTap: () {
+                                      setState(() {
+                                        if (isSubSelected) {
+                                          _filter.selectedSubCategories.remove(sub);
+                                        } else {
+                                          _filter.selectedSubCategories.add(sub);
+                                        }
+                                      });
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
               ),
 
               const SizedBox(height: 18),

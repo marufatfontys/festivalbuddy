@@ -18,7 +18,11 @@ void main() async {
   try {
     await LocalNotificationService.instance.init();
   } catch (_) {}
-  runApp(FestivalBuddyApp());
+  final appState = AppState();
+  try {
+    await appState.ready.timeout(const Duration(milliseconds: 350));
+  } catch (_) {}
+  runApp(FestivalBuddyApp(appState: appState));
 }
 
 class FestivalBuddyApp extends StatefulWidget {

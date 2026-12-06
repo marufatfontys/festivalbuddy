@@ -1189,14 +1189,55 @@ app.delete('/api/organizers/:email', requireRole('admin'), async (req, res) => {
 // (`published_events` AND `pending_event_approvals`)
 // ============================================================================
 
+function withCachedBannerUrl(formatted, req) {
+  const raw = formatted.bannerImagePath;
+  if (typeof raw === 'string' && raw.startsWith('data:image/')) {
+    const hash = crypto.createHash('sha1').update(raw).digest('hex').slice(0, 12);
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim();
+    const host = (req.headers['x-forwarded-host'] || req.get('host') || 'festivalbuddy.live').toString().split(',')[0].trim();
+    return {
+      ...formatted,
+      bannerImagePath: `${proto}://${host}/api/festivals/${encodeURIComponent(formatted.id)}/banner?v=${hash}`,
+    };
+  }
+  return formatted;
+}
+
+// GET /api/festivals/:id/banner -> Serves festival banner as cacheable binary image
+app.get('/api/festivals/:id/banner', async (req, res) => {
+  try {
+    const id = req.params.id;
+    let row = await dbGet('SELECT bannerImagePath FROM published_events WHERE id = ?', [id]);
+    if (!row) {
+      row = await dbGet('SELECT bannerImagePath FROM pending_event_approvals WHERE id = ?', [id]);
+    }
+    const raw = row?.bannerImagePath;
+    if (!raw || typeof raw !== 'string') {
+      return res.status(404).end();
+    }
+    const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (!match) {
+      return res.status(404).end();
+    }
+    const mime = match[1];
+    const buf = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Length', buf.length);
+    return res.send(buf);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // GET all festivals (combines published_events + pending_event_approvals)
 app.get('/api/festivals', async (req, res) => {
   try {
     const publishedRows = await dbAll('SELECT * FROM published_events ORDER BY createdAt DESC');
     const pendingRows = await dbAll('SELECT * FROM pending_event_approvals ORDER BY createdAt DESC');
 
-    const published = publishedRows.map(r => formatEventRow(r, true));
-    const pending = pendingRows.map(r => formatEventRow(r, false));
+    const published = publishedRows.map(r => withCachedBannerUrl(formatEventRow(r, true), req));
+    const pending = pendingRows.map(r => withCachedBannerUrl(formatEventRow(r, false), req));
 
     res.json([...pending, ...published]);
   } catch (err) {
@@ -1207,7 +1248,7 @@ app.get('/api/festivals', async (req, res) => {
 app.get('/api/festivals/published', async (req, res) => {
   try {
     const rows = await dbAll('SELECT * FROM published_events ORDER BY createdAt DESC');
-    res.json(rows.map(r => formatEventRow(r, true)));
+    res.json(rows.map(r => withCachedBannerUrl(formatEventRow(r, true), req)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1216,7 +1257,7 @@ app.get('/api/festivals/published', async (req, res) => {
 app.get('/api/festivals/pending', async (req, res) => {
   try {
     const rows = await dbAll('SELECT * FROM pending_event_approvals ORDER BY createdAt DESC');
-    res.json(rows.map(r => formatEventRow(r, false)));
+    res.json(rows.map(r => withCachedBannerUrl(formatEventRow(r, false), req)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -3937,6 +3978,8 @@ app.post('/api/chat', async (req, res) => {
             message,
             role: typeof req.body.role === 'string' ? req.body.role : 'guest',
             userName: typeof req.body.userName === 'string' ? req.body.userName : null,
+            userLat: Number.isFinite(Number(req.body.userLat)) ? Number(req.body.userLat) : null,
+            userLng: Number.isFinite(Number(req.body.userLng)) ? Number(req.body.userLng) : null,
             conversation_history: Array.isArray(req.body.conversation_history)
               ? req.body.conversation_history.slice(-12)
               : [],

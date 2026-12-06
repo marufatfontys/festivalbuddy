@@ -58,9 +58,11 @@ def chat():
 
         user_name = data.get("userName")
         user_role = data.get("role") or "guest"
+        user_lat = data.get("userLat")
+        user_lng = data.get("userLng")
 
         weather_context = get_festival_weather_context(
-            user_message, festivals, history
+            user_message, festivals, history, user_lat=user_lat, user_lng=user_lng
         )
         prompt = (
             create_system_prompt(festivals, user_name=user_name, user_role=user_role)

@@ -52,9 +52,13 @@ class AppState extends ChangeNotifier {
   AppState() {
     _festivals = List<Festival>.from(SampleData.initialFestivals);
     _seedDefaultAccountsAndData();
-    _loadPersistedState();
+    ready = _loadPersistedState();
     _startCloudSyncPolling();
   }
+
+  /// Resolves once local SharedPreferences state (cached festivals, auth, etc.)
+  /// has been hydrated so `main()` can await it before `runApp()`.
+  late final Future<void> ready;
 
   bool _hasSeededNotificationBaselines = false;
   final Set<String> _knownPublishedFestivalIds = {};
@@ -101,6 +105,7 @@ class AppState extends ChangeNotifier {
 
         visitorEmail = prefs.getString('saved_visitor_email') ?? visitorEmail;
         visitorName = prefs.getString('saved_visitor_name') ?? visitorName;
+        visitorBio = prefs.getString('saved_visitor_bio') ?? '';
         visitorUsername = prefs.getString('saved_visitor_username') ?? visitorUsername;
         visitorAuthMethod = prefs.getString('saved_visitor_auth_method') ?? visitorAuthMethod;
         visitorPhone = prefs.getString('saved_visitor_phone') ?? visitorPhone;
@@ -551,6 +556,7 @@ class AppState extends ChangeNotifier {
         await prefs.setString('saved_auth_mode', 'visitor');
         await prefs.setString('saved_visitor_email', visitorEmail);
         await prefs.setString('saved_visitor_name', visitorName);
+        await prefs.setString('saved_visitor_bio', visitorBio);
         await prefs.setString('saved_visitor_username', visitorUsername);
         await prefs.setString('saved_visitor_auth_method', visitorAuthMethod);
         await prefs.setString('saved_visitor_phone', visitorPhone);
@@ -560,6 +566,7 @@ class AppState extends ChangeNotifier {
         await prefs.remove('saved_user_email');
         await prefs.remove('saved_visitor_email');
         await prefs.remove('saved_visitor_name');
+        await prefs.remove('saved_visitor_bio');
         await prefs.remove('saved_visitor_username');
         await prefs.remove('saved_visitor_phone');
         await prefs.remove('saved_visitor_address');
@@ -3083,6 +3090,7 @@ class AppState extends ChangeNotifier {
   }
 
   void signOutToGuest() {
+    final stayOnOrganizer = isOrganizerAuthenticated || isProfileViewingOrganizer;
     final tokenToRevoke = authSessionToken;
     authSessionToken = null;
     _syncApiAuthToken();
@@ -3091,7 +3099,7 @@ class AppState extends ChangeNotifier {
     }
     isVisitorAuthenticated = false;
     isOrganizerAuthenticated = false;
-    isProfileViewingOrganizer = false;
+    isProfileViewingOrganizer = stayOnOrganizer;
     organizerKvkVerification = null;
     _activeRole = UserRole.guest;
     _currentUserEmail = null;
@@ -3099,6 +3107,14 @@ class AppState extends ChangeNotifier {
     _resetAccountScopedMemoryState();
     _savePersistedState();
     _loadAccountScopedLocalState('guest').then((_) => notifyListeners());
+    notifyListeners();
+  }
+
+  String visitorBio = '';
+
+  void updateVisitorBio(String bio) {
+    visitorBio = bio.trim();
+    _savePersistedState();
     notifyListeners();
   }
 

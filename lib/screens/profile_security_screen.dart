@@ -1970,8 +1970,69 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       children: [
         _buildProfileBanner(
           title: appState.visitorName,
-          subtitle:
-              '${appState.visitorEmail} • Signed in via ${appState.visitorAuthMethod}',
+          subtitle: '',
+          subtitleWidget: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (appState.visitorBio.isNotEmpty) ...[
+                Text(
+                  appState.visitorBio,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: ArcadeStyle.body(
+                    color: isDarkVisitor
+                        ? Colors.white70
+                        : ArcadeStyle.daylightTextSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _openEditBioDialog(context, appState),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: (isDarkVisitor
+                            ? ArcadeStyle.cyan
+                            : ArcadeStyle.daylightCyan)
+                        .withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: (isDarkVisitor
+                              ? ArcadeStyle.cyan
+                              : ArcadeStyle.daylightCyan)
+                          .withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 12,
+                        color: isDarkVisitor
+                            ? ArcadeStyle.cyan
+                            : ArcadeStyle.daylightCyan,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        appState.visitorBio.isEmpty ? 'Bio' : 'Edit Bio',
+                        style: ArcadeStyle.pixel(
+                          fontSize: 9.5,
+                          color: isDarkVisitor
+                              ? ArcadeStyle.cyan
+                              : ArcadeStyle.daylightCyan,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
           icon: Icons.person_rounded,
           glowColor:
               isDarkVisitor ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
@@ -2103,7 +2164,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 18),
                 const SizedBox(width: 8),
                 Text(
-                  'SIGN OUT TO GUEST VIEW',
+                  'LOG OUT',
                   style: ArcadeStyle.pixel(fontSize: 9, color: Colors.redAccent, fontWeight: FontWeight.bold),
                 ),
               ],
@@ -3107,7 +3168,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                 const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 18),
                 const SizedBox(width: 8),
                 Text(
-                  'SIGN OUT TO GUEST VIEW',
+                  'LOG OUT',
                   style: ArcadeStyle.pixel(fontSize: 9, color: Colors.redAccent, fontWeight: FontWeight.bold),
                 ),
               ],
@@ -3149,9 +3210,75 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
     }
   }
 
+  Future<void> _openEditBioDialog(BuildContext context, AppState appState) async {
+    final ctrl = TextEditingController(text: appState.visitorBio);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? ArcadeStyle.background : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+            width: 1.5,
+          ),
+        ),
+        title: Text(
+          appState.visitorBio.isEmpty ? 'ADD BIO' : 'EDIT BIO',
+          style: ArcadeStyle.pixel(
+            fontSize: 12,
+            color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightText,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 140,
+          maxLines: 3,
+          autofocus: true,
+          style: TextStyle(
+            color: isDark ? Colors.white : ArcadeStyle.daylightText,
+            fontSize: 13,
+          ),
+          decoration: InputDecoration(
+            hintText: 'Tell festival buddies a little about yourself...',
+            hintStyle: TextStyle(
+              color: isDark ? Colors.white38 : Colors.black38,
+              fontSize: 12,
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: ArcadeStyle.yellow,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: Text(
+              'Save',
+              style: ArcadeStyle.pixel(fontSize: 10, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved != null) {
+      appState.updateVisitorBio(saved);
+    }
+  }
+
   Widget _buildProfileBanner({
     required String title,
     required String subtitle,
+    Widget? subtitleWidget,
     String? badge,
     required IconData icon,
     Color glowColor = ArcadeStyle.magenta,
@@ -3263,15 +3390,18 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: ArcadeStyle.body(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? Colors.white70
-                        : ArcadeStyle.daylightTextSecondary,
-                    fontSize: 11,
+                if (subtitleWidget != null)
+                  subtitleWidget
+                else
+                  Text(
+                    subtitle,
+                    style: ArcadeStyle.body(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white70
+                          : ArcadeStyle.daylightTextSecondary,
+                      fontSize: 11,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
