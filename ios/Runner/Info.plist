@@ -80,6 +80,19 @@
 	<array>
 		<string>fetch</string>
 	</array>
+	<key>GIDClientID</key>
+	<string>999543167097-j76lfn6kirc5hjgr4mocgs5gm9shpi3v.apps.googleusercontent.com</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.999543167097-j76lfn6kirc5hjgr4mocgs5gm9shpi3v</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

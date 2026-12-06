@@ -3369,6 +3369,71 @@ async function verifyLoginCredentials(normalizedIdentifier, password, loginError
 }
 
 // Login (Argon2id + 5-attempt 15-min lockout protection; accepts email or username)
+// Google OAuth Sign-In (verifies Google ID token from iOS / Android)
+const ALLOWED_GOOGLE_CLIENT_IDS = new Set([
+  '999543167097-j76lfn6kirc5hjgr4mocgs5gm9shpi3v.apps.googleusercontent.com', // iOS
+  '999543167097-c6vkehn6qtdm76br4uap9m3eals6tfh2.apps.googleusercontent.com', // Android
+  ...(process.env.GOOGLE_CLIENT_IDS ? process.env.GOOGLE_CLIENT_IDS.split(',').map(s => s.trim()) : []),
+]);
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const idToken = String(req.body?.idToken || '').trim();
+    if (!idToken) {
+      return res.status(400).json({ error: 'Google ID token is required.' });
+    }
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    const info = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !info.email || info.email_verified !== 'true') {
+      return res.status(401).json({ error: 'Invalid or unverified Google token.' });
+    }
+    if (!ALLOWED_GOOGLE_CLIENT_IDS.has(String(info.aud || ''))) {
+      return res.status(401).json({ error: 'Google token audience mismatch.' });
+    }
+
+    const email = String(info.email).trim().toLowerCase();
+    const displayName = String(info.name || email.split('@')[0]).trim();
+    let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
+
+    if (!user) {
+      const baseHandle = email.split('@')[0].replace(/[^a-z0-9_]/g, '_').slice(0, 20) || 'buddy';
+      const suffix = Math.floor(1000 + Math.random() * 9000);
+      const username = `${baseHandle}_${suffix}`;
+      const randomPassHash = await argon2.hash(randomBytes(24).toString('hex'), { type: argon2.argon2id });
+      const nowIso = new Date().toISOString();
+      const result = await dbRun(
+        `INSERT INTO auth_users (email, username, password_hash, role, status, created_at)
+         VALUES (?, ?, ?, 'visitor', 'approved', ?)`,
+        [email, username, randomPassHash, nowIso]
+      );
+      user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [result.lastID]);
+      await dbRun(
+        `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, createdAt)
+         VALUES (?, ?, ?, 'Google', '', '', ?)`,
+        [email, displayName, `@${username}`, nowIso]
+      );
+    }
+
+    const token = await issueAuthSession(req, user.id);
+    return res.json({
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        username: user.username,
+        name: displayName,
+        role: user.role,
+        status: user.status,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/auth/login', async (req, res) => {
   const loginError = 'Incorrect email or password.';
   const { identifier, email, password } = req.body || {};

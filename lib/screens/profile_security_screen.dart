@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
+import '../services/api_service.dart';
 import '../services/app_state.dart';
 import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
@@ -87,6 +89,63 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   }
 
   // Organizer Sign-in & KVK + Govt ID Verification fields
+  static const String _googleIosClientId =
+      '999543167097-j76lfn6kirc5hjgr4mocgs5gm9shpi3v.apps.googleusercontent.com';
+
+  Future<void> _handleGoogleSignIn(AppState appState, {required bool isOrg}) async {
+    if (kIsWeb) {
+      setState(() {
+        _authError = 'Google Sign-In is enabled on iOS & Android mobile apps.';
+      });
+      return;
+    }
+    setState(() {
+      _authError = null;
+      _authSuccessMessage = null;
+    });
+    try {
+      final googleSignIn = GoogleSignIn(
+        clientId: Platform.isIOS ? _googleIosClientId : null,
+        scopes: const ['email', 'profile'],
+      );
+      final account = await googleSignIn.signIn();
+      if (account == null) return; // User cancelled
+      final auth = await account.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        if (mounted) {
+          setState(() => _authError = 'Could not retrieve Google ID token.');
+        }
+        return;
+      }
+      final res = await ApiService.authGoogleLogin(idToken: idToken);
+      if (!mounted) return;
+      if (!res.ok || res.token == null) {
+        setState(() => _authError = res.error ?? 'Google sign-in failed.');
+        return;
+      }
+      appState.authSessionToken = res.token;
+      ApiService.activeAuthToken = res.token;
+      if (isOrg) {
+        appState.completeOrganizerLogin(
+          method: 'Google',
+          email: res.email ?? account.email,
+          name: res.name ?? account.displayName ?? 'Organizer',
+        );
+      } else {
+        appState.completeVisitorSignIn(
+          method: 'Google',
+          email: res.email ?? account.email,
+          name: res.name ?? account.displayName ?? 'Festival Visitor',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _authError = 'Google Sign-In error: $e');
+      }
+    }
+  }
+
   String? _selectedOrganizerAuthMethod; // 'Google', 'Apple', 'Email & Password'
   bool _organizerEmailCodeVerified = false;
   final _orgAuthEmailCtrl = TextEditingController();
@@ -1330,25 +1389,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           _buildSocialAuthRow(
             dividerLabel: 'OR LOG IN WITH',
             accent: accent,
-            onGoogle: () {
-              setState(() {
-                _authError = null;
-                _authSuccessMessage = null;
-              });
-              if (isOrg) {
-                appState.completeOrganizerLogin(
-                  method: 'Google',
-                  email: 'contact@pulselive.nl',
-                  name: 'Pulse Live Events B.V.',
-                );
-              } else {
-                appState.completeVisitorSignIn(
-                  method: 'Google',
-                  email: 'maruf.google@gmail.com',
-                  name: 'Maruf Ahmed',
-                );
-              }
-            },
+            onGoogle: () => _handleGoogleSignIn(appState, isOrg: isOrg),
             onApple: () {
               setState(() {
                 _authError = null;

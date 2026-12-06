@@ -947,6 +947,50 @@ class ApiService {
     return null;
   }
 
+  static Future<({bool ok, String? token, String? email, String? name, String? username, String? error})>
+      authGoogleLogin({required String idToken}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/google');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'idToken': idToken}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        final u = data['user'] as Map<String, dynamic>? ?? const {};
+        return (
+          ok: true,
+          token: data['token'] as String?,
+          email: u['email'] as String?,
+          name: u['name'] as String?,
+          username: u['username'] as String?,
+          error: null,
+        );
+      }
+      final err = data is Map<String, dynamic> ? data['error'] as String? : null;
+      return (
+        ok: false,
+        token: null,
+        email: null,
+        name: null,
+        username: null,
+        error: err ?? 'Google sign-in failed.',
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        token: null,
+        email: null,
+        name: null,
+        username: null,
+        error: 'Could not reach server for Google sign-in.',
+      );
+    }
+  }
+
   static Future<bool> updateVisitorProfile({
     String? name,
     String? phone,
