@@ -2093,7 +2093,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(999),
                         onTap: () {
-                          widget.appState.toggleLocationSharingWithFriends(!sharing);
+                          widget.appState.setLocationSharingWithFriends(!sharing);
                         },
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
