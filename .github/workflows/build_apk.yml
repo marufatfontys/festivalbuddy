@@ -50,11 +50,11 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           if [ -n "$SHOREBIRD_TOKEN" ]; then
-            echo "Building Shorebird OTA-enabled Android APK..."
-            shorebird release android --artifact apk --no-confirm -- --android-skip-build-dependency-validation
+            echo "Building Shorebird OTA-enabled Android APK (arm64-v8a)..."
+            shorebird release android --artifact apk --no-confirm -- --target-platform android-arm64 --android-skip-build-dependency-validation
           else
             echo "::warning::SHOREBIRD_TOKEN secret is not set. Falling back to standard Flutter APK. Run 'shorebird login:ci' and add SHOREBIRD_TOKEN in GitHub Repo Settings -> Secrets -> Actions for Shorebird OTA builds."
-            flutter build apk --release --android-skip-build-dependency-validation
+            flutter build apk --release --target-platform android-arm64 --android-skip-build-dependency-validation
           fi
 
       - name: Upload APK as Workflow Artifact
