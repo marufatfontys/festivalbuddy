@@ -334,6 +334,46 @@ class ApiService {
 
     // Local fallback when the backend cannot be reached.
     final lower = message.toLowerCase();
+    final isTurkish = lower.contains('ç') ||
+        lower.contains('ğ') ||
+        lower.contains('ı') ||
+        lower.contains('ş') ||
+        lower.contains('ü') ||
+        lower.contains('ö') ||
+        lower.contains('merhaba') ||
+        lower.contains('nasıl') ||
+        lower.contains('festival') ||
+        lower.contains('hava') ||
+        lower.contains('ücret');
+
+    if (isTurkish) {
+      if (lower.contains('ücretsiz') ||
+          lower.contains('ucuz') ||
+          lower.contains('para') ||
+          lower.contains('bedava')) {
+        return '✨ Ücretsiz festivaller: Hollanda\'da 5 Mayıs Bevrijdingsfestival, King\'s Day sokak sahneleri ve yazın Vondelpark Open Air gibi ücretsiz etkinlikler bulunuyor. Festival Buddy ayrıca ücretsiz su noktalarını, bisiklet park alanlarını ve ulaşım indirimlerini gösterir!';
+      }
+      if (lower.contains('hava') || lower.contains('yağmur') || lower.contains('sıcak')) {
+        return '🌦️ Canlı hava durumu için sunucuya bağlanmam gerekiyor. Bağlantı kurulabilirse Festival Buddy sana bulunduğun konum veya seçtiğin festival için güncel hava tahminini verebilir.';
+      }
+      if (lower.contains('su') || lower.contains('içecek') || lower.contains('dolum')) {
+        return '💧 RockFest\'te 10 ücretsiz içme suyu noktası var. ArtFest ve FoodFest de ücretsiz su imkanları sunar. Yanında yeniden kullanılabilir bir kupa götürebilirsin.';
+      }
+      if (lower.contains('çadır') || lower.contains('kamp')) {
+        return '⛺ Kamp çadırı, kulak tıkacı, taşınabilir şarj cihazı ve sıcak katmanlar getir. Hollanda geceleri serin olabilir.';
+      }
+      if (lower.contains('rockfest')) {
+        return '🎸 RockFest 18-19 Mayıs tarihlerinde Waalre\'de! Giriş €35. The Electric Hawks ve Neon Thunder sahnede olacak.';
+      }
+      if (lower.contains('artfest')) {
+        return '🎨 ArtFest 24-25 Haziran tarihlerinde Delft\'te! Giriş €25. Işıklı galeriler ve interaktif eserler var.';
+      }
+      if (lower.contains('foodfest')) {
+        return '🍔 FoodFest 1-2-3 Temmuz tarihlerinde Amsterdam\'da! Giriş €25. Dünya mutfağından yemek araçları ve akustik sahne var.';
+      }
+      return 'Merhaba! Festival Buddy yapay zekasına bağlanmak için internet bağlantısı gerekiyor. Bağlantını kontrol edip tekrar deneyebilirsin.';
+    }
+
     if (userRole == 'organizer') {
       if (lower.contains('approval') || lower.contains('verify') || lower.contains('status')) {
         return '📋 Organizer Approval Status: Once you register with your KVK number and Dutch ID, your account is queued in the Web Admin Panel. Once approved, the "Create" tab unlocks so you can publish festivals, manage ticket tiers, and view gate analytics.';

@@ -4323,6 +4323,11 @@ app.post('/api/chat', async (req, res) => {
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
       const systemContext = `You are Festival Buddy's AI companion ("AI Buddy") — a knowledgeable, enthusiastic, witty, and deeply helpful guide for festivals, music events, outdoor gatherings, and culture in the Netherlands and Europe.
 
+LANGUAGE RULE:
+- Always detect the language used by the user and answer in that exact same language.
+- Do not switch to English unless the user writes in English.
+- If the user's language is unclear, use the language of the most recent user message.
+
 Current Featured In-App Festivals:
 - RockFest (18-19 May, Waalre, North Brabant): €35 entry. Stages: Main Stage & Rock Arena (The Electric Hawks, Neon Thunder). Shuttles every 15 mins from Eindhoven Central Station. 10 free tap water refill stations, first aid quiet zones, 100% reusable cups.
 - ArtFest (24-25 June, Delft, South Holland): €25 entry. Visual arts, illuminated galleries, interactive light sculptures, night market. 5-minute walk from Delft Centraal, free guarded bicycle parking, solar-powered installations.
@@ -4354,8 +4359,27 @@ User: ${message}`;
 
     // Smart local fallback when Gemini is unavailable.
     const lower = message.toLowerCase();
+    const isTurkish =
+      /[çğıöşü]/i.test(lower) ||
+      ['merhaba', 'nasıl', 'hava', 'festival', 'ücretsiz', 'bedava'].some((word) => lower.includes(word));
     let localReply = "Hey! I'm Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!";
-    if (lower.includes('more') || lower.includes('next') || lower.includes('future') || lower.includes('when')) {
+    if (isTurkish) {
+      if (lower.includes('ücretsiz') || lower.includes('bedava') || lower.includes('ucuz')) {
+        localReply = 'Ücretsiz festival seçenekleri için Bevrijdingsfestival, King\'s Day sokak sahneleri ve Vondelpark Open Air gibi etkinliklere göz atabilirsin.';
+      } else if (lower.includes('rock') || lower.includes('rockfest')) {
+        localReply = 'RockFest 18-19 Mayıs tarihlerinde Waalre\'de! Giriş €35. The Electric Hawks ve Neon Thunder sahnede.';
+      } else if (lower.includes('art') || lower.includes('artfest')) {
+        localReply = 'ArtFest 24-25 Haziran tarihlerinde Delft\'te! Giriş €25. Işıklı galeriler ve interaktif sanat alanları sunuyor.';
+      } else if (lower.includes('food') || lower.includes('foodfest')) {
+        localReply = 'FoodFest 1-2-3 Temmuz tarihlerinde Amsterdam\'da! Giriş €25. Dünya mutfağından yemekler ve akustik sahneler bulunuyor.';
+      } else if (lower.includes('çadır') || lower.includes('kamp')) {
+        localReply = 'Kamp için su geçirmez çadır, kulak tıkacı, taşınabilir şarj cihazı ve sıcak katmanlar getir.';
+      } else if (lower.includes('hava') || lower.includes('yağmur') || lower.includes('sıcak')) {
+        localReply = 'Canlı hava tahmini için internet bağlantısı kurulması gerekiyor. Bağlantın sağlandığında Festival Buddy güncel bilgiyi gösterebilir.';
+      } else {
+        localReply = 'Merhaba! Festival Buddy yapay zekasına bağlanmak için internet bağlantısı gerekiyor. Bağlantını kontrol edip tekrar deneyebilirsin.';
+      }
+    } else if (lower.includes('more') || lower.includes('next') || lower.includes('future') || lower.includes('when')) {
       localReply = "🎉 More events are dropping soon! Festival Buddy is currently verifying new summer electronic raves, indie acoustic sessions, and city street fests. Event organizers also submit live listings weekly via the Organizer Studio — check the Discover feed regularly!";
     } else if (lower.includes('free') || lower.includes('cheap') || lower.includes('budget') || lower.includes('no money')) {
       localReply = "✨ Looking for free festivals? The Netherlands hosts world-class free events like Bevrijdingsfestival (May 5 nationwide), King's Day street stages across Amsterdam & Eindhoven, and Vondelpark Open Air in the summer! On Festival Buddy, we also highlight free water refills, bike parking, and transit discounts!";

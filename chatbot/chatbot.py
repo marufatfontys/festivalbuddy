@@ -583,6 +583,10 @@ RESPONSE STYLE:
 7. Only provide additional details when the user asks.
 8. Answer directly without unnecessary introductions.
 9. Always respond in the same language as the user.
+   This is mandatory: detect the user's language from every message,
+   including mixed or follow-up conversations, and answer in that same language.
+   Never switch to English for a Turkish, Dutch, Arabic, German, French,
+   Spanish or other-language user unless they explicitly switch to English.
 10. Do not repeat information unnecessarily.
 11. Remember the previous messages in the conversation.
 12. Understand follow-up questions such as "Where is it?",

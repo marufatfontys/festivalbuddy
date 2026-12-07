@@ -69,6 +69,7 @@ def chat():
             + "\n\nPREVIOUS CONVERSATION:\n" + history_text
             + "\n\n" + weather_context
             + "\n\nCurrent user question: " + user_message
+            + "\nLANGUAGE REQUIREMENT: Answer in the exact same language as the current user question."
             + "\nUse the previous conversation to understand follow-up questions."
         )
 
