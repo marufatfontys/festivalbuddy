@@ -111,6 +111,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         clientId: Platform.isIOS ? _googleIosClientId : null,
         scopes: const ['email', 'profile'],
       );
+      // Clear cached Google Play Services / iOS selection so the account picker always shows
+      try {
+        await googleSignIn.signOut();
+      } catch (_) {}
       final account = await googleSignIn.signIn();
       if (account == null) return; // User cancelled
       final auth = await account.authentication;
