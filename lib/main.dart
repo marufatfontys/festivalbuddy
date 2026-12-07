@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -191,58 +192,61 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
           builder: (context, child) {
             final mediaQuery = MediaQuery.of(context);
-            return MediaQuery(
+            final scaled = MediaQuery(
               data: mediaQuery.copyWith(
                 textScaler: TextScaler.linear(widget.appState.textScale),
               ),
               child: child!,
+            );
+            final isWebMobileApp =
+                kIsWeb && Uri.base.path.toLowerCase().startsWith('/app');
+            if (!isWebMobileApp || mediaQuery.size.width <= 500) {
+              return scaled;
+            }
+            final h = mediaQuery.size.height.clamp(560.0, 874.0);
+            return ColoredBox(
+              color: isDark
+                  ? const Color(0xFF05040B)
+                  : const Color(0xFFE6DFF0),
+              child: Center(
+                child: Container(
+                  width: 402,
+                  height: h,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(42),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white24
+                          : const Color(0xFF281C32).withValues(alpha: 0.25),
+                      width: 4,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isDark ? 0.65 : 0.22),
+                        blurRadius: 40,
+                        offset: const Offset(0, 16),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(38),
+                    child: MediaQuery(
+                      data: mediaQuery.copyWith(
+                        size: ui.Size(402, h),
+                        textScaler: TextScaler.linear(widget.appState.textScale),
+                      ),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
             );
           },
           home: Stack(
             children: [
               (kIsWeb && !Uri.base.path.toLowerCase().startsWith('/app'))
                   ? WebAdminDashboardScreen(appState: widget.appState)
-                  : (kIsWeb
-                      ? LayoutBuilder(
-                          builder: (context, constraints) {
-                            if (constraints.maxWidth <= 500) {
-                              return MainShellScreen(appState: widget.appState);
-                            }
-                            final h = constraints.maxHeight.clamp(560.0, 874.0);
-                            return ColoredBox(
-                              color: isDark
-                                  ? const Color(0xFF05040B)
-                                  : const Color(0xFFE6DFF0),
-                              child: Center(
-                                child: Container(
-                                  width: 402,
-                                  height: h,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(42),
-                                    border: Border.all(
-                                      color: isDark
-                                          ? Colors.white24
-                                          : const Color(0xFF281C32).withValues(alpha: 0.25),
-                                      width: 4,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(alpha: isDark ? 0.65 : 0.22),
-                                        blurRadius: 40,
-                                        offset: const Offset(0, 16),
-                                      ),
-                                    ],
-                                  ),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(38),
-                                    child: MainShellScreen(appState: widget.appState),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        )
-                      : MainShellScreen(appState: widget.appState)),
+                  : MainShellScreen(appState: widget.appState),
               if (!_splashDone && !kIsWeb)
                 LaunchSplashOverlay(
                   onFinished: () {
