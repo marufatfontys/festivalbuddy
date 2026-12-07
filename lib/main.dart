@@ -202,7 +202,47 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
             children: [
               (kIsWeb && !Uri.base.path.toLowerCase().startsWith('/app'))
                   ? WebAdminDashboardScreen(appState: widget.appState)
-                  : MainShellScreen(appState: widget.appState),
+                  : (kIsWeb
+                      ? LayoutBuilder(
+                          builder: (context, constraints) {
+                            if (constraints.maxWidth <= 500) {
+                              return MainShellScreen(appState: widget.appState);
+                            }
+                            final h = constraints.maxHeight.clamp(560.0, 874.0);
+                            return ColoredBox(
+                              color: isDark
+                                  ? const Color(0xFF05040B)
+                                  : const Color(0xFFE6DFF0),
+                              child: Center(
+                                child: Container(
+                                  width: 402,
+                                  height: h,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(42),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? Colors.white24
+                                          : const Color(0xFF281C32).withValues(alpha: 0.25),
+                                      width: 4,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: isDark ? 0.65 : 0.22),
+                                        blurRadius: 40,
+                                        offset: const Offset(0, 16),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(38),
+                                    child: MainShellScreen(appState: widget.appState),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        )
+                      : MainShellScreen(appState: widget.appState)),
               if (!_splashDone && !kIsWeb)
                 LaunchSplashOverlay(
                   onFinished: () {
