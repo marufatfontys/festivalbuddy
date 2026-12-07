@@ -51,6 +51,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
   bool _isMobileMenuOpen = false;
 
   // Admin Login / Forgot Password & Welcome Greeting State
+  bool _isDemoMode = false;
   bool _isCheckingSession = true;
   bool _isForgotPasswordMode = false;
   bool _forgotCodeSent = false;
@@ -76,7 +77,14 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
       vsync: this,
       duration: const Duration(milliseconds: 280),
     );
-    _bootstrapAdminSession();
+    _isDemoMode = kIsWeb &&
+        (Uri.base.path.toLowerCase().startsWith('/demo') ||
+            Uri.base.queryParameters['demo'] == '1');
+    if (_isDemoMode) {
+      _isCheckingSession = false;
+    } else {
+      _bootstrapAdminSession();
+    }
   }
 
   @override
@@ -359,21 +367,86 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
             );
           }
 
-          if (!widget.appState.isAdminAuthenticated) {
+          if (!_isDemoMode && !widget.appState.isAdminAuthenticated) {
             return _buildAdminAuthScreen(ctx, isDark, isMobile);
           }
 
-          final adminDisplayName = widget.appState.adminName ??
-              widget.appState.adminUsername ??
-              'Admin';
-          final adminUsername = widget.appState.adminUsername ?? 'admin';
-          final adminEmail =
-              widget.appState.adminEmail ?? 'admin@festivalbuddy.live';
+          final adminDisplayName = _isDemoMode
+              ? 'Guest Evaluator (Demo)'
+              : (widget.appState.adminName ??
+                  widget.appState.adminUsername ??
+                  'Admin');
+          final adminUsername = _isDemoMode
+              ? 'demo_guest'
+              : (widget.appState.adminUsername ?? 'admin');
+          final adminEmail = _isDemoMode
+              ? 'demo@festivalbuddy.live'
+              : (widget.appState.adminEmail ?? 'admin@festivalbuddy.live');
           final avatarInitial =
               adminDisplayName.isNotEmpty ? adminDisplayName[0].toUpperCase() : 'A';
 
           return Scaffold(
             backgroundColor: bgColor,
+            appBar: _isDemoMode
+                ? PreferredSize(
+                    preferredSize: const Size.fromHeight(44),
+                    child: Container(
+                      color: const Color(0xFF281C32),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFC928),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'DEMO MODE',
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Interactive Read-Only Admin Preview',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              launchUrl(
+                                Uri.parse('https://festivalbuddy.live/download/festivalbuddy.apk'),
+                                mode: LaunchMode.externalApplication,
+                              );
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFF4ADE80),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            ),
+                            icon: const Icon(Icons.android_rounded, size: 18),
+                            label: const Text(
+                              'Android APK',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : null,
             body: SafeArea(
               child: Stack(
                 children: [
