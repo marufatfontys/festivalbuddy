@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/festival_models.dart';
@@ -1762,6 +1763,40 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                launchUrl(
+                  Uri.parse('https://festivalbuddy.live/download/festivalbuddy.apk'),
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF16A34A),
+                side: BorderSide(
+                  color: const Color(0xFF16A34A).withValues(alpha: 0.55),
+                  width: 1.4,
+                ),
+                backgroundColor: const Color(0xFF16A34A).withValues(
+                  alpha: isDark ? 0.14 : 0.07,
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.android_rounded, size: 22),
+              label: const Text(
+                'Download Android App (.apk)',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ],

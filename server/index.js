@@ -4254,6 +4254,18 @@ app.post('/api/chat/bubbles', async (req, res) => {
 });
 
 // ============================================================================
+// Direct Android APK download for presentation QR & Web Portal button
+app.get('/download/festivalbuddy.apk', (req, res) => {
+  const apkPath = path.join(__dirname, '..', 'downloads', 'festivalbuddy.apk');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({ error: 'APK file not found on server.' });
+  }
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="festivalbuddy.apk"');
+  return res.sendFile(apkPath);
+});
+
+// ============================================================================
 // 7. AI CHATBOT ROUTE (`/api/chat`)
 // Connects to Gemini 2.5 Flash / Chatbot Microservice
 // ============================================================================
