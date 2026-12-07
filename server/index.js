@@ -4254,8 +4254,11 @@ app.post('/api/chat/bubbles', async (req, res) => {
 });
 
 // ============================================================================
-// Passwordless read-only Demo Admin Portal route
+// Passwordless read-only Demo Admin Portal & iPhone PWA Mobile App routes
 app.get('/demo', (req, res) => {
+  return res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+app.get('/app', (req, res) => {
   return res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 

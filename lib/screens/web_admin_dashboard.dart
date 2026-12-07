@@ -2462,7 +2462,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Festival Buddy Mobile App (Android)',
+                          'Festival Buddy Mobile App (iPhone PWA & Android)',
                           style: TextStyle(
                             fontSize: isMobile ? 14 : 15,
                             fontWeight: FontWeight.bold,
@@ -2471,7 +2471,7 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Download the latest signed APK directly onto any Android device.',
+                          'Open the mobile web app on iPhone (Safari → Add to Home Screen) or download the Android APK.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: isDark ? Colors.white60 : const Color(0xFF64748B),
@@ -2481,23 +2481,47 @@ class _WebAdminDashboardScreenState extends State<WebAdminDashboardScreen>
                     ),
                   ),
                   const SizedBox(width: 12),
-                  FilledButton.icon(
-                    onPressed: () {
-                      launchUrl(
-                        Uri.parse('https://festivalbuddy.live/download/festivalbuddy.apk'),
-                        mode: LaunchMode.externalApplication,
-                      );
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF16A34A),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                    ),
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text(
-                      'Download APK',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () {
+                          launchUrl(
+                            Uri.parse('https://festivalbuddy.live/app'),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFB52B82),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        ),
+                        icon: const Icon(Icons.phone_iphone_rounded, size: 18),
+                        label: const Text(
+                          'iPhone Web App',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () {
+                          launchUrl(
+                            Uri.parse('https://festivalbuddy.live/download/festivalbuddy.apk'),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        ),
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                        label: const Text(
+                          'Android APK',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

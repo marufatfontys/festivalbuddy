@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -2013,7 +2013,51 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: Builder(builder: (_) {
+            child: kIsWeb
+                ? Container(
+                    color: const Color(0xFF0E0B1E),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.map_rounded,
+                          size: 56,
+                          color: Color(0xFF00E5FF),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          fest.name,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${fest.venueAddress} • ${fest.city}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Interactive 3D Mapbox Venue Map is available in the native iOS & Android apps.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Builder(builder: (_) {
               final bp = getFestivalSiteBlueprint(widget.festival);
               return mbx.MapWidget(
                 key: ValueKey('fullscreen_mapbox_${widget.festival.id}_${bp.id}_${widget.festival.latitude}_${widget.festival.longitude}'),

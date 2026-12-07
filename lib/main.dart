@@ -200,7 +200,7 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
           },
           home: Stack(
             children: [
-              kIsWeb
+              (kIsWeb && !Uri.base.path.toLowerCase().startsWith('/app'))
                   ? WebAdminDashboardScreen(appState: widget.appState)
                   : MainShellScreen(appState: widget.appState),
               if (!_splashDone && !kIsWeb)
