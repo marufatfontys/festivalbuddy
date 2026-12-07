@@ -16,17 +16,69 @@ class ArcadeStyle {
 
   static const Color cardSurface = Color(0xFF131124);
 
-  // High-Contrast Daylight Accessible Palette (WCAG AA/AAA contrast that pops on light surfaces)
-  static const Color daylightBackground = Color(0xFFF4F6F9);
-  static const Color daylightCard = Colors.white;
-  static const Color daylightText = Color(0xFF0F172A);
-  static const Color daylightTextSecondary = Color(0xFF334155);
-  static const Color daylightCyan = Color(0xFFB45309); // Deep Amber Gold (replaces blue in light mode)
-  static const Color daylightMagenta = Color(0xFFBE185D); // Rich Deep Berry Magenta
-  static const Color daylightYellow = Color(0xFFB45309); // Deep Burnt Amber Gold
-  static const Color daylightTicketYellow = Color(0xFFFFCC00); // Ticket-purchase yellow for borders/icons/chips
+  // Modern Pastel Arcade Light Theme Palette (second iteration — refined hierarchy & depth)
+  static const Color daylightBackground = Color(0xFFF0EAF7); // Noticeable soft lavender background
+  static const Color daylightCard = Color(0xFFFFFFFF); // Crisp white surfaces
+  static const Color daylightText = Color(0xFF281C32); // Rich dark plum primary text
+  static const Color daylightTextSecondary = Color(0xFF75677D); // Muted purple-grey secondary
+  static const Color daylightCyan = Color(0xFF008F9D); // Cyan accent & calendar icons
+  static const Color daylightMagenta = Color(0xFFB52B82); // Refined magenta borders, hearts & pins
+  static const Color daylightYellow = Color(0xFF281C32); // Dark plum headings
+  static const Color daylightTicketYellow = Color(0xFFFFC928); // Yellow CTA & ticket prices
+  static const Color daylightBorder = Color(0xFFE5D5E8); // Subtle lavender dividers & outlines
+  static const Color daylightActiveNav = Color(0xFFE9E0F2); // Pale lavender active nav capsule
   static const Color daylightGreen = Color(0xFF047857); // Deep Emerald Green
   static const Color daylightPurple = Color(0xFF6D28D9); // Rich Royal Violet
+
+  // Refined Multi-Layer Pastel Arcade Shadows (replaces neon glow in light mode)
+  static const List<BoxShadow> daylightCardShadow = [
+    BoxShadow(
+      color: Color(0x14281C32), // subtle lavender-plum depth
+      offset: Offset(0, 6),
+      blurRadius: 18,
+      spreadRadius: -2,
+    ),
+    BoxShadow(
+      color: Color(0x0A281C32),
+      offset: Offset(0, 2),
+      blurRadius: 5,
+    ),
+  ];
+
+  static const List<BoxShadow> daylightButtonShadow = [
+    BoxShadow(
+      color: Color(0x2BBE9100),
+      offset: Offset(0, 4),
+      blurRadius: 12,
+      spreadRadius: -1,
+    ),
+  ];
+
+  static const List<BoxShadow> daylightNavShadow = [
+    BoxShadow(
+      color: Color(0x1F281C32),
+      offset: Offset(0, 8),
+      blurRadius: 28,
+      spreadRadius: -3,
+    ),
+    BoxShadow(
+      color: Color(0x0D281C32),
+      offset: Offset(0, 2),
+      blurRadius: 8,
+    ),
+  ];
+
+  static Color adaptiveBorder(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? Colors.white12
+        : daylightBorder;
+  }
+
+  static Color adaptiveCtaYellow(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? yellow
+        : daylightTicketYellow;
+  }
 
   static Color adaptiveBackground(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark ? background : daylightBackground;

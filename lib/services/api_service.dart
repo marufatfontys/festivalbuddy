@@ -258,11 +258,49 @@ class ApiService {
     }
   }
 
+  /// Fetches fresh, personalized speech-bubble lines for the walking AI Buddy.
+  /// Returns an empty list when offline so callers can fall back to static lines.
+  static Future<List<String>> fetchBuddyBubbles({
+    String userRole = 'guest',
+    String? userName,
+    int count = 6,
+    List<String> avoid = const [],
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/chat/bubbles'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'role': userRole,
+              'userName': userName,
+              'count': count,
+              'avoid': avoid.length > 30 ? avoid.sublist(avoid.length - 30) : avoid,
+            }),
+          )
+          .timeout(const Duration(seconds: 35));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = data['messages'];
+        if (list is List) {
+          return list
+              .whereType<String>()
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   /// Sends a user question to the Festival Buddy AI endpoint.
   static Future<String> sendChatMessage(
     String message, {
     String userRole = 'guest',
     String? userName,
+    double? userLat,
+    double? userLng,
     List<Map<String, String>> conversationHistory = const [],
   }) async {
     // The backend owns Gemini credentials; Flutter only calls this endpoint.
@@ -276,7 +314,11 @@ class ApiService {
               'message': message,
               'role': userRole,
               'userName': userName,
-              'conversation_history': conversationHistory.take(12).toList(),
+              if (userLat != null && userLng != null) 'userLat': userLat,
+              if (userLat != null && userLng != null) 'userLng': userLng,
+              'conversation_history': conversationHistory.length > 12
+                  ? conversationHistory.sublist(conversationHistory.length - 12)
+                  : conversationHistory,
             }),
           )
           .timeout(const Duration(seconds: 80));
@@ -905,12 +947,70 @@ class ApiService {
     return null;
   }
 
+  static Future<({bool ok, String? token, String? email, String? name, String? username, String? avatarBase64, String? moodIcon, String? moodLabel, String? error})>
+      authGoogleLogin({String? idToken, String? accessToken}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/auth/google');
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({
+              if (idToken != null && idToken.isNotEmpty) 'idToken': idToken,
+              if (accessToken != null && accessToken.isNotEmpty) 'accessToken': accessToken,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        final u = data['user'] as Map<String, dynamic>? ?? const {};
+        return (
+          ok: true,
+          token: data['token'] as String?,
+          email: u['email'] as String?,
+          name: u['name'] as String?,
+          username: u['username'] as String?,
+          avatarBase64: u['avatarBase64'] as String?,
+          moodIcon: u['moodIcon'] as String?,
+          moodLabel: u['moodLabel'] as String?,
+          error: null,
+        );
+      }
+      final err = data is Map<String, dynamic> ? data['error'] as String? : null;
+      return (
+        ok: false,
+        token: null,
+        email: null,
+        name: null,
+        username: null,
+        avatarBase64: null,
+        moodIcon: null,
+        moodLabel: null,
+        error: err ?? 'Google sign-in failed.',
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        token: null,
+        email: null,
+        name: null,
+        username: null,
+        avatarBase64: null,
+        moodIcon: null,
+        moodLabel: null,
+        error: 'Could not reach server for Google sign-in.',
+      );
+    }
+  }
+
   static Future<bool> updateVisitorProfile({
     String? name,
     String? phone,
     String? address,
     bool includeAvatar = false,
     String? avatarBase64,
+    String? moodIcon,
+    String? moodLabel,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/visitors/profile');
@@ -919,6 +1019,8 @@ class ApiService {
         'phone': ?phone,
         'address': ?address,
         if (includeAvatar) 'avatarBase64': avatarBase64,
+        'moodIcon': ?moodIcon,
+        'moodLabel': ?moodLabel,
       };
       final response = await http
           .put(
@@ -1061,6 +1163,7 @@ class ApiService {
   static Future<FriendGroup?> createChatGroup({
     required String name,
     required List<String> memberEmails,
+    bool allowMembersToAdd = true,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/social/groups');
@@ -1068,12 +1171,83 @@ class ApiService {
           .post(
             uri,
             headers: _headers(json: true),
-            body: jsonEncode({'name': name, 'memberEmails': memberEmails}),
+            body: jsonEncode({
+              'name': name,
+              'memberEmails': memberEmails,
+              'allowMembersToAdd': allowMembersToAdd,
+            }),
           )
           .timeout(const Duration(seconds: 10));
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         return FriendGroup.fromJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> updateChatGroupSettings({
+    required String groupId,
+    required bool allowMembersToAdd,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/settings',
+      );
+      final response = await http
+          .patch(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'allowMembersToAdd': allowMembersToAdd}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<String>?> addChatGroupMembers({
+    required String groupId,
+    required List<String> memberEmails,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/members',
+      );
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(json: true),
+            body: jsonEncode({'memberEmails': memberEmails}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['memberIds'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<List<String>?> removeChatGroupMember({
+    required String groupId,
+    required String memberEmail,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/api/social/groups/${Uri.encodeComponent(groupId)}/members/${Uri.encodeComponent(memberEmail)}',
+      );
+      final response = await http
+          .delete(uri, headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['memberIds'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList();
       }
     } catch (_) {}
     return null;

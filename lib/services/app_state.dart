@@ -52,9 +52,13 @@ class AppState extends ChangeNotifier {
   AppState() {
     _festivals = List<Festival>.from(SampleData.initialFestivals);
     _seedDefaultAccountsAndData();
-    _loadPersistedState();
+    ready = _loadPersistedState();
     _startCloudSyncPolling();
   }
+
+  /// Resolves once local SharedPreferences state (cached festivals, auth, etc.)
+  /// has been hydrated so `main()` can await it before `runApp()`.
+  late final Future<void> ready;
 
   bool _hasSeededNotificationBaselines = false;
   final Set<String> _knownPublishedFestivalIds = {};
@@ -101,6 +105,9 @@ class AppState extends ChangeNotifier {
 
         visitorEmail = prefs.getString('saved_visitor_email') ?? visitorEmail;
         visitorName = prefs.getString('saved_visitor_name') ?? visitorName;
+        visitorBio = prefs.getString('saved_visitor_bio') ?? '';
+        visitorMoodIcon = prefs.getString('saved_visitor_mood_icon') ?? '';
+        visitorMoodLabel = prefs.getString('saved_visitor_mood_label') ?? '';
         visitorUsername = prefs.getString('saved_visitor_username') ?? visitorUsername;
         visitorAuthMethod = prefs.getString('saved_visitor_auth_method') ?? visitorAuthMethod;
         visitorPhone = prefs.getString('saved_visitor_phone') ?? visitorPhone;
@@ -115,18 +122,24 @@ class AppState extends ChangeNotifier {
       authSessionToken = prefs.getString('saved_auth_session_token');
       _syncApiAuthToken();
 
-      // 2. Restore Newly User-Created Festivals (fest_custom_*)
+      // 2. Restore Newly User-Created Festivals (fest_custom_*) in exact saved order
       final savedCustomFestivalsJson = prefs.getString('saved_custom_festivals');
       if (savedCustomFestivalsJson != null) {
         final List<dynamic> decoded = jsonDecode(savedCustomFestivalsJson) as List<dynamic>;
+        final restored = <Festival>[];
         for (final item in decoded) {
           try {
             final f = Festival.fromJson(item as Map<String, dynamic>);
             // Allow newly user-created festivals while preventing old pre-seeded festivals
-            if (f.id.startsWith('fest_custom_') && !_festivals.any((existing) => existing.id == f.id)) {
-              _festivals.insert(0, f);
+            if (f.id.startsWith('fest_custom_') &&
+                !_festivals.any((existing) => existing.id == f.id) &&
+                !restored.any((existing) => existing.id == f.id)) {
+              restored.add(f);
             }
           } catch (_) {}
+        }
+        if (restored.isNotEmpty) {
+          _festivals.insertAll(0, restored);
         }
       }
 
@@ -176,13 +189,18 @@ class AppState extends ChangeNotifier {
   }
 
   /// Pulls fresh festival, organizer, visitor, and announcement records from SQLite backend concurrently
+  bool _isRefreshingFromBackend = false;
+
   Future<void> refreshFromBackend() async {
+    if (_isRefreshingFromBackend) return;
+    _isRefreshingFromBackend = true;
     try {
+      final needAdminQueues = kIsWeb || isAdminAuthenticated || isOrganizerAuthenticated;
       final results = await Future.wait([
         ApiService.fetchFestivals(),
         ApiService.fetchAnnouncements(),
-        ApiService.fetchOrganizers(),
-        ApiService.fetchVisitors(),
+        needAdminQueues ? ApiService.fetchOrganizers() : Future.value(const <Map<String, dynamic>>[]),
+        needAdminQueues ? ApiService.fetchVisitors() : Future.value(const <Map<String, dynamic>>[]),
       ]);
 
       final onlineFestivals = results[0] as List<Festival>;
@@ -353,15 +371,20 @@ class AppState extends ChangeNotifier {
         final activeToken = authSessionToken;
         final activeScope = _accountScopeKey();
 
-        final fetchedTickets = !ticketMutatedRecently
-            ? await ApiService.fetchTickets(
-                allScope: isAdminAuthenticated,
-                organizerScope: isOrganizerAuthenticated,
-              )
-            : null;
-        final fetchedProfile = (isVisitorAuthenticated && !profileMutatedRecently)
-            ? await ApiService.fetchVisitorProfile()
-            : null;
+        final authResults = await Future.wait<dynamic>([
+          !ticketMutatedRecently
+              ? ApiService.fetchTickets(
+                  allScope: isAdminAuthenticated,
+                  organizerScope: isOrganizerAuthenticated,
+                )
+              : Future.value(null),
+          (isVisitorAuthenticated && !profileMutatedRecently)
+              ? ApiService.fetchVisitorProfile()
+              : Future.value(null),
+          refreshSocialState(),
+        ]);
+        final fetchedTickets = authResults[0] as List<UserTicket>?;
+        final fetchedProfile = authResults[1] as Map<String, dynamic>?;
 
         // Abort applying results if the user switched accounts or signed out while awaiting
         if (authSessionToken == activeToken && _accountScopeKey() == activeScope) {
@@ -390,17 +413,24 @@ class AppState extends ChangeNotifier {
             if (fetchedProfile.containsKey('avatarBase64')) {
               visitorAvatarBase64 = fetchedProfile['avatarBase64'] as String?;
             }
+            final remoteMoodIcon = (fetchedProfile['moodIcon'] as String? ?? '').trim();
+            final remoteMoodLabel = (fetchedProfile['moodLabel'] as String? ?? '').trim();
+            if (remoteMoodLabel.isNotEmpty) {
+              visitorMoodIcon = remoteMoodIcon;
+              visitorMoodLabel = remoteMoodLabel;
+            }
             changedScopedState = true;
           }
           if (changedScopedState) {
             await _saveAccountScopedLocalState();
           }
         }
-        await refreshSocialState();
       }
 
       notifyListeners();
-    } catch (_) {}
+    } catch (_) {} finally {
+      _isRefreshingFromBackend = false;
+    }
   }
 
   String _accountScopeKey([String? emailOverride]) =>
@@ -408,11 +438,13 @@ class AppState extends ChangeNotifier {
 
   void _resetAccountScopedMemoryState() {
     visitorAvatarBase64 = null;
-    visitorName = 'Festival Visitor';
+    visitorName = '';
     visitorEmail = '';
     visitorUsername = '';
     visitorPhone = '';
     visitorAddress = '';
+    visitorMoodIcon = '';
+    visitorMoodLabel = '';
     _allTickets.clear();
     _checkedInTicketTimestamps.clear();
     _favoriteFestivalIds.clear();
@@ -436,7 +468,10 @@ class AppState extends ChangeNotifier {
   Future<void> _loadAccountScopedLocalState(String scopeKey) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      visitorAvatarBase64 = prefs.getString('saved_avatar_$scopeKey');
+      final savedAvatar = prefs.getString('saved_avatar_$scopeKey');
+      if (savedAvatar != null && savedAvatar.isNotEmpty) {
+        visitorAvatarBase64 = savedAvatar;
+      }
 
       final profileJson = prefs.getString('saved_profile_$scopeKey');
       if (profileJson != null && profileJson.isNotEmpty) {
@@ -551,6 +586,9 @@ class AppState extends ChangeNotifier {
         await prefs.setString('saved_auth_mode', 'visitor');
         await prefs.setString('saved_visitor_email', visitorEmail);
         await prefs.setString('saved_visitor_name', visitorName);
+        await prefs.setString('saved_visitor_bio', visitorBio);
+        await prefs.setString('saved_visitor_mood_icon', visitorMoodIcon);
+        await prefs.setString('saved_visitor_mood_label', visitorMoodLabel);
         await prefs.setString('saved_visitor_username', visitorUsername);
         await prefs.setString('saved_visitor_auth_method', visitorAuthMethod);
         await prefs.setString('saved_visitor_phone', visitorPhone);
@@ -560,6 +598,9 @@ class AppState extends ChangeNotifier {
         await prefs.remove('saved_user_email');
         await prefs.remove('saved_visitor_email');
         await prefs.remove('saved_visitor_name');
+        await prefs.remove('saved_visitor_bio');
+        await prefs.remove('saved_visitor_mood_icon');
+        await prefs.remove('saved_visitor_mood_label');
         await prefs.remove('saved_visitor_username');
         await prefs.remove('saved_visitor_phone');
         await prefs.remove('saved_visitor_address');
@@ -2401,6 +2442,10 @@ class AppState extends ChangeNotifier {
     required String method,
     String? email,
     String? name,
+    String? username,
+    String? avatarBase64,
+    String? moodIcon,
+    String? moodLabel,
     bool skipBackendRegister = false,
   }) {
     final targetEmail = (email != null && email.trim().isNotEmpty)
@@ -2422,15 +2467,23 @@ class AppState extends ChangeNotifier {
     }
     if (name != null && name.trim().isNotEmpty) {
       visitorName = sanitizeAndValidateInput(name, maxLength: 80);
-    } else if (visitorName.trim().isEmpty || visitorName == 'Festival Visitor') {
-      visitorName = visitorEmail.isNotEmpty
-          ? visitorEmail.split('@').first
-          : 'Festival Visitor';
+    } else if (method != 'Google' && method != 'Apple ID') {
+      visitorName = '';
     }
-    if (visitorUsername.trim().isEmpty) {
+    if (username != null && username.trim().isNotEmpty) {
+      final cleanU = username.trim();
+      visitorUsername = cleanU.startsWith('@') ? cleanU : '@$cleanU';
+    } else if (visitorUsername.trim().isEmpty) {
       visitorUsername = _generateUniqueAvailableUsername(
         name != null && name.trim().isNotEmpty ? name : visitorEmail,
       );
+    }
+    if (avatarBase64 != null && avatarBase64.trim().isNotEmpty) {
+      visitorAvatarBase64 = avatarBase64.trim();
+    }
+    if (moodLabel != null && moodLabel.trim().isNotEmpty) {
+      visitorMoodIcon = (moodIcon ?? '').trim();
+      visitorMoodLabel = moodLabel.trim();
     }
     _activeRole = UserRole.visitor;
     _currentUserEmail = visitorEmail;
@@ -2465,6 +2518,9 @@ class AppState extends ChangeNotifier {
       severity: 'INFO',
     );
     _savePersistedState();
+    if (avatarBase64 != null && avatarBase64.trim().isNotEmpty) {
+      _saveAccountScopedLocalState();
+    }
     notifyListeners();
     if (switchedAccount) {
       _loadAccountScopedLocalState(visitorEmail).then((_) {
@@ -3083,6 +3139,7 @@ class AppState extends ChangeNotifier {
   }
 
   void signOutToGuest() {
+    final stayOnOrganizer = isOrganizerAuthenticated || isProfileViewingOrganizer;
     final tokenToRevoke = authSessionToken;
     authSessionToken = null;
     _syncApiAuthToken();
@@ -3091,7 +3148,7 @@ class AppState extends ChangeNotifier {
     }
     isVisitorAuthenticated = false;
     isOrganizerAuthenticated = false;
-    isProfileViewingOrganizer = false;
+    isProfileViewingOrganizer = stayOnOrganizer;
     organizerKvkVerification = null;
     _activeRole = UserRole.guest;
     _currentUserEmail = null;
@@ -3099,6 +3156,31 @@ class AppState extends ChangeNotifier {
     _resetAccountScopedMemoryState();
     _savePersistedState();
     _loadAccountScopedLocalState('guest').then((_) => notifyListeners());
+    notifyListeners();
+  }
+
+  String visitorBio = '';
+  String visitorMoodIcon = '';
+  String visitorMoodLabel = '';
+
+  void updateVisitorBio(String bio) {
+    visitorBio = bio.trim();
+    _savePersistedState();
+    notifyListeners();
+  }
+
+  void updateVisitorMood({required String iconKey, required String label}) {
+    visitorMoodIcon = iconKey.trim();
+    visitorMoodLabel = label.trim();
+    if (isVisitorAuthenticated &&
+        authSessionToken != null &&
+        authSessionToken!.isNotEmpty) {
+      ApiService.updateVisitorProfile(
+        moodIcon: visitorMoodIcon,
+        moodLabel: visitorMoodLabel,
+      );
+    }
+    _savePersistedState();
     notifyListeners();
   }
 
@@ -3317,17 +3399,79 @@ class AppState extends ChangeNotifier {
   Future<FriendGroup?> createFriendGroup({
     required String groupName,
     required List<String> memberIds,
+    bool allowMembersToAdd = true,
   }) async {
     final cleanName = sanitizeAndValidateInput(groupName, maxLength: 50);
     if (cleanName.isEmpty) return null;
     final group = await ApiService.createChatGroup(
       name: cleanName,
       memberEmails: memberIds,
+      allowMembersToAdd: allowMembersToAdd,
     );
     if (group == null) return null;
     _friendGroups.insert(0, group);
     notifyListeners();
     return group;
+  }
+
+  Future<bool> updateGroupAllowMembersToAdd({
+    required String groupId,
+    required bool allow,
+  }) async {
+    final ok = await ApiService.updateChatGroupSettings(
+      groupId: groupId,
+      allowMembersToAdd: allow,
+    );
+    if (ok) {
+      final grp = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+      if (grp != null) {
+        grp.allowMembersToAdd = allow;
+        notifyListeners();
+      }
+    }
+    return ok;
+  }
+
+  Future<bool> addMembersToFriendGroup({
+    required String groupId,
+    required List<String> memberEmails,
+  }) async {
+    final updated = await ApiService.addChatGroupMembers(
+      groupId: groupId,
+      memberEmails: memberEmails,
+    );
+    if (updated != null) {
+      final grp = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+      if (grp != null) {
+        grp.memberIds
+          ..clear()
+          ..addAll(updated);
+        notifyListeners();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> removeMemberFromFriendGroup({
+    required String groupId,
+    required String memberEmail,
+  }) async {
+    final updated = await ApiService.removeChatGroupMember(
+      groupId: groupId,
+      memberEmail: memberEmail,
+    );
+    if (updated != null) {
+      final grp = _friendGroups.where((g) => g.id == groupId).firstOrNull;
+      if (grp != null) {
+        grp.memberIds
+          ..clear()
+          ..addAll(updated);
+        notifyListeners();
+      }
+      return true;
+    }
+    return false;
   }
 
   Future<bool> leaveFriendGroup(String groupId) async {

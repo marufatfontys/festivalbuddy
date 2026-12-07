@@ -333,6 +333,12 @@ async function ensureDbInitialized() {
       try {
         await dbRun('ALTER TABLE visitor_accounts ADD COLUMN avatarBase64 TEXT');
       } catch (_) {}
+      try {
+        await dbRun("ALTER TABLE visitor_accounts ADD COLUMN moodIcon TEXT DEFAULT ''");
+      } catch (_) {}
+      try {
+        await dbRun("ALTER TABLE visitor_accounts ADD COLUMN moodLabel TEXT DEFAULT ''");
+      } catch (_) {}
 
       // 2. Approved Organizer Accounts Database
       await dbRun(`
@@ -621,6 +627,9 @@ async function ensureDbInitialized() {
           createdAt TEXT NOT NULL
         )
       `);
+      try {
+        await dbRun('ALTER TABLE chat_groups ADD COLUMN allowMembersToAdd INTEGER DEFAULT 1');
+      } catch (_) {}
       await dbRun(`
         CREATE TABLE IF NOT EXISTS chat_group_members (
           groupId TEXT NOT NULL,
@@ -964,19 +973,21 @@ app.get('/api/visitors/profile', async (req, res) => {
       return res.status(401).json({ error: 'You must be logged in.' });
     }
     const row = await dbGet(
-      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt
        FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
       [user.email]
     );
     if (!row) {
       return res.json({
         email: user.email,
-        name: user.username || '',
+        name: '',
         username: user.username ? `@${user.username}` : '',
         authMethod: 'Email',
         phone: '',
         address: '',
-        avatarBase64: null
+        avatarBase64: null,
+        moodIcon: '',
+        moodLabel: '',
       });
     }
     res.json(row);
@@ -999,9 +1010,11 @@ app.put('/api/visitors/profile', async (req, res) => {
       }
     }
 
+    const hasMoodIcon = Object.prototype.hasOwnProperty.call(body, 'moodIcon');
+    const hasMoodLabel = Object.prototype.hasOwnProperty.call(body, 'moodLabel');
     const email = String(user.email || '').trim().toLowerCase();
     const existing = await dbGet(
-      'SELECT email, name, username, authMethod, phone, address, avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      'SELECT email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
       [email]
     );
 
@@ -1015,6 +1028,8 @@ app.put('/api/visitors/profile', async (req, res) => {
       ? body.address.trim()
       : (existing?.address || '');
     const nextAvatar = hasAvatar ? body.avatarBase64 : (existing?.avatarBase64 ?? null);
+    const nextMoodIcon = hasMoodIcon ? String(body.moodIcon || '').trim().slice(0, 24) : (existing?.moodIcon || '');
+    const nextMoodLabel = hasMoodLabel ? String(body.moodLabel || '').trim().slice(0, 32) : (existing?.moodLabel || '');
 
     if (existing) {
       await dbRun(
@@ -1022,14 +1037,16 @@ app.put('/api/visitors/profile', async (req, res) => {
           name = ?,
           phone = ?,
           address = ?,
-          avatarBase64 = ?
+          avatarBase64 = ?,
+          moodIcon = ?,
+          moodLabel = ?
         WHERE email = ?`,
-        [nextName, nextPhone, nextAddress, nextAvatar, existing.email]
+        [nextName, nextPhone, nextAddress, nextAvatar, nextMoodIcon, nextMoodLabel, existing.email]
       );
     } else {
       await dbRun(
-        `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           email,
           nextName,
@@ -1037,13 +1054,15 @@ app.put('/api/visitors/profile', async (req, res) => {
           'Email',
           nextPhone,
           nextAddress,
-          nextAvatar
+          nextAvatar,
+          nextMoodIcon,
+          nextMoodLabel
         ]
       );
     }
 
     const updated = await dbGet(
-      `SELECT email, name, username, authMethod, phone, address, avatarBase64, createdAt
+      `SELECT email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt
        FROM visitor_accounts WHERE LOWER(email) = LOWER(?)`,
       [email]
     );
@@ -1189,14 +1208,55 @@ app.delete('/api/organizers/:email', requireRole('admin'), async (req, res) => {
 // (`published_events` AND `pending_event_approvals`)
 // ============================================================================
 
+function withCachedBannerUrl(formatted, req) {
+  const raw = formatted.bannerImagePath;
+  if (typeof raw === 'string' && raw.startsWith('data:image/')) {
+    const hash = crypto.createHash('sha1').update(raw).digest('hex').slice(0, 12);
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim();
+    const host = (req.headers['x-forwarded-host'] || req.get('host') || 'festivalbuddy.live').toString().split(',')[0].trim();
+    return {
+      ...formatted,
+      bannerImagePath: `${proto}://${host}/api/festivals/${encodeURIComponent(formatted.id)}/banner?v=${hash}`,
+    };
+  }
+  return formatted;
+}
+
+// GET /api/festivals/:id/banner -> Serves festival banner as cacheable binary image
+app.get('/api/festivals/:id/banner', async (req, res) => {
+  try {
+    const id = req.params.id;
+    let row = await dbGet('SELECT bannerImagePath FROM published_events WHERE id = ?', [id]);
+    if (!row) {
+      row = await dbGet('SELECT bannerImagePath FROM pending_event_approvals WHERE id = ?', [id]);
+    }
+    const raw = row?.bannerImagePath;
+    if (!raw || typeof raw !== 'string') {
+      return res.status(404).end();
+    }
+    const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (!match) {
+      return res.status(404).end();
+    }
+    const mime = match[1];
+    const buf = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Length', buf.length);
+    return res.send(buf);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // GET all festivals (combines published_events + pending_event_approvals)
 app.get('/api/festivals', async (req, res) => {
   try {
     const publishedRows = await dbAll('SELECT * FROM published_events ORDER BY createdAt DESC');
     const pendingRows = await dbAll('SELECT * FROM pending_event_approvals ORDER BY createdAt DESC');
 
-    const published = publishedRows.map(r => formatEventRow(r, true));
-    const pending = pendingRows.map(r => formatEventRow(r, false));
+    const published = publishedRows.map(r => withCachedBannerUrl(formatEventRow(r, true), req));
+    const pending = pendingRows.map(r => withCachedBannerUrl(formatEventRow(r, false), req));
 
     res.json([...pending, ...published]);
   } catch (err) {
@@ -1207,7 +1267,7 @@ app.get('/api/festivals', async (req, res) => {
 app.get('/api/festivals/published', async (req, res) => {
   try {
     const rows = await dbAll('SELECT * FROM published_events ORDER BY createdAt DESC');
-    res.json(rows.map(r => formatEventRow(r, true)));
+    res.json(rows.map(r => withCachedBannerUrl(formatEventRow(r, true), req)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1216,7 +1276,7 @@ app.get('/api/festivals/published', async (req, res) => {
 app.get('/api/festivals/pending', async (req, res) => {
   try {
     const rows = await dbAll('SELECT * FROM pending_event_approvals ORDER BY createdAt DESC');
-    res.json(rows.map(r => formatEventRow(r, false)));
+    res.json(rows.map(r => withCachedBannerUrl(formatEventRow(r, false), req)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1740,7 +1800,7 @@ async function buildFriendProfilePayload(friendEmail) {
     [email]
   );
   const visitorRow = await dbGet(
-    'SELECT name, username, avatarBase64 FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+    'SELECT name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
     [email]
   );
   const locRow = await dbGet(
@@ -1769,6 +1829,8 @@ async function buildFriendProfilePayload(friendEmail) {
     name: displayName,
     username,
     avatarBase64: visitorRow?.avatarBase64 || null,
+    moodIcon: visitorRow?.moodIcon || '',
+    moodLabel: visitorRow?.moodLabel || '',
     isLocationLive,
     latitude: isLocationLive ? Number(locRow.latitude) : null,
     longitude: isLocationLive ? Number(locRow.longitude) : null,
@@ -1914,7 +1976,7 @@ app.get('/api/social/groups', async (req, res) => {
     }
     const myEmail = String(user.email).trim().toLowerCase();
     const groups = await dbAll(
-      `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt, m.lastReadAt
+      `SELECT g.id, g.name, g.isDirect, g.createdBy, g.createdAt, g.allowMembersToAdd, m.lastReadAt
        FROM chat_groups g
        INNER JOIN chat_group_members m ON m.groupId = g.id
        WHERE LOWER(m.userEmail) = ?
@@ -1968,6 +2030,8 @@ app.get('/api/social/groups', async (req, res) => {
         name: displayName,
         isDirect,
         otherUserEmail,
+        createdBy: String(g.createdBy || '').toLowerCase(),
+        allowMembersToAdd: Number(g.allowMembersToAdd ?? 1) === 1,
         memberIds: memberEmails,
         lastMessageText: lastMsg ? (lastMsg.text || lastMsg.sharedLocationLabel || '') : null,
         lastMessageSender: lastMsg ? lastMsg.senderName : null,
@@ -2055,10 +2119,11 @@ app.post('/api/social/groups', async (req, res) => {
       if (isFriend) validMembers.add(candidate);
     }
 
+    const allowMembersToAdd = body.allowMembersToAdd === false ? 0 : 1;
     const groupId = `grp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     await dbRun(
-      'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt) VALUES (?, ?, 0, ?, ?)',
-      [groupId, groupName, myEmail, nowIso]
+      'INSERT INTO chat_groups (id, name, isDirect, createdBy, createdAt, allowMembersToAdd) VALUES (?, ?, 0, ?, ?, ?)',
+      [groupId, groupName, myEmail, nowIso, allowMembersToAdd]
     );
     for (const email of validMembers) {
       await dbRun(
@@ -2072,12 +2137,119 @@ app.post('/api/social/groups', async (req, res) => {
       name: groupName,
       isDirect: false,
       otherUserEmail: null,
+      createdBy: myEmail,
+      allowMembersToAdd: allowMembersToAdd === 1,
       memberIds: Array.from(validMembers),
       lastMessageText: null,
       lastMessageAt: nowIso,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Update group settings (admin only — e.g. allowMembersToAdd)
+app.patch('/api/social/groups/:groupId/settings', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: 'You must be logged in.' });
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId } = req.params;
+    const group = await dbGet('SELECT id, createdBy, isDirect FROM chat_groups WHERE id = ?', [groupId]);
+    if (!group || Number(group.isDirect) === 1) {
+      return res.status(404).json({ error: 'Group not found.' });
+    }
+    if (String(group.createdBy || '').toLowerCase() !== myEmail) {
+      return res.status(403).json({ error: 'Only the group admin can change group settings.' });
+    }
+    const allow = req.body?.allowMembersToAdd ? 1 : 0;
+    await dbRun('UPDATE chat_groups SET allowMembersToAdd = ? WHERE id = ?', [allow, groupId]);
+    return res.json({ ok: true, groupId, allowMembersToAdd: allow === 1 });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Add members to a group (admin always allowed; members allowed only if allowMembersToAdd == 1)
+app.post('/api/social/groups/:groupId/members', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: 'You must be logged in.' });
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId } = req.params;
+    const group = await dbGet('SELECT id, createdBy, isDirect, allowMembersToAdd FROM chat_groups WHERE id = ?', [groupId]);
+    if (!group || Number(group.isDirect) === 1) {
+      return res.status(404).json({ error: 'Group not found.' });
+    }
+    const isMember = await dbGet(
+      'SELECT 1 FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, myEmail]
+    );
+    if (!isMember) return res.status(403).json({ error: 'Not a member of this group.' });
+    const isAdmin = String(group.createdBy || '').toLowerCase() === myEmail;
+    const membersAllowed = Number(group.allowMembersToAdd ?? 1) === 1;
+    if (!isAdmin && !membersAllowed) {
+      return res.status(403).json({ error: 'Only the group admin can add people to this group.' });
+    }
+    const rawMembers = Array.isArray(req.body?.memberEmails) ? req.body.memberEmails : [];
+    const nowIso = new Date().toISOString();
+    const added = [];
+    for (const m of rawMembers) {
+      const candidate = String(m || '').trim().toLowerCase();
+      if (!candidate || candidate === myEmail) continue;
+      const isFriend = await dbGet(
+        'SELECT 1 FROM friendships WHERE LOWER(userEmail) = ? AND LOWER(friendEmail) = ?',
+        [myEmail, candidate]
+      );
+      if (isFriend) {
+        await dbRun(
+          'INSERT OR IGNORE INTO chat_group_members (groupId, userEmail, joinedAt) VALUES (?, ?, ?)',
+          [groupId, candidate, nowIso]
+        );
+        added.push(candidate);
+      }
+    }
+    const members = await dbAll('SELECT userEmail FROM chat_group_members WHERE groupId = ?', [groupId]);
+    return res.json({
+      ok: true,
+      added,
+      memberIds: members.map(m => String(m.userEmail).toLowerCase()),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Remove a member from a group (admin only)
+app.delete('/api/social/groups/:groupId/members/:memberEmail', async (req, res) => {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: 'You must be logged in.' });
+    const myEmail = String(user.email).trim().toLowerCase();
+    const { groupId } = req.params;
+    const targetEmail = decodeURIComponent(req.params.memberEmail || '').trim().toLowerCase();
+    const group = await dbGet('SELECT id, createdBy, isDirect FROM chat_groups WHERE id = ?', [groupId]);
+    if (!group || Number(group.isDirect) === 1) {
+      return res.status(404).json({ error: 'Group not found.' });
+    }
+    if (String(group.createdBy || '').toLowerCase() !== myEmail) {
+      return res.status(403).json({ error: 'Only the group admin can remove members.' });
+    }
+    if (!targetEmail || targetEmail === myEmail) {
+      return res.status(400).json({ error: 'Invalid member to remove.' });
+    }
+    await dbRun(
+      'DELETE FROM chat_group_members WHERE groupId = ? AND LOWER(userEmail) = ?',
+      [groupId, targetEmail]
+    );
+    const members = await dbAll('SELECT userEmail FROM chat_group_members WHERE groupId = ?', [groupId]);
+    return res.json({
+      ok: true,
+      removed: targetEmail,
+      memberIds: members.map(m => String(m.userEmail).toLowerCase()),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
 });
 
@@ -2992,13 +3164,11 @@ app.post('/api/auth/register', async (req, res) => {
     );
 
     const displayName =
-      typeof name === 'string' && name.trim()
-        ? name.trim()
-        : normalizedEmail.split('@')[0];
+      typeof name === 'string' && name.trim() ? name.trim() : '';
 
     await dbRun(
       `INSERT OR REPLACE INTO visitor_accounts (email, name, username, authMethod, phone, address)
-       VALUES (?, ?, ?, 'Email & Password (Argon2id)', '+31 6 0000 0000', 'Netherlands')`,
+       VALUES (?, ?, ?, 'Email & Password (Argon2id)', '', '')`,
       [normalizedEmail, displayName, `@${normalizedUsername}`]
     );
 
@@ -3200,6 +3370,178 @@ async function verifyLoginCredentials(normalizedIdentifier, password, loginError
 }
 
 // Login (Argon2id + 5-attempt 15-min lockout protection; accepts email or username)
+// Google OAuth Sign-In (verifies Google ID token from iOS / Android)
+const ALLOWED_GOOGLE_CLIENT_IDS = new Set([
+  '999543167097-j76lfn6kirc5hjgr4mocgs5gm9shpi3v.apps.googleusercontent.com', // iOS
+  '999543167097-c6vkehn6qtdm76br4uap9m3eals6tfh2.apps.googleusercontent.com', // Android
+  ...(process.env.GOOGLE_CLIENT_IDS ? process.env.GOOGLE_CLIENT_IDS.split(',').map(s => s.trim()) : []),
+]);
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const idToken = String(req.body?.idToken || '').trim();
+    const accessToken = String(req.body?.accessToken || '').trim();
+    if (!idToken && !accessToken) {
+      return res.status(400).json({ error: 'Google token is required.' });
+    }
+
+    let info = {};
+    if (idToken) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      info = await verifyRes.json().catch(() => ({}));
+      const emailVerified = info.email_verified === 'true' || info.email_verified === true;
+      if (!verifyRes.ok || !info.email || !emailVerified) {
+        return res.status(401).json({ error: 'Invalid or unverified Google token.' });
+      }
+      if (!ALLOWED_GOOGLE_CLIENT_IDS.has(String(info.aud || ''))) {
+        return res.status(401).json({ error: 'Google token audience mismatch.' });
+      }
+    } else {
+      // Android without Web serverClientId returns a Google OAuth accessToken
+      const [tokenRes, userRes] = await Promise.all([
+        fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+          { signal: AbortSignal.timeout(10000) }
+        ),
+        fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(10000),
+        }),
+      ]);
+      const tokenInfo = await tokenRes.json().catch(() => ({}));
+      const userInfo = await userRes.json().catch(() => ({}));
+      const aud = String(tokenInfo.aud || tokenInfo.azp || '');
+      if (!tokenRes.ok || !ALLOWED_GOOGLE_CLIENT_IDS.has(aud)) {
+        return res.status(401).json({ error: 'Invalid Google access token or audience mismatch.' });
+      }
+      const emailVerified = userInfo.email_verified === true || userInfo.email_verified === 'true';
+      if (!userRes.ok || !userInfo.email || !emailVerified) {
+        return res.status(401).json({ error: 'Could not verify Google account profile.' });
+      }
+      info = userInfo;
+    }
+
+    const email = String(info.email).trim().toLowerCase();
+    const displayName = String(info.name || email.split('@')[0]).trim();
+    const pictureUrl = typeof info.picture === 'string' && info.picture.startsWith('https://')
+      ? info.picture
+      : null;
+
+    let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
+    const existingVisitorBefore = await dbGet(
+      'SELECT email, name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
+    );
+
+    // Only download Google avatar if the user doesn't already have one (short 1.5s cap so login stays snappy)
+    let fetchedAvatarBase64 = null;
+    if (pictureUrl && !existingVisitorBefore?.avatarBase64) {
+      try {
+        const picRes = await fetch(pictureUrl, { signal: AbortSignal.timeout(1500) });
+        if (picRes.ok) {
+          const buf = Buffer.from(await picRes.arrayBuffer());
+          if (buf.length > 0 && buf.length < 1024 * 1024) {
+            fetchedAvatarBase64 = buf.toString('base64');
+          }
+        }
+      } catch (_) {}
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (!user) {
+      const userId = randomUUID();
+      const baseHandle = email
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 20) || 'buddy';
+      let username = `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const taken = await dbGet(
+          'SELECT 1 FROM auth_users WHERE LOWER(username) = LOWER(?)',
+          [username]
+        );
+        if (!taken) break;
+        username = `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+      const randomPassHash = await argon2.hash(
+        randomBytes(24).toString('hex'),
+        ARGON2_OPTIONS
+      );
+      await dbRun(
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status, created_at)
+         VALUES (?, ?, ?, ?, 'visitor', 'active', ?)`,
+        [userId, email, username, randomPassHash, nowIso]
+      );
+      user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [userId]);
+      await dbRun(
+        `INSERT OR IGNORE INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt)
+         VALUES (?, ?, ?, 'Google', '', '', ?, '', '', ?)`,
+        [email, displayName, `@${username}`, fetchedAvatarBase64, nowIso]
+      );
+    } else {
+      // Repair any legacy/partial row missing a UUID id
+      if (!user.id || String(user.id).trim() === '') {
+        const repairedId = randomUUID();
+        await dbRun(
+          'UPDATE auth_users SET id = ? WHERE LOWER(email) = LOWER(?)',
+          [repairedId, email]
+        );
+        user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [repairedId]);
+      }
+      if (user.status !== 'active') {
+        return res.status(403).json({ error: 'This account is currently disabled.' });
+      }
+      const existingVisitor = await dbGet(
+        'SELECT email, name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+        [email]
+      );
+      if (!existingVisitor) {
+        await dbRun(
+          `INSERT INTO visitor_accounts (email, name, username, authMethod, phone, address, avatarBase64, moodIcon, moodLabel, createdAt)
+           VALUES (?, ?, ?, 'Google', '', '', ?, '', '', ?)`,
+          [email, displayName, user.username ? `@${user.username}` : '@visitor', fetchedAvatarBase64, nowIso]
+        );
+      } else if (fetchedAvatarBase64 && !existingVisitor.avatarBase64) {
+        await dbRun(
+          'UPDATE visitor_accounts SET avatarBase64 = ? WHERE LOWER(email) = LOWER(?)',
+          [fetchedAvatarBase64, email]
+        );
+      }
+    }
+
+    const visitorRow = await dbGet(
+      'SELECT name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
+      [email]
+    );
+    const token = await issueAuthSession(req, user.id);
+    return res.json({
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        username: visitorRow?.username || (user.username ? `@${user.username}` : ''),
+        name: (visitorRow?.name && visitorRow.name.trim()) ? visitorRow.name.trim() : displayName,
+        avatarBase64: visitorRow?.avatarBase64 || fetchedAvatarBase64 || null,
+        moodIcon: visitorRow?.moodIcon || '',
+        moodLabel: visitorRow?.moodLabel || '',
+        role: user.role,
+        status: user.status,
+      },
+    });
+  } catch (err) {
+    console.error('[POST /api/auth/google] error:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/auth/login', async (req, res) => {
   const loginError = 'Incorrect email or password.';
   const { identifier, email, password } = req.body || {};
@@ -3881,6 +4223,37 @@ app.post('/api/mail/inbound', async (req, res) => {
 });
 
 // ============================================================================
+// 7a. AI BUDDY SPEECH BUBBLES (`/api/chat/bubbles`) -> Flask /bubbles
+app.post('/api/chat/bubbles', async (req, res) => {
+  const chatUrl =
+    process.env.CHATBOT_URL ||
+    process.env.CHATBOT_API_URL ||
+    (!process.env.VERCEL ? 'http://127.0.0.1:5000/chat' : '');
+  if (!chatUrl) return res.status(503).json({ error: 'Chatbot not configured' });
+  const bubblesUrl = chatUrl.replace(/\/chat\/?$/, '/bubbles');
+  try {
+    const r = await fetch(bubblesUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role: typeof req.body.role === 'string' ? req.body.role : 'guest',
+        userName: typeof req.body.userName === 'string' ? req.body.userName : null,
+        count: Number(req.body.count) || 6,
+        avoid: Array.isArray(req.body.avoid) ? req.body.avoid.slice(-30) : [],
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok && Array.isArray(data.messages) && data.messages.length) {
+      return res.json({ messages: data.messages });
+    }
+    return res.status(502).json({ error: data.error || 'No bubble messages' });
+  } catch (e) {
+    return res.status(502).json({ error: e.message });
+  }
+});
+
+// ============================================================================
 // 7. AI CHATBOT ROUTE (`/api/chat`)
 // Connects to Gemini 2.5 Flash / Chatbot Microservice
 // ============================================================================
@@ -3906,6 +4279,8 @@ app.post('/api/chat', async (req, res) => {
             message,
             role: typeof req.body.role === 'string' ? req.body.role : 'guest',
             userName: typeof req.body.userName === 'string' ? req.body.userName : null,
+            userLat: Number.isFinite(Number(req.body.userLat)) ? Number(req.body.userLat) : null,
+            userLng: Number.isFinite(Number(req.body.userLng)) ? Number(req.body.userLng) : null,
             conversation_history: Array.isArray(req.body.conversation_history)
               ? req.body.conversation_history.slice(-12)
               : [],

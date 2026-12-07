@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/festival_models.dart';
 import '../services/app_state.dart';
 import 'festival_detail_screen.dart';
@@ -124,6 +126,28 @@ class _MainShellScreenState extends State<MainShellScreen> {
   SearchFilterState _searchFilter = SearchFilterState();
   String? _selectedGenreFilter;
   bool _showFavoritesOnly = false;
+  bool _showTrendingOnly = false;
+  String? _favToastText;
+  String? _favToastFestivalId;
+  bool _favToastVisible = false;
+  Timer? _favToastTimer;
+
+  void _toggleFavoriteWithFeedback(Festival festival) {
+    HapticFeedback.selectionClick();
+    final wasFav = widget.appState.isFavorite(festival.id);
+    widget.appState.toggleFavorite(festival.id);
+    _favToastTimer?.cancel();
+    setState(() {
+      _favToastText = wasFav ? 'Removed from favorites' : 'Added to favorites';
+      _favToastFestivalId = festival.id;
+      _favToastVisible = true;
+    });
+    _favToastTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) {
+        setState(() => _favToastVisible = false);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -870,12 +894,102 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  RepaintBoundary(
-                    child: AnimatedAiBuddy(
-                      size: 40,
-                      onTap: () =>
-                          AiBuddyChatSheet.show(context, appState: widget.appState),
+                  IgnorePointer(
+                    ignoring: !_favToastVisible,
+                    child: AnimatedSlide(
+                      offset: _favToastVisible ? Offset.zero : const Offset(0, 0.25),
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedOpacity(
+                        opacity: _favToastVisible ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOut,
+                        child: _favToastText == null
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                                child: Material(
+                                  color: isDark
+                                      ? const Color(0xFF26213D)
+                                      : const Color(0xFFE5E1EE),
+                                  borderRadius: BorderRadius.circular(14),
+                                  elevation: 6,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            _favToastText!,
+                                            style: TextStyle(
+                                              color: isDark
+                                                  ? Colors.white
+                                                  : ArcadeStyle.daylightText,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_favToastFestivalId != null)
+                                          GestureDetector(
+                                            onTap: () {
+                                              final id = _favToastFestivalId!;
+                                              _favToastTimer?.cancel();
+                                              HapticFeedback.selectionClick();
+                                              widget.appState.toggleFavorite(id);
+                                              setState(() => _favToastVisible = false);
+                                            },
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                                              child: Text(
+                                                'Undo',
+                                                style: TextStyle(
+                                                  color: isDark
+                                                      ? ArcadeStyle.cyan
+                                                      : const Color(0xFF1D4ED8),
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
                     ),
+                  ),
+Row(
+                    children: [
+                      Expanded(
+                        child: RepaintBoundary(
+                          child: AnimatedAiBuddy(
+                            size: 40,
+                            userRole: widget.appState.isOrganizerAuthenticated
+                                ? 'organizer'
+                                : widget.appState.isVisitorAuthenticated
+                                    ? 'visitor'
+                                    : 'guest',
+                            userName: widget.appState.isOrganizerAuthenticated
+                                ? widget.appState.organizerName
+                                : widget.appState.isVisitorAuthenticated
+                                    ? widget.appState.visitorName
+                                    : null,
+                            onTap: () {
+                              AiBuddyChatSheet.show(
+                                context,
+                                appState: widget.appState,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   ValueListenableBuilder<bool>(
@@ -1385,6 +1499,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
       return true;
     }).toList();
 
+    if (_showTrendingOnly) {
+      filteredFestivals.sort((a, b) {
+        final favA = appState.isFavorite(a.id) ? 1 : 0;
+        final favB = appState.isFavorite(b.id) ? 1 : 0;
+        if (favA != favB) return favB.compareTo(favA);
+        return b.lineup.length.compareTo(a.lineup.length);
+      });
+    }
+
     return RefreshIndicator(
       onRefresh: () async {
         await widget.appState.refreshFromBackend();
@@ -1442,7 +1565,50 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   alignment: Alignment.center,
                   children: [
                     IconButton(
+                      tooltip: 'Sort Festivals',
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+                      onPressed: () => _openSortPickerSheet(context),
+                      icon: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CustomPaint(
+                          painter: _SortDescendingIconPainter(
+                            color: _searchFilter.sortBy != 'recommended'
+                                ? (Theme.of(context).brightness == Brightness.dark
+                                    ? ArcadeStyle.yellow
+                                    : ArcadeStyle.daylightYellow)
+                                : (Theme.of(context).brightness == Brightness.dark
+                                    ? ArcadeStyle.cyan
+                                    : ArcadeStyle.daylightCyan),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_searchFilter.sortBy != 'recommended')
+                      Positioned(
+                        top: 6,
+                        right: 4,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: ArcadeStyle.yellow,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    IconButton(
                       tooltip: 'Filter Festivals',
+                      padding: const EdgeInsets.only(right: 6),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
                       onPressed: () => _openSearchFilter(),
                       icon: Icon(
                         Icons.tune_rounded,
@@ -1544,7 +1710,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         const SizedBox(height: 14),
 
-        // Discover Action Pills: All Fest., Sort, AI, plus up to 3 recent searches
+        // Discover Action Pills: All Fest., Trending, plus up to 3 recent searches
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1552,11 +1718,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
               _buildVibePill(
                 context,
                 label: 'All Fest.',
-                isSelected: _searchCtrl.text.trim().isEmpty &&
+                isSelected: !_showFavoritesOnly &&
+                    !_showTrendingOnly &&
+                    _searchCtrl.text.trim().isEmpty &&
                     _selectedGenreFilter == null &&
                     _searchFilter.sortBy == 'recommended' &&
                     !_searchFilter.hasActiveFilters,
                 onTap: () => setState(() {
+                  _showFavoritesOnly = false;
+                  _showTrendingOnly = false;
                   _selectedGenreFilter = null;
                   _searchCtrl.clear();
                   _searchFilter.reset();
@@ -1564,15 +1734,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
               _buildVibePill(
                 context,
-                label: _sortChipLabel(_searchFilter.sortBy),
-                isSelected: _searchFilter.sortBy != 'recommended',
-                onTap: () => _openSortPickerSheet(context),
-              ),
-              _buildVibePill(
-                context,
-                label: 'AI',
-                isSelected: false,
-                onTap: () {},
+                label: '🔥 Trending',
+                isSelected: _showTrendingOnly,
+                onTap: () => setState(() {
+                  _showTrendingOnly = !_showTrendingOnly;
+                  if (_showTrendingOnly) {
+                    _showFavoritesOnly = false;
+                  }
+                }),
               ),
               ...appState.recentSearches.map(
                 (term) => _buildVibePill(
@@ -1611,13 +1780,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 children: [
                   Icon(
-                    Icons.tune_rounded,
+                    _showFavoritesOnly
+                        ? Icons.favorite_border_rounded
+                        : Icons.tune_rounded,
                     size: 40,
-                    color: ArcadeStyle.adaptiveCyan(context),
+                    color: _showFavoritesOnly
+                        ? ArcadeStyle.adaptiveMagenta(context)
+                        : ArcadeStyle.adaptiveCyan(context),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'No festivals match your search & filters',
+                    _showFavoritesOnly
+                        ? 'No favorite festivals yet'
+                        : 'No festivals match your search & filters',
+                    textAlign: TextAlign.center,
                     style: ArcadeStyle.pixel(
                       fontSize: 12,
                       color: Theme.of(context).brightness == Brightness.dark
@@ -1626,6 +1802,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (_showFavoritesOnly) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Tap the heart icon on any festival to save it here.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white70
+                            : ArcadeStyle.daylightTextSecondary,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   FilledButton.tonal(
                     style: FilledButton.styleFrom(
@@ -1634,13 +1823,16 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     ),
                     onPressed: () {
                       setState(() {
+                        _showFavoritesOnly = false;
                         _selectedGenreFilter = null;
                         _searchCtrl.clear();
                         _searchFilter.reset();
                       });
                     },
                     child: Text(
-                      'Reset All Filters',
+                      _showFavoritesOnly
+                          ? 'Show All Festivals'
+                          : 'Reset All Filters',
                       style: ArcadeStyle.pixel(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -1651,7 +1843,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
         // Scrollable Feed of Flashy Visual Festival Cards
         ...filteredFestivals.map(
-          (fest) => _buildVisualFestivalThumbnailCard(context, fest),
+          (fest) => KeyedSubtree(
+            key: ValueKey(fest.id),
+            child: _buildVisualFestivalThumbnailCard(context, fest),
+          ),
         ),
 
         const SizedBox(height: 16),
@@ -1659,21 +1854,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     ),
   );
 }
-
-  String _sortChipLabel(String sortBy) {
-    switch (sortBy) {
-      case 'price_asc':
-        return 'Sort: € Low→High';
-      case 'price_desc':
-        return 'Sort: € High→Low';
-      case 'date_asc':
-        return 'Sort: Date';
-      case 'time_asc':
-        return 'Sort: Time';
-      default:
-        return 'Sort';
-    }
-  }
 
   void _openSortPickerSheet(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1808,19 +1988,25 @@ class _MainShellScreenState extends State<MainShellScreen> {
             .toList();
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: PixelCard(
-        strokeColor: ArcadeStyle.magenta,
-        strokeWidth: 2.8,
-        fillColor: Colors.transparent,
-        stepSize: 6.0,
-        padding: const EdgeInsets.all(12),
-        onTap: () => _openFestivalDetails(festival),
-        child: Column(
+      padding: EdgeInsets.only(bottom: isDark ? 16 : 20),
+      child: Container(
+        decoration: isDark
+            ? null
+            : const BoxDecoration(
+                boxShadow: ArcadeStyle.daylightCardShadow,
+              ),
+        child: PixelCard(
+          strokeColor: isDark ? ArcadeStyle.magenta : ArcadeStyle.daylightMagenta,
+          strokeWidth: isDark ? 2.8 : 2.0,
+          fillColor: isDark ? Colors.transparent : ArcadeStyle.daylightCard,
+          stepSize: 6.0,
+          padding: EdgeInsets.all(isDark ? 12 : 14),
+          onTap: () => _openFestivalDetails(festival),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 1. TOP: Festival Name on top of banner + Favorite Heart
+            // 1. TOP: Festival Name (prominent heading) + calm secondary Favorite Heart
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -1828,38 +2014,53 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   child: Text(
                     festival.name,
                     style: ArcadeStyle.pixel(
-                      fontSize: 13,
-                      color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                      fontWeight: FontWeight.bold,
+                      fontSize: isDark ? 13 : 14.5,
+                      color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightText,
+                      fontWeight: FontWeight.w800,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 8),
                 GestureDetector(
-                  onTap: () => widget.appState.toggleFavorite(festival.id),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
+                  onTap: () => _toggleFavoriteWithFeedback(festival),
+                  child: Container(
+                    padding: EdgeInsets.all(isDark ? 3 : 6),
+                    decoration: isDark
+                        ? null
+                        : BoxDecoration(
+                            color: isFav
+                                ? ArcadeStyle.daylightMagenta.withValues(alpha: 0.12)
+                                : ArcadeStyle.daylightBackground,
+                            shape: BoxShape.circle,
+                          ),
                     child: Icon(
                       isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      color: ArcadeStyle.magentaHot,
-                      size: 20,
-                      shadows: const [
-                        Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
-                      ],
+                      color: isDark
+                          ? ArcadeStyle.magentaHot
+                          : (isFav
+                              ? ArcadeStyle.daylightMagenta
+                              : ArcadeStyle.daylightTextSecondary),
+                      size: 24,
+                      shadows: isDark
+                          ? const [
+                              Shadow(color: Color(0xFFFF04AD), blurRadius: 6),
+                            ]
+                          : null,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: isDark ? 10 : 12),
 
-            // 2. MIDDLE: Prominent Festival Banner Artwork (Full card width, tall and clear!)
+            // 2. MIDDLE: Prominent Festival Banner Artwork (primary visual attraction)
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(isDark ? 10 : 12),
               child: SizedBox(
                 width: double.infinity,
-                height: 140,
+                height: isDark ? 140 : 154,
                 child: buildFestivalBannerImage(
                   festival.bannerImagePath,
                   fit: BoxFit.cover,
@@ -1884,9 +2085,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: isDark ? 10 : 13),
 
-            // 3. BELOW THE BANNER: Dates, Location & Yellow Buy Button
+            // 3. BELOW THE BANNER: Supporting Dates/Location & Yellow Price CTA
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -1895,7 +2096,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Dates
+                      // Dates (supporting info)
                       Row(
                         children: [
                           Icon(
@@ -1903,13 +2104,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             size: 13,
                             color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               festival.dates,
                               style: ArcadeStyle.pixel(
-                                fontSize: 11,
-                                color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                fontSize: isDark ? 11 : 10.5,
+                                color: isDark
+                                    ? Colors.white
+                                    : ArcadeStyle.daylightTextSecondary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1919,12 +2122,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       ),
                       const SizedBox(height: 6),
 
-                      // Location
+                      // Location (supporting info)
                       Row(
                         children: [
                           Icon(
                             Icons.location_on_rounded,
-                            size: 13,
+                            size: 14,
                             color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
                           ),
                           const SizedBox(width: 5),
@@ -1932,8 +2135,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             child: Text(
                               festival.city,
                               style: ArcadeStyle.pixel(
-                                fontSize: 11,
-                                color: isDark ? Colors.white : ArcadeStyle.daylightText,
+                                fontSize: isDark ? 11 : 10.5,
+                                color: isDark
+                                    ? Colors.white
+                                    : ArcadeStyle.daylightTextSecondary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1944,22 +2149,24 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: isDark ? 10 : 14),
 
                 // Yellow Buy Pill Button
                 GestureDetector(
                   onTap: () => _openFestivalDetails(festival),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isDark ? 16 : 18,
+                      vertical: isDark ? 8 : 10,
                     ),
                     decoration: BoxDecoration(
-                      color: ArcadeStyle.yellow,
+                      color: ArcadeStyle.adaptiveCtaYellow(context),
                       borderRadius: BorderRadius.circular(10),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
-                      ],
+                      boxShadow: isDark
+                          ? const [
+                              BoxShadow(color: Color(0x66FFCC00), blurRadius: 6),
+                            ]
+                          : ArcadeStyle.daylightButtonShadow,
                     ),
                     child: Text(
                       '€${festival.priceEur.toInt()}',
@@ -2012,6 +2219,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
             ],
           ],
         ),
+      ),
       ),
     );
   }
@@ -2535,4 +2743,47 @@ class _SwipeToDeleteTicketCardState extends State<_SwipeToDeleteTicketCard> {
       ),
     );
   }
+}
+
+/// Custom sort icon matching the reference: downward arrow on the left
+/// and 4 descending horizontal bars on the right.
+class _SortDescendingIconPainter extends CustomPainter {
+  const _SortDescendingIconPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.115
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Downward arrow on the left
+    final ax = s * 0.24;
+    canvas.drawLine(Offset(ax, s * 0.16), Offset(ax, s * 0.82), stroke);
+    final head = Path()
+      ..moveTo(ax - s * 0.13, s * 0.68)
+      ..lineTo(ax, s * 0.84)
+      ..lineTo(ax + s * 0.13, s * 0.68);
+    canvas.drawPath(head, stroke);
+
+    // 4 descending horizontal bars on the right
+    final bx = s * 0.48;
+    const ys = [0.20, 0.41, 0.62, 0.83];
+    const ws = [0.42, 0.33, 0.24, 0.15];
+    for (var i = 0; i < 4; i++) {
+      canvas.drawLine(
+        Offset(bx, s * ys[i]),
+        Offset(bx + s * ws[i], s * ys[i]),
+        stroke,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SortDescendingIconPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

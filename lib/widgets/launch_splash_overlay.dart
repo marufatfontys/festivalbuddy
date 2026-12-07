@@ -28,7 +28,7 @@ class _LaunchSplashOverlayState extends State<LaunchSplashOverlay>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 950),
+      duration: const Duration(milliseconds: 620),
     );
 
     // Smooth continuous two-phase zoom without harsh velocity jumps:

@@ -307,10 +307,77 @@ def get_weather_data(city):
 # FIND FESTIVAL AND WEATHER INFORMATION
 # ==========================================
 
+def get_weather_data_by_coords(lat, lon):
+    """Fetch Open-Meteo daily forecast directly for a GPS coordinate pair."""
+    try:
+        lat_f = float(lat)
+        lon_f = float(lon)
+        weather_params = urlencode({
+            "latitude": lat_f,
+            "longitude": lon_f,
+            "daily": (
+                "weather_code,temperature_2m_max,temperature_2m_min,"
+                "precipitation_probability_max,rain_sum,wind_speed_10m_max"
+            ),
+            "timezone": "auto",
+            "forecast_days": 7,
+        })
+        req = urllib.request.Request(
+            f"https://api.open-meteo.com/v1/forecast?{weather_params}",
+            headers={"User-Agent": "FestivalBuddyChatbot/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            wdata = json.loads(resp.read().decode("utf-8"))
+
+        daily = wdata.get("daily") or {}
+        dates = daily.get("time") or []
+        if not dates:
+            return None
+
+        forecasts = []
+        for i, date in enumerate(dates):
+            code = daily["weather_code"][i]
+            forecasts.append({
+                "date": date,
+                "conditions": get_weather_description(code),
+                "temperature_max": daily["temperature_2m_max"][i],
+                "temperature_min": daily["temperature_2m_min"][i],
+                "rain_probability": daily["precipitation_probability_max"][i],
+                "rain_mm": daily["rain_sum"][i],
+                "wind_kmh": daily["wind_speed_10m_max"][i],
+            })
+
+        city_name = "your current location"
+        country_name = ""
+        try:
+            rev_params = urlencode({"lat": lat_f, "lon": lon_f, "format": "json", "zoom": 10})
+            rev_req = urllib.request.Request(
+                f"https://nominatim.openstreetmap.org/reverse?{rev_params}",
+                headers={"User-Agent": "FestivalBuddyChatbot/1.0"},
+            )
+            with urllib.request.urlopen(rev_req, timeout=3) as rev_resp:
+                rev = json.loads(rev_resp.read().decode("utf-8"))
+                addr = rev.get("address") or {}
+                found = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality")
+                if found:
+                    city_name = str(found)
+                if addr.get("country"):
+                    country_name = str(addr["country"])
+        except Exception:
+            pass
+
+        return {"city": city_name, "country": country_name, "forecasts": forecasts}
+    except Exception as error:
+        print("\nCOORD WEATHER API ERROR:", repr(error))
+        return None
+
+
 def get_festival_weather_context(
     user_message,
     festivals,
-    conversation_history=None
+    conversation_history=None,
+    user_lat=None,
+    user_lng=None,
 ):
 
     if not is_weather_question(user_message):
@@ -323,13 +390,14 @@ def get_festival_weather_context(
     for festival in festivals:
 
         name = str(festival.get("name", "")).lower().strip()
-        city = str(festival.get("city", "")).lower().strip()
+        city_full = str(festival.get("city", "")).lower().strip()
+        city_short = city_full.split(",")[0].strip()
 
         if name and name in message:
             matching_festival = festival
             break
 
-        if city and city in message:
+        if (city_full and city_full in message) or (city_short and city_short in message):
             matching_festival = festival
             break
 
@@ -351,15 +419,16 @@ def get_festival_weather_context(
                     festival.get("name", "")
                 ).lower().strip()
 
-                city = str(
+                city_full = str(
                     festival.get("city", "")
                 ).lower().strip()
+                city_short = city_full.split(",")[0].strip()
 
                 if name and name in previous_text:
                     matching_festival = festival
                     break
 
-                if city and city in previous_text:
+                if (city_full and city_full in previous_text) or (city_short and city_short in previous_text):
                     matching_festival = festival
                     break
 
@@ -367,6 +436,29 @@ def get_festival_weather_context(
                 break
 
     if not matching_festival:
+
+        if user_lat is not None and user_lng is not None:
+            gps_weather = get_weather_data_by_coords(user_lat, user_lng)
+            if gps_weather and gps_weather.get("forecasts"):
+                today_forecast = gps_weather["forecasts"][0]
+                loc_label = (
+                    f'{gps_weather["city"]}, {gps_weather["country"]}'.strip(", ")
+                    if gps_weather.get("country")
+                    else gps_weather["city"]
+                )
+                return f"""
+LIVE GENERAL WEATHER DATA FROM OPEN-METEO (USER'S CURRENT GPS LOCATION):
+
+Weather location: {loc_label}
+Today's forecast:
+{json.dumps(today_forecast, ensure_ascii=False, indent=2)}
+
+WEATHER RULES:
+1. The user asked a general weather question without naming a specific festival or city.
+2. Briefly share today's weather for {loc_label} using the live data above (temperature in °C, conditions, rain probability).
+3. Then ask if they would like to check the weather for a specific festival.
+4. Never invent weather information.
+"""
 
         available_festivals = [
             {
@@ -379,14 +471,12 @@ def get_festival_weather_context(
         return f"""
 WEATHER REQUEST:
 
-The user asked about weather.
+The user asked about weather without naming a festival or city, and their device location (GPS) is off or unavailable.
 
 Available approved festivals:
 {json.dumps(available_festivals, ensure_ascii=False, indent=2)}
 
-No specific festival or city could be identified from the current
-question or recent conversation. Ask which festival or city they mean.
-Do not invent a location.
+Briefly ask which city or festival they want the weather for. Do not guess or invent a location.
 """
 
     # Get festival city
@@ -502,6 +592,12 @@ RESPONSE STYLE:
     conversation already makes it clear.
 14. If the conversation does not identify a festival clearly,
     ask the user to clarify instead of guessing.
+15. When a user asks "where" to find something inside a festival
+    grounds (such as water refill stations, food stalls, stages,
+    restrooms, first aid, or exits), guide them to open the
+    festival's **Venue Map** in the app (Companion / Map tab) to see
+    exact pins and live walking directions (e.g. Water Spots, Food,
+    Stages, First Aid).
 
 STRICT INFORMATION RULES:
 

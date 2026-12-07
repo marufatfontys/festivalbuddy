@@ -36,13 +36,21 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
     super.initState();
     _hasLoadedVenueMap = widget.initialTab == 1;
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTab,
+      initialIndex: widget.initialTab.clamp(0, 2),
     );
     _tabController.addListener(() {
       if (_tabController.index == 1 && !_hasLoadedVenueMap) {
-        setState(() => _hasLoadedVenueMap = true);
+        // Defer Mapbox native mount slightly so the pill slide glides at 120fps
+        Future.delayed(const Duration(milliseconds: 220), () {
+          if (mounted && !_hasLoadedVenueMap) {
+            setState(() => _hasLoadedVenueMap = true);
+          }
+        });
+      }
+      if (!_tabController.indexIsChanging && mounted) {
+        setState(() {});
       }
     });
   }
@@ -225,79 +233,156 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
             .firstOrNull;
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
+        final activeTab = _tabController.index;
+        final isMapTab = activeTab == 1;
+        final topInset = MediaQuery.paddingOf(context).top;
 
         return Scaffold(
           backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
-          appBar: AppBar(
-            backgroundColor: isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground,
-            elevation: 0,
-            leading: IconButton(
-              icon: Text(
-                '<',
-                style: ArcadeStyle.pixel(
-                  fontSize: 20,
-                  color: isDark ? Colors.white : ArcadeStyle.daylightText,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: Text(
-              festival.name,
-              style: ArcadeStyle.pixel(
-                fontSize: 14,
-                color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                fontWeight: FontWeight.bold,
-                shadows: isDark ? ArcadeStyle.yellowGlow : null,
-              ),
-            ),
-            centerTitle: true,
-            actions: [
-              IconButton(
-                onPressed: () => widget.appState.toggleFavorite(festival.id),
-                icon: Icon(
-                  isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  color: isFav
-                      ? (isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta)
-                      : ArcadeStyle.magenta,
-                  size: 26,
-                ),
-              ),
-            ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(38),
-              child: TabBar(
-                controller: _tabController,
-                indicatorColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                labelColor: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
-                unselectedLabelColor: isDark ? Colors.white60 : ArcadeStyle.daylightTextSecondary,
-                labelStyle: ArcadeStyle.pixel(fontSize: 11, fontWeight: FontWeight.bold),
-                unselectedLabelStyle: ArcadeStyle.pixel(fontSize: 11),
-                tabs: const [
-                  Tab(text: 'Description'),
-                  Tab(text: 'Venue & Lineup'),
-                ],
-              ),
-            ),
-          ),
-          body: TabBarView(
-            controller: _tabController,
+          extendBodyBehindAppBar: true,
+          extendBody: isMapTab,
+          body: Stack(
             children: [
-              _buildOverviewTab(context, festival, recommendation),
-              _hasLoadedVenueMap
-                  ? CompanionView(
-                      appState: widget.appState,
-                      festival: festival,
-                      showFestivalSelector: false,
-                    )
-                  : Center(
-                      child: CircularProgressIndicator(
-                        color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+              // Main 3-tab content: Map tab is true edge-to-edge fullscreen;
+              // Info & Lineup tabs sit cleanly below the header.
+              Positioned.fill(
+                child: TabBarView(
+                  controller: _tabController,
+                  physics: isMapTab
+                      ? const NeverScrollableScrollPhysics()
+                      : const BouncingScrollPhysics(),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(top: topInset + 60),
+                      child: _buildOverviewTab(context, festival, recommendation),
+                    ),
+                    _hasLoadedVenueMap
+                        ? CompanionView(
+                            appState: widget.appState,
+                            festival: festival,
+                            showFestivalSelector: false,
+                            embeddedFullScreen: true,
+                          )
+                        : Center(
+                            child: CircularProgressIndicator(
+                              color: isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan,
+                            ),
+                          ),
+                    Padding(
+                      padding: EdgeInsets.only(top: topInset + 60),
+                      child: _buildLineupTab(context, festival),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Unified Top Header: exact same position & width across all 3 tabs
+              // (transparent floating over Map, solid on Description & Lineup).
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  color: isMapTab
+                      ? Colors.transparent
+                      : (isDark ? ArcadeStyle.background : ArcadeStyle.daylightBackground),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                      child: Row(
+                        children: [
+                          Material(
+                            color: isMapTab
+                                ? const Color(0xFF131124).withValues(alpha: 0.88)
+                                : (isDark
+                                    ? const Color(0xFF1A1432)
+                                    : const Color(0xFFEEEFF7)),
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: isMapTab
+                                    ? Colors.white.withValues(alpha: 0.22)
+                                    : (isDark
+                                        ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+                                        : const Color(0xFFD9DCEB)),
+                                width: 1.2,
+                              ),
+                            ),
+                            elevation: isMapTab ? 6 : 0,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => Navigator.of(context).pop(),
+                              child: SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: Icon(
+                                  Icons.arrow_back_ios_new_rounded,
+                                  color: isMapTab || isDark
+                                      ? Colors.white
+                                      : ArcadeStyle.daylightText,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildIconPillTabBar(
+                              context,
+                              isDark,
+                              floating: isMapTab,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Material(
+                            color: isMapTab
+                                ? const Color(0xFF131124).withValues(alpha: 0.88)
+                                : (isDark
+                                    ? const Color(0xFF1A1432)
+                                    : const Color(0xFFEEEFF7)),
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: isMapTab
+                                    ? Colors.white.withValues(alpha: 0.22)
+                                    : (isDark
+                                        ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+                                        : const Color(0xFFD9DCEB)),
+                                width: 1.2,
+                              ),
+                            ),
+                            elevation: isMapTab ? 6 : 0,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => widget.appState.toggleFavorite(festival.id),
+                              child: SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: Icon(
+                                  isFav
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  color: isFav
+                                      ? (isDark || isMapTab
+                                          ? ArcadeStyle.magentaHot
+                                          : ArcadeStyle.daylightMagenta)
+                                      : ArcadeStyle.magenta,
+                                  size: 21,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                  ),
+                ),
+              ),
             ],
           ),
-          bottomNavigationBar: SafeArea(
+          bottomNavigationBar: activeTab != 0
+              ? null
+              : SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
@@ -714,10 +799,10 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 14),
               decoration: BoxDecoration(
-                color: ArcadeStyle.magenta,
+                color: ArcadeStyle.yellow,
                 borderRadius: BorderRadius.circular(10),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x66CB30E0), blurRadius: 8),
+                  BoxShadow(color: Color(0x55FFCC00), blurRadius: 8),
                 ],
               ),
               child: Center(
@@ -1050,4 +1135,337 @@ class _FestivalDetailScreenState extends State<FestivalDetailScreen>
       ),
     );
   }
+
+  Widget _buildIconPillTabBar(
+    BuildContext context,
+    bool isDark, {
+    bool floating = false,
+  }) {
+    final barBg = floating
+        ? const Color(0xFF131124).withValues(alpha: 0.88)
+        : (isDark ? const Color(0xFF1A1432) : const Color(0xFFEEEFF7));
+    final barBorder = floating
+        ? Colors.white.withValues(alpha: 0.22)
+        : (isDark
+            ? ArcadeStyle.cyan.withValues(alpha: 0.28)
+            : const Color(0xFFD9DCEB));
+    final activeColor = floating
+        ? ArcadeStyle.cyan
+        : (isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan);
+    final inactiveColor = floating
+        ? Colors.white70
+        : (isDark ? Colors.white70 : const Color(0xFF1B1931));
+
+    const tooltips = ['Description', 'Venue & Map', 'Lineup'];
+    const kinds = [
+      _DetailTabIconKind.info,
+      _DetailTabIconKind.pin,
+      _DetailTabIconKind.music,
+    ];
+
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: barBg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: barBorder, width: 1.2),
+      ),
+      child: AnimatedBuilder(
+        animation: _tabController.animation!,
+        builder: (context, _) {
+          final animVal = _tabController.animation!.value.clamp(0.0, 2.0);
+          return Stack(
+            children: [
+              // Continuous 60/120fps sliding glowing pill indicator
+              Align(
+                alignment: Alignment(-1.0 + animVal, 0),
+                child: FractionallySizedBox(
+                  widthFactor: 1 / 3,
+                  heightFactor: 1.0,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: activeColor.withValues(alpha: isDark ? 0.22 : 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: activeColor.withValues(alpha: 0.75),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: activeColor.withValues(alpha: 0.28),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                children: List.generate(3, (i) {
+                  final proximity = (1.0 - (animVal - i).abs()).clamp(0.0, 1.0);
+                  final iconColor = Color.lerp(inactiveColor, activeColor, proximity)!;
+                  return Expanded(
+                    child: Tooltip(
+                      message: tooltips[i],
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _tabController.animateTo(
+                          i,
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                        ),
+                        child: Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CustomPaint(
+                              painter: _DetailTabIconPainter(
+                                kind: kinds[i],
+                                color: iconColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLineupTab(BuildContext context, Festival festival) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? ArcadeStyle.cyan : ArcadeStyle.daylightCyan;
+    final secondary = isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta;
+    final textPrimary = isDark ? Colors.white : ArcadeStyle.daylightText;
+    final textSecondary = isDark ? Colors.white70 : ArcadeStyle.daylightTextSecondary;
+
+    if (festival.lineup.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 40,
+                height: 40,
+                child: CustomPaint(
+                  painter: _DetailTabIconPainter(
+                    kind: _DetailTabIconKind.music,
+                    color: accent,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'LINEUP COMING SOON',
+                style: ArcadeStyle.pixel(
+                  fontSize: 12,
+                  color: textPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Stage times and artists will appear here once announced.',
+                textAlign: TextAlign.center,
+                style: ArcadeStyle.body(fontSize: 12, color: textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        if (festival.genres.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: festival.genres.map((g) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: secondary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: secondary.withValues(alpha: 0.5)),
+                ),
+                child: Text(
+                  g,
+                  style: ArcadeStyle.pixel(
+                    fontSize: 9.5,
+                    color: secondary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+        ],
+        ...festival.lineup.map((slot) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: ArcadeStyle.adaptiveCard(context),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CustomPaint(
+                        painter: _DetailTabIconPainter(
+                          kind: _DetailTabIconKind.music,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          slot.artist,
+                          style: ArcadeStyle.pixel(
+                            fontSize: 12,
+                            color: textPrimary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${slot.stageName} • ${slot.dayLabel}',
+                          style: ArcadeStyle.body(
+                            fontSize: 12,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow)
+                          .withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      slot.timeRange,
+                      style: ArcadeStyle.pixel(
+                        fontSize: 9.5,
+                        color: isDark ? ArcadeStyle.yellow : ArcadeStyle.daylightYellow,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+enum _DetailTabIconKind { info, pin, music }
+
+/// Custom thin-stroke outline icons matching the minimalist reference pill bar:
+/// 1) Info circle (i), 2) Teardrop location pin, 3) Open-head eighth note (♪).
+class _DetailTabIconPainter extends CustomPainter {
+  const _DetailTabIconPainter({
+    required this.kind,
+    required this.color,
+  });
+
+  final _DetailTabIconKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.095
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    switch (kind) {
+      case _DetailTabIconKind.info:
+        final c = Offset(s / 2, s / 2);
+        canvas.drawCircle(c, s * 0.41, stroke);
+        // Dot of 'i'
+        canvas.drawCircle(Offset(s * 0.5, s * 0.34), s * 0.048, fill);
+        // Stem of 'i'
+        canvas.drawLine(
+          Offset(s * 0.5, s * 0.47),
+          Offset(s * 0.5, s * 0.67),
+          stroke,
+        );
+        break;
+      case _DetailTabIconKind.pin:
+        final path = Path()
+          ..moveTo(s * 0.5, s * 0.88)
+          ..cubicTo(s * 0.5, s * 0.88, s * 0.16, s * 0.60, s * 0.16, s * 0.40)
+          ..arcToPoint(
+            Offset(s * 0.84, s * 0.40),
+            radius: Radius.circular(s * 0.34),
+            clockwise: true,
+          )
+          ..cubicTo(s * 0.84, s * 0.60, s * 0.5, s * 0.88, s * 0.5, s * 0.88)
+          ..close();
+        canvas.drawPath(path, stroke);
+        canvas.drawCircle(Offset(s * 0.5, s * 0.40), s * 0.13, stroke);
+        break;
+      case _DetailTabIconKind.music:
+        // Open-head eighth note (♪) matching the reference outline
+        final headCenter = Offset(s * 0.38, s * 0.72);
+        final headR = s * 0.145;
+        canvas.drawCircle(headCenter, headR, stroke);
+        final stemX = headCenter.dx + headR;
+        final stemTopY = s * 0.18;
+        final stem = Path()
+          ..moveTo(stemX, headCenter.dy)
+          ..lineTo(stemX, stemTopY)
+          ..lineTo(s * 0.78, s * 0.30);
+        canvas.drawPath(stem, stroke);
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DetailTabIconPainter oldDelegate) =>
+      oldDelegate.kind != kind || oldDelegate.color != color;
 }

@@ -1,19 +1,10 @@
 import 'package:flutter/material.dart';
+import '../data/festival_categories.dart';
 import '../models/festival_models.dart';
 import '../theme/figma_assets.dart';
 
 class SampleData {
-  static const List<String> allGenres = [
-    'Music',
-    'Arts',
-    'Food',
-    'Electronic & Techno',
-    'Indie & Alternative',
-    'Pop & Dance',
-    'Hip-Hop & R&B',
-    'Acoustic & Folk',
-    'World & Jazz',
-  ];
+  static List<String> get allGenres => FestivalCategories.allSubCategories;
 
   static final List<Festival> initialFestivals = [
     // 1. RockFest (from Figma design)

@@ -34,6 +34,17 @@ jobs:
       - name: Get Flutter Packages
         run: flutter pub get
 
+      - name: Decode Android Release Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/festivalbuddy-release.p12
+            echo "Decoded permanent Android release keystore (SHA-1: 1D:31:7E:A9:...)."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set; falling back to debug signing."
+          fi
+
       - name: Build Shorebird Release APK (OTA-enabled)
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}

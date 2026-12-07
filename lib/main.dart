@@ -15,10 +15,13 @@ const String kMapboxAccessToken =
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MapboxOptions.setAccessToken(kMapboxAccessToken);
+  final appState = AppState();
   try {
-    await LocalNotificationService.instance.init();
+    await appState.ready.timeout(const Duration(milliseconds: 200));
   } catch (_) {}
-  runApp(FestivalBuddyApp());
+  runApp(FestivalBuddyApp(appState: appState));
+  // Initialize local notifications asynchronously after first frame
+  LocalNotificationService.instance.init().catchError((_) {});
 }
 
 class FestivalBuddyApp extends StatefulWidget {
@@ -126,11 +129,11 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
           fontFamily: activeFont,
           fontFamilyFallback: ArcadeStyle.activeFontFallback,
           colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF6D28D9),
-            primary: const Color(0xFF6D28D9),
-            secondary: const Color(0xFFBE185D),
-            tertiary: const Color(0xFFB45309),
-            surface: Colors.white,
+            seedColor: ArcadeStyle.daylightMagenta,
+            primary: ArcadeStyle.daylightMagenta,
+            secondary: ArcadeStyle.daylightCyan,
+            tertiary: ArcadeStyle.daylightTicketYellow,
+            surface: ArcadeStyle.daylightCard,
             brightness: Brightness.light,
           ),
           pageTransitionsTheme: const PageTransitionsTheme(
@@ -140,39 +143,40 @@ class _FestivalBuddyAppState extends State<FestivalBuddyApp>
               TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
             },
           ),
-          scaffoldBackgroundColor: const Color(0xFFF4F6F9),
+          scaffoldBackgroundColor: ArcadeStyle.daylightBackground,
+          dividerColor: ArcadeStyle.daylightBorder,
           textTheme: Typography.material2021().englishLike
               .merge(Typography.material2021().black)
               .apply(
             fontFamily: activeFont,
             fontFamilyFallback: ArcadeStyle.activeFontFallback,
             fontSizeDelta: 4.0,
-            bodyColor: const Color(0xFF0F172A),
-            displayColor: const Color(0xFF0F172A),
+            bodyColor: ArcadeStyle.daylightText,
+            displayColor: ArcadeStyle.daylightText,
           ),
           appBarTheme: const AppBarTheme(
-            backgroundColor: Color(0xFFF4F6F9),
-            foregroundColor: Color(0xFF0F172A),
+            backgroundColor: ArcadeStyle.daylightBackground,
+            foregroundColor: ArcadeStyle.daylightText,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
           ),
           cardTheme: CardThemeData(
-            elevation: 1,
-            color: Colors.white,
+            elevation: 0,
+            color: ArcadeStyle.daylightCard,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: const BorderSide(
-                color: Color(0xFFCBD5E1),
+                color: ArcadeStyle.daylightBorder,
                 width: 1.5,
               ),
             ),
           ),
           dialogTheme: DialogThemeData(
-            backgroundColor: Colors.white,
+            backgroundColor: ArcadeStyle.daylightCard,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               side: const BorderSide(
-                color: Color(0xFFB45309),
+                color: ArcadeStyle.daylightMagenta,
                 width: 1.8,
               ),
             ),

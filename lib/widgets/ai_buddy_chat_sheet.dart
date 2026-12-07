@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../services/app_state.dart';
@@ -246,10 +247,29 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
     _scrollToBottom();
     _savePersistedHistory();
 
+    Position? pos;
+    try {
+      if (await Geolocator.isLocationServiceEnabled()) {
+        final perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.whileInUse ||
+            perm == LocationPermission.always) {
+          pos = await Geolocator.getLastKnownPosition() ??
+              await Geolocator.getCurrentPosition(
+                locationSettings: const LocationSettings(
+                  accuracy: LocationAccuracy.low,
+                  timeLimit: Duration(seconds: 3),
+                ),
+              );
+        }
+      }
+    } catch (_) {}
+
     final reply = await ApiService.sendChatMessage(
       clean,
       userRole: _role,
       userName: _userName,
+      userLat: pos?.latitude,
+      userLng: pos?.longitude,
       conversationHistory: _messages
           .take(_messages.length - 1)
           .map((item) => {
@@ -348,7 +368,7 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            'GEMINI 2.5 FLASH ONLINE',
+                            'GEMINI 3.5 FLASH ONLINE',
                             style: ArcadeStyle.body(
                               color: Colors.white54,
                               fontSize: 9,

@@ -73,6 +73,18 @@ Widget buildFestivalBannerImage(
       fit: fit,
       width: width,
       height: height,
+      cacheWidth: 900,
+      gaplessPlayback: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) return child;
+        return Container(
+          width: width,
+          height: height,
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF1A1432)
+              : const Color(0xFFE9E0F2),
+        );
+      },
       errorBuilder: (context, error, stackTrace) {
         return fallbackWidget ?? const SizedBox.shrink();
       },
@@ -86,6 +98,7 @@ Widget buildFestivalBannerImage(
       fit: fit,
       width: width,
       height: height,
+      gaplessPlayback: true,
       errorBuilder: (context, error, stackTrace) {
         return fallbackWidget ?? const SizedBox.shrink();
       },
@@ -101,6 +114,7 @@ Widget buildFestivalBannerImage(
         fit: fit,
         width: width,
         height: height,
+        gaplessPlayback: true,
         errorBuilder: (context, error, stackTrace) {
           return fallbackWidget ?? const SizedBox.shrink();
         },

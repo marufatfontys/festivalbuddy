@@ -564,11 +564,13 @@ class CompanionView extends StatefulWidget {
     required this.appState,
     required this.festival,
     this.showFestivalSelector = false,
+    this.embeddedFullScreen = false,
   });
 
   final AppState appState;
   final Festival festival;
   final bool showFestivalSelector;
+  final bool embeddedFullScreen;
 
   @override
   State<CompanionView> createState() => _CompanionViewState();
@@ -1012,6 +1014,13 @@ class _CompanionViewState extends State<CompanionView> {
   @override
   Widget build(BuildContext context) {
     final fest = widget.festival;
+    if (widget.embeddedFullScreen) {
+      return _FullScreenMapScreen(
+        appState: widget.appState,
+        festival: fest,
+        embedded: true,
+      );
+    }
     final personalPins = widget.appState.getPersonalPins(fest.id);
 
     return ListView(
@@ -1488,10 +1497,12 @@ class _FullScreenMapScreen extends StatefulWidget {
   const _FullScreenMapScreen({
     required this.appState,
     required this.festival,
+    this.embedded = false,
   });
 
   final AppState appState;
   final Festival festival;
+  final bool embedded;
 
   @override
   State<_FullScreenMapScreen> createState() => _FullScreenMapScreenState();
@@ -1510,6 +1521,7 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
   MapPinPoint? _selectedMapPin;
   PersonalSavedPin? _selectedPersonalPin;
   BuddyFriend? _selectedFriendPin;
+  bool _showPinRail = false;
   final Map<String, MapPinPoint> _annotationToMapPin = {};
   final Map<String, PersonalSavedPin> _annotationToPersonalPin = {};
   final Map<String, BuddyFriend> _annotationToFriendPin = {};
@@ -2025,38 +2037,343 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
             }),
           ),
 
-          // Immersive Floating Back Button (Woov-style overlay over edge-to-edge map)
-          Positioned(
-            top: 0,
-            left: 14,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Material(
-                  color: const Color(0xFF131124).withValues(alpha: 0.88),
-                  shape: CircleBorder(
-                    side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.22),
-                      width: 1.2,
+          // Immersive Floating Back Button (only when opened as modal fullscreen)
+          if (!widget.embedded)
+            Positioned(
+              top: 0,
+              left: 14,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Material(
+                    color: const Color(0xFF131124).withValues(alpha: 0.88),
+                    shape: CircleBorder(
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        width: 1.2,
+                      ),
                     ),
-                  ),
-                  elevation: 6,
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(context).pop(),
-                    child: const SizedBox(
-                      width: 42,
-                      height: 42,
-                      child: Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white,
-                        size: 18,
+                    elevation: 6,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
+            ),
+
+          // Top-Right Location Hidden / Share Toggle
+          Positioned(
+            top: widget.embedded ? MediaQuery.paddingOf(context).top + 60 : 0,
+            right: 12,
+            child: SafeArea(
+              top: !widget.embedded,
+              bottom: false,
+              child: Padding(
+                padding: EdgeInsets.only(top: widget.embedded ? 0 : 8),
+                child: AnimatedBuilder(
+                  animation: widget.appState,
+                  builder: (context, _) {
+                    final sharing = widget.appState.isSharingLocationWithFriends;
+                    return Material(
+                      color: const Color(0xFF131124).withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(999),
+                      elevation: 6,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () {
+                          widget.appState.setLocationSharingWithFriends(!sharing);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: sharing
+                                  ? const Color(0xFF00E5FF)
+                                  : Colors.white.withValues(alpha: 0.25),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                sharing
+                                    ? Icons.location_on_rounded
+                                    : Icons.location_off_rounded,
+                                size: 15,
+                                color: sharing
+                                    ? const Color(0xFF00E5FF)
+                                    : Colors.white70,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                sharing ? 'Sharing' : 'Hidden',
+                                style: TextStyle(
+                                  color: sharing
+                                      ? const Color(0xFF00E5FF)
+                                      : Colors.white70,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+
+          // Left-Side Collapsible Personal Pin Locations Rail (Tent, Car, Bike, Meetup)
+          Positioned(
+            top: widget.embedded ? MediaQuery.paddingOf(context).top + 60 : 66,
+            left: 10,
+            child: AnimatedBuilder(
+              animation: widget.appState,
+              builder: (context, _) {
+                final personalPins = widget.appState.getPersonalPins(fest.id);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Material(
+                      color: const Color(0xFF131124).withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(999),
+                      elevation: 6,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => setState(() => _showPinRail = !_showPinRail),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFF00E5FF).withValues(alpha: 0.55),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.location_on_rounded,
+                                size: 14,
+                                color: Color(0xFF00E5FF),
+                              ),
+                              const SizedBox(width: 5),
+                              const Text(
+                                'Pins',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              AnimatedRotation(
+                                turns: _showPinRail ? 0.5 : 0.0,
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOutCubic,
+                                child: const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CustomPaint(
+                                    painter: _PinChevronPainter(color: Colors.white70),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    ClipRect(
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topLeft,
+                        child: AnimatedOpacity(
+                          opacity: _showPinRail ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                          child: _showPinRail
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: PersonalPinType.values.map((type) {
+                                      final existing = personalPins
+                                          .where((p) => p.type == type)
+                                          .firstOrNull;
+                                      final isPinned = existing != null;
+                                      final isSelected = _selectedPersonalPin?.type == type;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(bottom: 6),
+                                        child: Material(
+                                          color: const Color(0xFF131124).withValues(
+                                            alpha: isSelected ? 0.96 : 0.86,
+                                          ),
+                                          borderRadius: BorderRadius.circular(12),
+                                          elevation: 4,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(12),
+                                            onTap: () async {
+                                              if (existing != null) {
+                                                setState(() {
+                                                  _selectedPersonalPin = existing;
+                                                  _selectedMapPin = null;
+                                                  _selectedFriendPin = null;
+                                                });
+                                                _mapboxMap?.flyTo(
+                                                  mbx.CameraOptions(
+                                                    center: mbx.Point(
+                                                      coordinates: mbx.Position(
+                                                        existing.longitude,
+                                                        existing.latitude,
+                                                      ),
+                                                    ),
+                                                    zoom: 17.5,
+                                                    pitch: 50.0,
+                                                  ),
+                                                  mbx.MapAnimationOptions(duration: 750),
+                                                );
+                                                return;
+                                              }
+                                              final saved = await widget.appState
+                                                  .autoDetectAndPinSpot(
+                                                festival: fest,
+                                                type: type,
+                                              );
+                                              if (saved != null && mounted) {
+                                                setState(() {
+                                                  _selectedPersonalPin = saved;
+                                                  _selectedMapPin = null;
+                                                  _selectedFriendPin = null;
+                                                });
+                                                _mapboxMap?.flyTo(
+                                                  mbx.CameraOptions(
+                                                    center: mbx.Point(
+                                                      coordinates: mbx.Position(
+                                                        saved.longitude,
+                                                        saved.latitude,
+                                                      ),
+                                                    ),
+                                                    zoom: 17.5,
+                                                    pitch: 50.0,
+                                                  ),
+                                                  mbx.MapAnimationOptions(duration: 750),
+                                                );
+                                              }
+                                            },
+                                            onLongPress: isPinned
+                                                ? () {
+                                                    widget.appState.removePersonalPin(
+                                                      festivalId: fest.id,
+                                                      type: type,
+                                                    );
+                                                    if (_selectedPersonalPin?.type == type) {
+                                                      setState(() => _selectedPersonalPin = null);
+                                                    }
+                                                  }
+                                                : null,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 7,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(
+                                                  color: isSelected
+                                                      ? const Color(0xFF00E5FF)
+                                                      : isPinned
+                                                          ? type.color
+                                                          : Colors.white.withValues(alpha: 0.22),
+                                                  width: isSelected || isPinned ? 1.4 : 1.0,
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    type.icon,
+                                                    size: 15,
+                                                    color: isPinned
+                                                        ? type.color
+                                                        : Colors.white70,
+                                                  ),
+                                                  const SizedBox(width: 7),
+                                                  Text(
+                                                    type.label,
+                                                    style: TextStyle(
+                                                      color: isPinned
+                                                          ? Colors.white
+                                                          : Colors.white70,
+                                                      fontSize: 11.5,
+                                                      fontWeight: isPinned
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  if (isPinned) ...[
+                                                    const SizedBox(width: 6),
+                                                    GestureDetector(
+                                                      onTap: () {
+                                                        widget.appState.removePersonalPin(
+                                                          festivalId: fest.id,
+                                                          type: type,
+                                                        );
+                                                        if (_selectedPersonalPin?.type == type) {
+                                                          setState(() => _selectedPersonalPin = null);
+                                                        }
+                                                      },
+                                                      child: Container(
+                                                        padding: const EdgeInsets.all(2),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.white.withValues(alpha: 0.14),
+                                                          shape: BoxShape.circle,
+                                                        ),
+                                                        child: const Icon(
+                                                          Icons.close_rounded,
+                                                          size: 12,
+                                                          color: Colors.white70,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
 
@@ -2485,4 +2802,28 @@ class _FullScreenMapScreenState extends State<_FullScreenMapScreen> {
       ),
     );
   }
+}
+
+class _PinChevronPainter extends CustomPainter {
+  const _PinChevronPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(size.width * 0.18, size.height * 0.35)
+      ..lineTo(size.width * 0.50, size.height * 0.68)
+      ..lineTo(size.width * 0.82, size.height * 0.35);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PinChevronPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
