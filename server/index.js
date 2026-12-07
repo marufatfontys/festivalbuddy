@@ -4254,6 +4254,11 @@ app.post('/api/chat/bubbles', async (req, res) => {
 });
 
 // ============================================================================
+// Passwordless read-only Demo Admin Portal route
+app.get('/demo', (req, res) => {
+  return res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
 // Direct Android APK download for presentation QR & Web Portal button
 app.get('/download/festivalbuddy.apk', (req, res) => {
   const apkPath = path.join(__dirname, '..', 'downloads', 'festivalbuddy.apk');
