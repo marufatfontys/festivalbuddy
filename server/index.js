@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('node:crypto');
 const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = crypto;
+const { encrypt, decrypt } = require('./encryption');
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -2033,7 +2034,7 @@ app.get('/api/social/groups', async (req, res) => {
         createdBy: String(g.createdBy || '').toLowerCase(),
         allowMembersToAdd: Number(g.allowMembersToAdd ?? 1) === 1,
         memberIds: memberEmails,
-        lastMessageText: lastMsg ? (lastMsg.text || lastMsg.sharedLocationLabel || '') : null,
+        lastMessageText: lastMsg ? (decrypt(lastMsg.text) || decrypt(lastMsg.sharedLocationLabel) || '') : null,
         lastMessageSender: lastMsg ? lastMsg.senderName : null,
         lastMessageIsMe: lastMsg ? String(lastMsg.senderEmail).toLowerCase() === myEmail : false,
         lastMessageAt: lastMsg ? lastMsg.createdAt : g.createdAt,
@@ -2339,8 +2340,8 @@ app.get('/api/social/groups/:groupId/messages', async (req, res) => {
         senderEmail: r.senderEmail,
         senderName: r.senderName,
         isMe: String(r.senderEmail).toLowerCase() === myEmail,
-        text: r.text,
-        sharedLocationLabel: r.sharedLocationLabel || null,
+        text: decrypt(r.text),
+        sharedLocationLabel: decrypt(r.sharedLocationLabel) || null,
         latitude: r.latitude != null ? Number(r.latitude) : null,
         longitude: r.longitude != null ? Number(r.longitude) : null,
         isLiveLocation: isLive,
@@ -2423,25 +2424,25 @@ app.post('/api/social/groups/:groupId/messages', async (req, res) => {
     const nowIso = new Date(nowMs).toISOString();
 
     await dbRun(
-      `INSERT INTO chat_messages (
-         id, groupId, senderEmail, senderName, text, sharedLocationLabel,
-         latitude, longitude, isLiveLocation, liveExpiresAt, liveStoppedAt, liveDurationLabel, createdAt
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-      [
-        msgId,
-        groupId,
-        myEmail,
-        senderName,
-        text,
-        sharedLocationLabel,
-        latitude,
-        longitude,
-        isLiveLocation ? 1 : 0,
-        liveExpiresAt,
-        liveDurationLabel,
-        nowIso
-      ]
-    );
+  `INSERT INTO chat_messages (
+     id, groupId, senderEmail, senderName, text, sharedLocationLabel,
+     latitude, longitude, isLiveLocation, liveExpiresAt, liveStoppedAt, liveDurationLabel, createdAt
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+  [
+    msgId,
+    groupId,
+    myEmail,
+    senderName,
+    encrypt(text),
+    encrypt(sharedLocationLabel),
+    latitude,
+    longitude,
+    isLiveLocation ? 1 : 0,
+    liveExpiresAt,
+    liveDurationLabel,
+    nowIso
+  ]
+);
 
     res.status(201).json({
       id: msgId,
