@@ -340,11 +340,8 @@ class ApiService {
         lower.contains('ş') ||
         lower.contains('ü') ||
         lower.contains('ö') ||
-        lower.contains('merhaba') ||
-        lower.contains('nasıl') ||
-        lower.contains('festival') ||
-        lower.contains('hava') ||
-        lower.contains('ücret');
+        RegExp(r'\b(merhaba|selam|nasıl|hava|ücretsiz|bedava|bilet|konser|yağmur|kamp|ücret)\b')
+            .hasMatch(lower);
 
     if (isTurkish) {
       if (lower.contains('ücretsiz') ||

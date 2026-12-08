@@ -1209,6 +1209,10 @@ app.delete('/api/organizers/:email', requireRole('admin'), async (req, res) => {
 // (`published_events` AND `pending_event_approvals`)
 // ============================================================================
 
+function isBannerProxyUrl(value) {
+  return typeof value === 'string' && /\/api\/festivals\/[^/]+\/banner(?:\?.*)?$/i.test(value.trim());
+}
+
 function withCachedBannerUrl(formatted, req) {
   const raw = formatted.bannerImagePath;
   if (typeof raw === 'string' && raw.startsWith('data:image/')) {
@@ -1290,11 +1294,11 @@ app.post('/api/festivals', async (req, res) => {
     const isApproved = Boolean(f.isApprovedByAdmin);
     const authUser = await resolveAuthenticatedUser(req);
     const existingPublished = await dbGet(
-      'SELECT id, ownerType, ownerEmail FROM published_events WHERE id = ?',
+      'SELECT id, ownerType, ownerEmail, bannerImagePath FROM published_events WHERE id = ?',
       [f.id]
     );
     const existingPending = await dbGet(
-      'SELECT id, ownerType, ownerEmail FROM pending_event_approvals WHERE id = ?',
+      'SELECT id, ownerType, ownerEmail, bannerImagePath FROM pending_event_approvals WHERE id = ?',
       [f.id]
     );
     if (isApproved && !existingPublished) {
@@ -1348,6 +1352,11 @@ app.post('/api/festivals', async (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
+    const existingBanner = existingPublished?.bannerImagePath || existingPending?.bannerImagePath || null;
+    const resolvedBannerImagePath = isBannerProxyUrl(f.bannerImagePath)
+      ? existingBanner
+      : (f.bannerImagePath || existingBanner || null);
+
     const values = [
       f.id,
       f.name,
@@ -1372,7 +1381,7 @@ app.post('/api/festivals', async (req, res) => {
       f.latitude || 51.4416,
       f.longitude || 5.4697,
       f.coverImageLabel || 'Custom Cover',
-      f.bannerImagePath || null,
+      resolvedBannerImagePath,
       ownerType,
       ownerEmail
     ];
@@ -1471,7 +1480,7 @@ app.put('/api/festivals/:id', requireRole('admin'), async (req, res) => {
           f.ecoCommitments ? JSON.stringify(f.ecoCommitments) : null,
           f.latitude ?? null,
           f.longitude ?? null,
-          f.bannerImagePath ?? null,
+          isBannerProxyUrl(f.bannerImagePath) ? null : (f.bannerImagePath ?? null),
           festivalId
         ]
       );
@@ -4362,7 +4371,7 @@ User: ${message}`;
     const lower = message.toLowerCase();
     const isTurkish =
       /[çğıöşü]/i.test(lower) ||
-      ['merhaba', 'nasıl', 'hava', 'festival', 'ücretsiz', 'bedava'].some((word) => lower.includes(word));
+      /\b(merhaba|selam|nasıl|hava|ücretsiz|bedava|bilet|konser|yağmur|kamp|çadır)\b/i.test(lower);
     let localReply = "Hey! I'm Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!";
     if (isTurkish) {
       if (lower.includes('ücretsiz') || lower.includes('bedava') || lower.includes('ucuz')) {
