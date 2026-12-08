@@ -264,14 +264,19 @@ class _AiBuddyChatSheetState extends State<AiBuddyChatSheet> {
       }
     } catch (_) {}
 
+    final priorMessages = _messages.take(_messages.length - 1).toList();
+    // Exclude the initial canned Bot greeting so it never biases festival/weather detection
+    if (priorMessages.isNotEmpty && !priorMessages.first.isUser) {
+      priorMessages.removeAt(0);
+    }
+
     final reply = await ApiService.sendChatMessage(
       clean,
       userRole: _role,
       userName: _userName,
       userLat: pos?.latitude,
       userLng: pos?.longitude,
-      conversationHistory: _messages
-          .take(_messages.length - 1)
+      conversationHistory: priorMessages
           .map((item) => {
                 'role': item.isUser ? 'User' : 'Bot',
                 'text': item.text,
