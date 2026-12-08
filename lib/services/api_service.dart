@@ -448,6 +448,8 @@ class ApiService {
     required String username,
     required String password,
     required String verificationCode,
+    String? acceptedPrivacyVersion,
+    String? acceptedTermsVersion,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/register');
@@ -460,6 +462,8 @@ class ApiService {
               'username': username.trim(),
               'password': password,
               'verificationCode': verificationCode.trim(),
+              'acceptedPrivacyVersion': ?acceptedPrivacyVersion,
+              'acceptedTermsVersion': ?acceptedTermsVersion,
             }),
           )
           .timeout(const Duration(seconds: 10));
@@ -479,6 +483,8 @@ class ApiService {
     required String password,
     required String verificationCode,
     required Map<String, dynamic> organizerData,
+    String? acceptedPrivacyVersion,
+    String? acceptedTermsVersion,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/register-organizer');
@@ -491,6 +497,8 @@ class ApiService {
               'username': username.trim(),
               'password': password,
               'verificationCode': verificationCode.trim(),
+              'acceptedPrivacyVersion': ?acceptedPrivacyVersion,
+              'acceptedTermsVersion': ?acceptedTermsVersion,
               ...organizerData,
             }),
           )
@@ -984,8 +992,14 @@ class ApiService {
     return null;
   }
 
-  static Future<({bool ok, String? token, String? email, String? name, String? username, String? avatarBase64, String? moodIcon, String? moodLabel, String? error})>
-      authGoogleLogin({String? idToken, String? accessToken}) async {
+  static Future<({bool ok, bool needsConsent, String? token, String? email, String? name, String? username, String? avatarBase64, String? moodIcon, String? moodLabel, String? error})>
+      authGoogleLogin({
+    String? idToken,
+    String? accessToken,
+    bool acceptedConsent = false,
+    String? acceptedPrivacyVersion,
+    String? acceptedTermsVersion,
+  }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/google');
       final response = await http
@@ -995,14 +1009,32 @@ class ApiService {
             body: jsonEncode({
               if (idToken != null && idToken.isNotEmpty) 'idToken': idToken,
               if (accessToken != null && accessToken.isNotEmpty) 'accessToken': accessToken,
+              if (acceptedConsent) 'acceptedConsent': true,
+              'acceptedPrivacyVersion': ?acceptedPrivacyVersion,
+              'acceptedTermsVersion': ?acceptedTermsVersion,
             }),
           )
           .timeout(const Duration(seconds: 15));
       final data = jsonDecode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        if (data['needsConsent'] == true) {
+          return (
+            ok: false,
+            needsConsent: true,
+            token: null,
+            email: data['email'] as String?,
+            name: data['name'] as String?,
+            username: null,
+            avatarBase64: null,
+            moodIcon: null,
+            moodLabel: null,
+            error: null,
+          );
+        }
         final u = data['user'] as Map<String, dynamic>? ?? const {};
         return (
           ok: true,
+          needsConsent: false,
           token: data['token'] as String?,
           email: u['email'] as String?,
           name: u['name'] as String?,
@@ -1016,6 +1048,7 @@ class ApiService {
       final err = data is Map<String, dynamic> ? data['error'] as String? : null;
       return (
         ok: false,
+        needsConsent: false,
         token: null,
         email: null,
         name: null,
@@ -1028,6 +1061,7 @@ class ApiService {
     } catch (_) {
       return (
         ok: false,
+        needsConsent: false,
         token: null,
         email: null,
         name: null,

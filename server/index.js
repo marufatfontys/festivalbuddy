@@ -10,6 +10,7 @@ const fs = require('fs');
 const crypto = require('node:crypto');
 const { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } = crypto;
 const { encrypt, decrypt } = require('./encryption');
+const { PRIVACY_HTML, VISITOR_TERMS_HTML, ORGANIZER_TERMS_HTML } = require('./legal_pages');
 
 // Load .env file automatically if present locally
 const envPaths = [path.join(__dirname, '..', '.env'), path.join(__dirname, '.env')];
@@ -494,9 +495,19 @@ async function ensureDbInitialized() {
           failed_login_count INTEGER NOT NULL DEFAULT 0,
           failed_login_window_start INTEGER,
           locked_until INTEGER,
+          accepted_privacy_version TEXT,
+          accepted_terms_version TEXT,
+          accepted_terms_at TEXT,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      for (const colSql of [
+        'ALTER TABLE auth_users ADD COLUMN accepted_privacy_version TEXT',
+        'ALTER TABLE auth_users ADD COLUMN accepted_terms_version TEXT',
+        'ALTER TABLE auth_users ADD COLUMN accepted_terms_at TEXT',
+      ]) {
+        try { await dbRun(colSql); } catch (_) {}
+      }
 
       // 8. Bearer Auth Sessions Table (for Flutter Mobile + Web Admin + API clients)
       await dbRun(`
@@ -3139,7 +3150,16 @@ app.post('/api/auth/verify-email-code', async (req, res) => {
 
 // Visitor Registration
 app.post('/api/auth/register', async (req, res) => {
-  const { email, username, password, role, verificationCode, name } = req.body || {};
+  const {
+    email,
+    username,
+    password,
+    role,
+    verificationCode,
+    name,
+    acceptedPrivacyVersion,
+    acceptedTermsVersion,
+  } = req.body || {};
 
   if (role !== undefined) {
     return res.status(400).json({
@@ -3166,11 +3186,18 @@ app.post('/api/auth/register', async (req, res) => {
 
     const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
     const userId = randomUUID();
+    const consentAt = new Date().toISOString();
+    const privacyVer = typeof acceptedPrivacyVersion === 'string' && acceptedPrivacyVersion.trim()
+      ? acceptedPrivacyVersion.trim().slice(0, 32)
+      : '2026-11-22';
+    const termsVer = typeof acceptedTermsVersion === 'string' && acceptedTermsVersion.trim()
+      ? acceptedTermsVersion.trim().slice(0, 32)
+      : '2026-11-22';
 
     await dbRun(
-      `INSERT INTO auth_users (id, email, username, password_hash, role, status)
-       VALUES (?, ?, ?, ?, 'visitor', 'active')`,
-      [userId, normalizedEmail, normalizedUsername, passwordHash]
+      `INSERT INTO auth_users (id, email, username, password_hash, role, status, accepted_privacy_version, accepted_terms_version, accepted_terms_at)
+       VALUES (?, ?, ?, ?, 'visitor', 'active', ?, ?, ?)`,
+      [userId, normalizedEmail, normalizedUsername, passwordHash, privacyVer, termsVer, consentAt]
     );
 
     const displayName =
@@ -3221,6 +3248,8 @@ app.post('/api/auth/register-organizer', async (req, res) => {
     businessAddress,
     govIdType,
     govIdNumber,
+    acceptedPrivacyVersion,
+    acceptedTermsVersion,
   } = req.body || {};
 
   const validation = validateAuthInputs({ email, username, password });
@@ -3242,11 +3271,18 @@ app.post('/api/auth/register-organizer', async (req, res) => {
 
     const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
     const userId = randomUUID();
+    const consentAt = new Date().toISOString();
+    const privacyVer = typeof acceptedPrivacyVersion === 'string' && acceptedPrivacyVersion.trim()
+      ? acceptedPrivacyVersion.trim().slice(0, 32)
+      : '2026-11-22';
+    const termsVer = typeof acceptedTermsVersion === 'string' && acceptedTermsVersion.trim()
+      ? acceptedTermsVersion.trim().slice(0, 32)
+      : '2026-12-06';
 
     await dbRun(
-      `INSERT INTO auth_users (id, email, username, password_hash, role, status)
-       VALUES (?, ?, ?, ?, 'organizer', 'active')`,
-      [userId, normalizedEmail, normalizedUsername, passwordHash]
+      `INSERT INTO auth_users (id, email, username, password_hash, role, status, accepted_privacy_version, accepted_terms_version, accepted_terms_at)
+       VALUES (?, ?, ?, ?, 'organizer', 'active', ?, ?, ?)`,
+      [userId, normalizedEmail, normalizedUsername, passwordHash, privacyVer, termsVer, consentAt]
     );
 
     await dbRun(
@@ -3442,6 +3478,19 @@ app.post('/api/auth/google', async (req, res) => {
       : null;
 
     let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
+
+    // First-time Google Sign-In GDPR Article 6(1)(a) gate:
+    // Never create a brand-new account row until the user explicitly ticks Privacy Notice + Terms.
+    // Returning users (already in auth_users) bypass this completely for 1-tap login!
+    const acceptedConsent = req.body?.acceptedConsent === true;
+    if (!user && !acceptedConsent) {
+      return res.status(200).json({
+        needsConsent: true,
+        email,
+        name: displayName,
+      });
+    }
+
     const existingVisitorBefore = await dbGet(
       'SELECT email, name, username, avatarBase64, moodIcon, moodLabel FROM visitor_accounts WHERE LOWER(email) = LOWER(?)',
       [email]
@@ -3485,10 +3534,16 @@ app.post('/api/auth/google', async (req, res) => {
         randomBytes(24).toString('hex'),
         ARGON2_OPTIONS
       );
+      const privacyVer = typeof req.body?.acceptedPrivacyVersion === 'string' && req.body.acceptedPrivacyVersion.trim()
+        ? req.body.acceptedPrivacyVersion.trim().slice(0, 32)
+        : '2026-11-22';
+      const termsVer = typeof req.body?.acceptedTermsVersion === 'string' && req.body.acceptedTermsVersion.trim()
+        ? req.body.acceptedTermsVersion.trim().slice(0, 32)
+        : '2026-11-22';
       await dbRun(
-        `INSERT INTO auth_users (id, email, username, password_hash, role, status, created_at)
-         VALUES (?, ?, ?, ?, 'visitor', 'active', ?)`,
-        [userId, email, username, randomPassHash, nowIso]
+        `INSERT INTO auth_users (id, email, username, password_hash, role, status, accepted_privacy_version, accepted_terms_version, accepted_terms_at, created_at)
+         VALUES (?, ?, ?, ?, 'visitor', 'active', ?, ?, ?, ?)`,
+        [userId, email, username, randomPassHash, privacyVer, termsVer, nowIso, nowIso]
       );
       user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [userId]);
       await dbRun(
@@ -4264,12 +4319,24 @@ app.post('/api/chat/bubbles', async (req, res) => {
 });
 
 // ============================================================================
-// Passwordless read-only Demo Admin Portal & iPhone PWA Mobile App routes
+// Passwordless read-only Demo Admin Portal, iPhone PWA Mobile App & Legal Web Pages
 app.get('/demo', (req, res) => {
   return res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 app.get('/app', (req, res) => {
   return res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+app.get('/privacy', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(PRIVACY_HTML);
+});
+app.get('/terms', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(VISITOR_TERMS_HTML);
+});
+app.get('/organizer-terms', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(ORGANIZER_TERMS_HTML);
 });
 
 // Direct Android APK download for presentation QR & Web Portal button

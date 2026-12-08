@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
+import '../data/legal_documents.dart';
 import '../models/festival_models.dart';
 import '../services/api_service.dart';
 import '../services/app_state.dart';
@@ -12,6 +13,7 @@ import '../services/sample_data.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
 import '../utils/festival_date_utils.dart';
+import '../widgets/legal_consent_widgets.dart';
 import '../widgets/mood_status_widgets.dart';
 import '../widgets/avatar_crop_dialog.dart';
 import '../widgets/festival_banner_image.dart';
@@ -49,6 +51,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
   bool _obscureSignupPassword = true;
   bool _obscureSignupRepeatPassword = true;
   bool _awaitingSignupEmailCode = false;
+  bool _acceptedVisitorPrivacy = false;
+  bool _acceptedVisitorTerms = false;
+  bool _acceptedOrgPrivacy = false;
+  bool _acceptedOrgTerms = false;
 
   // Shared Forgot Password controllers
   final _forgotEmailCtrl = TextEditingController();
@@ -83,6 +89,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       _selectedOrganizerAuthMethod = null;
       _authError = null;
       _authSuccessMessage = null;
+      _acceptedVisitorPrivacy = false;
+      _acceptedVisitorTerms = false;
+      _acceptedOrgPrivacy = false;
+      _acceptedOrgTerms = false;
       _loginPasswordCtrl.clear();
     });
     appState.signOutToGuest();
@@ -127,11 +137,32 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         }
         return;
       }
-      final res = await ApiService.authGoogleLogin(
+      var res = await ApiService.authGoogleLogin(
         idToken: idToken,
         accessToken: accessToken,
       );
       if (!mounted) return;
+      if (res.needsConsent) {
+        setState(() => _isGoogleLoading = false);
+        final accepted = await showGoogleFirstTimeConsentSheet(
+          context,
+          isOrganizer: isOrg,
+          email: res.email ?? account.email,
+          displayName: res.name ?? account.displayName,
+        );
+        if (!mounted || !accepted) return;
+        setState(() => _isGoogleLoading = true);
+        res = await ApiService.authGoogleLogin(
+          idToken: idToken,
+          accessToken: accessToken,
+          acceptedConsent: true,
+          acceptedPrivacyVersion: LegalDocuments.privacyVersion,
+          acceptedTermsVersion: isOrg
+              ? LegalDocuments.organizerTermsVersion
+              : LegalDocuments.visitorTermsVersion,
+        );
+        if (!mounted) return;
+      }
       if (!res.ok || res.token == null) {
         setState(() => _authError = res.error ?? 'Google sign-in failed.');
         return;
@@ -1415,6 +1446,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                     _signupVerifyCodeCtrl.clear();
                     _signupPasswordCtrl.clear();
                     _signupRepeatPasswordCtrl.clear();
+                    _acceptedVisitorPrivacy = false;
+                    _acceptedVisitorTerms = false;
+                    _acceptedOrgPrivacy = false;
+                    _acceptedOrgTerms = false;
                     _authMode = _AuthViewMode.createAccount;
                   });
                 },
@@ -1805,6 +1840,27 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                LegalConsentCheckboxes(
+                  isOrganizer: false,
+                  acceptedPrivacy: _acceptedVisitorPrivacy,
+                  acceptedTerms: _acceptedVisitorTerms,
+                  onPrivacyChanged: (v) => setState(() {
+                    _acceptedVisitorPrivacy = v;
+                    if (_authError?.contains('Privacy') == true ||
+                        _authError?.contains('Terms') == true) {
+                      _authError = null;
+                    }
+                  }),
+                  onTermsChanged: (v) => setState(() {
+                    _acceptedVisitorTerms = v;
+                    if (_authError?.contains('Privacy') == true ||
+                        _authError?.contains('Terms') == true) {
+                      _authError = null;
+                    }
+                  }),
+                  accent: accent,
+                ),
+                const SizedBox(height: 12),
                 if (!_awaitingSignupEmailCode)
                   InkWell(
                     onTap: _authLoading
@@ -1833,6 +1889,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                             if (pwErr != null) {
                               setState(() {
                                 _authError = pwErr;
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
+                            if (!_acceptedVisitorPrivacy || !_acceptedVisitorTerms) {
+                              setState(() {
+                                _authError =
+                                    'Please accept both the Privacy Notice and Visitor Terms & Conditions to create an account.';
                                 _authSuccessMessage = null;
                               });
                               return;
@@ -1903,6 +1967,14 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                               });
                               return;
                             }
+                            if (!_acceptedVisitorPrivacy || !_acceptedVisitorTerms) {
+                              setState(() {
+                                _authError =
+                                    'Please accept both the Privacy Notice and Visitor Terms & Conditions to create an account.';
+                                _authSuccessMessage = null;
+                              });
+                              return;
+                            }
                             setState(() {
                               _authLoading = true;
                               _authError = null;
@@ -1913,6 +1985,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                               email: _signupEmailCtrl.text.trim(),
                               password: _signupPasswordCtrl.text,
                               verificationCode: code,
+                              acceptedPrivacyVersion:
+                                  LegalDocuments.privacyVersion,
+                              acceptedTermsVersion:
+                                  LegalDocuments.visitorTermsVersion,
                             );
                             if (!mounted) return;
                             if (err == null) {
@@ -2729,11 +2805,40 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            LegalConsentCheckboxes(
+              isOrganizer: true,
+              acceptedPrivacy: _acceptedOrgPrivacy,
+              acceptedTerms: _acceptedOrgTerms,
+              onPrivacyChanged: (v) => setState(() {
+                _acceptedOrgPrivacy = v;
+                if (_authError?.contains('Privacy') == true ||
+                    _authError?.contains('Terms') == true) {
+                  _authError = null;
+                }
+              }),
+              onTermsChanged: (v) => setState(() {
+                _acceptedOrgTerms = v;
+                if (_authError?.contains('Privacy') == true ||
+                    _authError?.contains('Terms') == true) {
+                  _authError = null;
+                }
+              }),
+              accent: orgAccent,
+            ),
+            const SizedBox(height: 14),
             InkWell(
               onTap: _authLoading
                   ? null
                   : () async {
+                      if (!_acceptedOrgPrivacy || !_acceptedOrgTerms) {
+                        setState(() {
+                          _authError =
+                              'Please accept both the Privacy Notice and Organizer Terms & Conditions to create an organizer account.';
+                          _authSuccessMessage = null;
+                        });
+                        return;
+                      }
                       final isSocial = _selectedOrganizerAuthMethod == 'Google' ||
                           _selectedOrganizerAuthMethod == 'Apple';
                       if (!isSocial) {
@@ -2833,6 +2938,9 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                         govIdType: _selectedGovIdType,
                         govIdDocumentNumber: _govIdNumberCtrl.text,
                         govIdFileName: _uploadedGovIdFileName!,
+                        acceptedPrivacyVersion: LegalDocuments.privacyVersion,
+                        acceptedTermsVersion:
+                            LegalDocuments.organizerTermsVersion,
                       );
                       if (!mounted) return;
                       if (err == null) {

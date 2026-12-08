@@ -706,28 +706,45 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'FESTIVAL',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 12,
-                    color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
-                    shadows: isDark ? ArcadeStyle.cyanGlow : null,
-                  ),
-                ),
-                Text(
-                  'BUDDY',
-                  style: ArcadeStyle.pixel(
-                    fontSize: 14,
-                    color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
-                    shadows: isDark ? ArcadeStyle.magentaGlow : null,
-                  ),
-                ),
-              ],
+            const SizedBox(width: 9),
+            Builder(
+              builder: (_) {
+                final isJersey = ArcadeStyle.activeFontFamily == 'Jersey10';
+                const tightHeight = TextHeightBehavior(
+                  applyHeightToFirstAscent: false,
+                  applyHeightToLastDescent: false,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'FESTIVAL',
+                      textHeightBehavior: tightHeight,
+                      style: ArcadeStyle.pixel(
+                        fontSize: isJersey ? 16 : 13.5,
+                        height: isJersey ? 0.86 : 1.0,
+                        letterSpacing: 0.6,
+                        color: isDark ? ArcadeStyle.cyanLight : ArcadeStyle.daylightCyan,
+                        shadows: isDark ? ArcadeStyle.cyanGlow : null,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'BUDDY',
+                      textHeightBehavior: tightHeight,
+                      style: ArcadeStyle.pixel(
+                        fontSize: isJersey ? 18 : 15.5,
+                        height: isJersey ? 0.86 : 1.0,
+                        letterSpacing: 0.8,
+                        color: isDark ? ArcadeStyle.magentaHot : ArcadeStyle.daylightMagenta,
+                        shadows: isDark ? ArcadeStyle.magentaGlow : null,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),

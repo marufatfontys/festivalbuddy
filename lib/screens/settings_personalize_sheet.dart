@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../data/legal_documents.dart';
 import '../services/app_state.dart';
 import '../theme/arcade_style.dart';
 import '../theme/pixel_border.dart';
+import '../widgets/legal_consent_widgets.dart';
 
 class SettingsPersonalizeSheet extends StatelessWidget {
   const SettingsPersonalizeSheet({
@@ -321,6 +323,37 @@ class SettingsPersonalizeSheet extends StatelessWidget {
                         height: 1.45,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _buildLegalChip(
+                          context,
+                          label: 'Privacy Notice',
+                          onTap: () => showLegalDocumentSheet(
+                            context,
+                            LegalDocType.privacyNotice,
+                          ),
+                        ),
+                        _buildLegalChip(
+                          context,
+                          label: 'Visitor Terms',
+                          onTap: () => showLegalDocumentSheet(
+                            context,
+                            LegalDocType.visitorTerms,
+                          ),
+                        ),
+                        _buildLegalChip(
+                          context,
+                          label: 'Organizer Terms',
+                          onTap: () => showLegalDocumentSheet(
+                            context,
+                            LegalDocType.organizerTerms,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -509,6 +542,42 @@ class SettingsPersonalizeSheet extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildLegalChip(
+    BuildContext context, {
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = ArcadeStyle.adaptiveCyan(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accent.withValues(alpha: 0.55), width: 1.2),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.description_outlined, size: 13, color: accent),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: ArcadeStyle.body(
+                fontSize: 10.5,
+                color: accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -2884,6 +2884,8 @@ class AppState extends ChangeNotifier {
     required String email,
     required String password,
     required String verificationCode,
+    String? acceptedPrivacyVersion,
+    String? acceptedTermsVersion,
   }) async {
     final username = buildValidAuthUsername(email);
     final res = await ApiService.authRegisterVisitor(
@@ -2891,6 +2893,8 @@ class AppState extends ChangeNotifier {
       username: username,
       password: password,
       verificationCode: verificationCode,
+      acceptedPrivacyVersion: acceptedPrivacyVersion,
+      acceptedTermsVersion: acceptedTermsVersion,
     );
     if (!res.ok || res.user == null) {
       return res.error ?? 'Account could not be created.';
@@ -2920,6 +2924,8 @@ class AppState extends ChangeNotifier {
     required String govIdType,
     required String govIdDocumentNumber,
     required String govIdFileName,
+    String? acceptedPrivacyVersion,
+    String? acceptedTermsVersion,
   }) async {
     final username = buildValidAuthUsername(email);
     final res = await ApiService.authRegisterOrganizer(
@@ -2927,6 +2933,8 @@ class AppState extends ChangeNotifier {
       username: username,
       password: password,
       verificationCode: verificationCode,
+      acceptedPrivacyVersion: acceptedPrivacyVersion,
+      acceptedTermsVersion: acceptedTermsVersion,
       organizerData: {
         'name': companyName.trim(),
         'companyName': companyName.trim(),
