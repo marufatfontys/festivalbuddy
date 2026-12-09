@@ -54,8 +54,8 @@ Future<void> showLegalDocumentSheet(
                   children: [
                     Icon(
                       type == LegalDocType.privacyNotice
-                          ? Icons.privacy_tip_rounded
-                          : Icons.gavel_rounded,
+                          ? Icons.policy_rounded
+                          : Icons.shield_outlined,
                       color: accent,
                       size: 22,
                     ),

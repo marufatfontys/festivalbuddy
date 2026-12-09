@@ -565,7 +565,7 @@ class SettingsPersonalizeSheet extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.description_outlined, size: 13, color: accent),
+            Icon(Icons.policy_rounded, size: 13, color: accent),
             const SizedBox(width: 5),
             Text(
               label,
