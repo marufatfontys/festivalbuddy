@@ -354,6 +354,30 @@ class AppState extends ChangeNotifier {
             });
           }
         }
+        if (isOrganizerAuthenticated && organizerEmail.isNotEmpty) {
+          final match = _adminOrganizersQueue.firstWhere(
+            (o) => (o['email'] as String?)?.toLowerCase() == organizerEmail.toLowerCase(),
+            orElse: () => <String, dynamic>{},
+          );
+          if (match.isNotEmpty) {
+            organizerName = (match['companyName'] as String?) ??
+                (match['name'] as String?) ??
+                organizerName;
+            organizerPhone = (match['phone'] as String?) ?? organizerPhone;
+            organizerAddress = (match['businessAddress'] as String?) ?? organizerAddress;
+            organizerKvkVerification = OrganizerKvkVerification(
+              companyName: organizerName,
+              kvkNumber: (match['kvkNumber'] as String?) ?? 'N/A',
+              vatNumber: (match['vatNumber'] as String?) ?? '',
+              businessAddress: organizerAddress,
+              phone: organizerPhone,
+              govIdType: (match['govIdType'] as String?) ?? 'Dutch / EU Passport',
+              govIdDocumentNumber: (match['govIdNumber'] as String?) ?? 'VERIFIED',
+              govIdFileName: organizerKvkVerification?.govIdFileName ?? 'OnFile.pdf',
+              verifiedAt: organizerKvkVerification?.verifiedAt ?? DateTime.now(),
+            );
+          }
+        }
       }
 
       final visitors = results[3] as List<Map<String, dynamic>>;
@@ -2416,8 +2440,14 @@ class AppState extends ChangeNotifier {
 
   bool get isOrganizerKvkAndIdVerified => organizerKvkVerification != null;
 
-  Future<String?> requestEmailVerificationCode(String email) async {
-    final res = await ApiService.authSendVerificationCode(email: email);
+  Future<String?> requestEmailVerificationCode(
+    String email, {
+    bool? expectOrganizer,
+  }) async {
+    final res = await ApiService.authSendVerificationCode(
+      email: email,
+      expectOrganizer: expectOrganizer,
+    );
     if (!res.ok) {
       return res.error ?? 'Could not send verification email.';
     }
@@ -2603,6 +2633,8 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         refreshFromBackend();
       });
+    } else {
+      refreshFromBackend();
     }
   }
 
@@ -2963,7 +2995,9 @@ class AppState extends ChangeNotifier {
       govIdType: govIdType,
       govIdDocumentNumber: govIdDocumentNumber,
       govIdFileName: govIdFileName,
+      skipBackendRegister: true,
     );
+    await refreshFromBackend();
     return null;
   }
 
@@ -3017,13 +3051,14 @@ class AppState extends ChangeNotifier {
     required String govIdType,
     required String govIdDocumentNumber,
     required String govIdFileName,
+    bool skipBackendRegister = false,
   }) {
     isOrganizerAuthenticated = true;
     isVisitorAuthenticated = false;
     isProfileViewingOrganizer = true;
     organizerAuthMethod = authMethod;
     organizerName = sanitizeAndValidateInput(companyName, maxLength: 80);
-    organizerEmail = sanitizeAndValidateInput(email, maxLength: 80);
+    organizerEmail = sanitizeAndValidateInput(email, maxLength: 80).toLowerCase();
     organizerPhone = sanitizeAndValidateInput(phone, maxLength: 40);
     organizerAddress = sanitizeAndValidateInput(businessAddress, maxLength: 120);
 
@@ -3049,6 +3084,7 @@ class AppState extends ChangeNotifier {
       'name': organizerName,
       'companyName': organizerName,
       'kvkNumber': kvkNumber,
+      'vatNumber': vatNumber,
       'phone': organizerPhone,
       'businessAddress': organizerAddress,
       'govIdType': govIdType,
@@ -3059,7 +3095,9 @@ class AppState extends ChangeNotifier {
     };
 
     // Add to admin approval queue
-    final existingIdx = _adminOrganizersQueue.indexWhere((o) => o['email'] == organizerEmail);
+    final existingIdx = _adminOrganizersQueue.indexWhere(
+      (o) => (o['email'] as String?)?.toLowerCase() == organizerEmail.toLowerCase(),
+    );
     if (existingIdx != -1) {
       _adminOrganizersQueue[existingIdx] = organizerData;
     } else {
@@ -3073,8 +3111,10 @@ class AppState extends ChangeNotifier {
       severity: 'WARN',
     );
 
-    // Sync to SQLite backend
-    ApiService.registerOrganizer(organizerData);
+    // Sync to SQLite backend (skipped when already staged atomically via /api/auth/register-organizer)
+    if (!skipBackendRegister) {
+      ApiService.registerOrganizer(organizerData);
+    }
 
     addPushNotification(
       title: '⏳ Organizer Account Pending Approval',

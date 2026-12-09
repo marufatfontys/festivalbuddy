@@ -140,6 +140,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
       var res = await ApiService.authGoogleLogin(
         idToken: idToken,
         accessToken: accessToken,
+        expectOrganizer: isOrg,
       );
       if (!mounted) return;
       if (res.needsConsent) {
@@ -155,6 +156,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
         res = await ApiService.authGoogleLogin(
           idToken: idToken,
           accessToken: accessToken,
+          expectOrganizer: isOrg,
           acceptedConsent: true,
           acceptedPrivacyVersion: LegalDocuments.privacyVersion,
           acceptedTermsVersion: isOrg
@@ -175,6 +177,7 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
           email: res.email ?? account.email,
           name: res.name ?? account.displayName ?? 'Organizer',
         );
+        await appState.refreshFromBackend();
       } else {
         appState.completeVisitorSignIn(
           method: 'Google',
@@ -1907,7 +1910,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                               _authSuccessMessage = null;
                             });
                             final sendErr = await appState
-                                .requestEmailVerificationCode(email);
+                                .requestEmailVerificationCode(
+                                  email,
+                                  expectOrganizer: false,
+                                );
                             if (!mounted) return;
                             if (sendErr != null) {
                               setState(() {
@@ -2470,7 +2476,10 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                             _authSuccessMessage = null;
                           });
                           final sendErr = await appState
-                              .requestEmailVerificationCode(email);
+                              .requestEmailVerificationCode(
+                                email,
+                                expectOrganizer: true,
+                              );
                           if (!mounted) return;
                           if (sendErr != null) {
                             setState(() {
@@ -2986,12 +2995,6 @@ class _ProfileSecurityScreenState extends State<ProfileSecurityScreen> {
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            _buildSocialAuthRow(
-              dividerLabel: 'OR CONTINUE WITH',
-              accent: ArcadeStyle.magenta,
-              onGoogle: () => _handleGoogleSignIn(appState, isOrg: true),
             ),
           ],
         ),

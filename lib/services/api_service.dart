@@ -159,7 +159,7 @@ class ApiService {
   /// Approves or rejects an organizer account
   static Future<bool> approveOrganizer(String email, {required bool approved, String? statusNote}) async {
     try {
-      final uri = Uri.parse('$baseUrl/api/organizers/$email/approve');
+      final uri = Uri.parse('$baseUrl/api/organizers/${Uri.encodeComponent(email)}/approve');
       final response = await http.post(
         uri,
         headers: _headers(json: true),
@@ -646,6 +646,7 @@ class ApiService {
 
   static Future<AuthApiResult> authSendVerificationCode({
     required String email,
+    bool? expectOrganizer,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/auth/send-verification-code');
@@ -653,7 +654,10 @@ class ApiService {
           .post(
             uri,
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'email': email.trim()}),
+            body: jsonEncode({
+              'email': email.trim(),
+              'expectOrganizer': ?expectOrganizer,
+            }),
           )
           .timeout(const Duration(seconds: 15));
       return _parseAuthResponse(response);
@@ -996,6 +1000,7 @@ class ApiService {
       authGoogleLogin({
     String? idToken,
     String? accessToken,
+    bool expectOrganizer = false,
     bool acceptedConsent = false,
     String? acceptedPrivacyVersion,
     String? acceptedTermsVersion,
@@ -1009,6 +1014,7 @@ class ApiService {
             body: jsonEncode({
               if (idToken != null && idToken.isNotEmpty) 'idToken': idToken,
               if (accessToken != null && accessToken.isNotEmpty) 'accessToken': accessToken,
+              'expectOrganizer': expectOrganizer,
               if (acceptedConsent) 'acceptedConsent': true,
               'acceptedPrivacyVersion': ?acceptedPrivacyVersion,
               'acceptedTermsVersion': ?acceptedTermsVersion,

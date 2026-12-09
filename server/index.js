@@ -1133,9 +1133,14 @@ app.get('/api/organizers/pending', async (req, res) => {
 // POST /api/organizers/register -> Always goes into `pending_organizer_accounts`!
 app.post('/api/organizers/register', async (req, res) => {
   try {
-    const o = req.body;
-    // Remove from approved if re-registering
-    await dbRun('DELETE FROM organizer_accounts WHERE email = ?', [o.email]);
+    const o = req.body || {};
+    const email = String(o.email || '').trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({ error: 'Organizer email is required.' });
+    }
+    // Remove any case-variant or previously approved record before staging as pending
+    await dbRun('DELETE FROM organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
+    await dbRun('DELETE FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
 
     await dbRun(
       `INSERT OR REPLACE INTO pending_organizer_accounts (
@@ -1143,7 +1148,7 @@ app.post('/api/organizers/register', async (req, res) => {
         businessAddress, govIdType, govIdNumber, status
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Approval')`,
       [
-        o.email,
+        email,
         o.name || o.companyName,
         o.companyName || o.name,
         o.kvkNumber || '',
@@ -1154,7 +1159,7 @@ app.post('/api/organizers/register', async (req, res) => {
         o.govIdNumber || ''
       ]
     );
-    res.status(201).json({ message: 'Organizer staged in pending_organizer_accounts', email: o.email });
+    res.status(201).json({ message: 'Organizer staged in pending_organizer_accounts', email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1162,22 +1167,26 @@ app.post('/api/organizers/register', async (req, res) => {
 
 // POST /api/organizers/:email/approve
 // If approved == true: moves record from `pending_organizer_accounts` -> `organizer_accounts`
-// If approved == false (Rejected): deletes from both tables immediately!
+// If approved == false (Rejected): deletes from both tables & cleans up organizer auth row!
 app.post('/api/organizers/:email/approve', requireRole('admin'), async (req, res) => {
   try {
-    const email = req.params.email;
+    const email = String(req.params.email || '').trim().toLowerCase();
     const { approved } = req.body;
 
     if (approved) {
-      const pending = await dbGet('SELECT * FROM pending_organizer_accounts WHERE email = ?', [email]);
+      const pending = await dbGet(
+        'SELECT * FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)',
+        [email]
+      );
       if (pending) {
+        const canonicalEmail = String(pending.email || email).trim().toLowerCase();
         await dbRun(
           `INSERT OR REPLACE INTO organizer_accounts (
             email, name, companyName, kvkNumber, vatNumber, phone,
             businessAddress, govIdType, govIdNumber, status, registeredAt
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Approved', ?)`,
           [
-            pending.email,
+            canonicalEmail,
             pending.name,
             pending.companyName,
             pending.kvkNumber,
@@ -1189,13 +1198,21 @@ app.post('/api/organizers/:email/approve', requireRole('admin'), async (req, res
             pending.registeredAt
           ]
         );
-        await dbRun('DELETE FROM pending_organizer_accounts WHERE email = ?', [email]);
+        await dbRun('DELETE FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
       }
       res.json({ message: `Organizer ${email} approved and moved to organizer_accounts`, approved: true, status: 'Approved' });
     } else {
-      // Rejected or deleted: remove completely from both tables
-      await dbRun('DELETE FROM pending_organizer_accounts WHERE email = ?', [email]);
-      await dbRun('DELETE FROM organizer_accounts WHERE email = ?', [email]);
+      // Rejected or deleted: remove completely from organizer tables and organizer auth_users
+      await dbRun('DELETE FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
+      await dbRun('DELETE FROM organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
+      const orgAuth = await dbGet(
+        `SELECT id FROM auth_users WHERE LOWER(email) = LOWER(?) AND role = 'organizer'`,
+        [email]
+      );
+      if (orgAuth) {
+        await dbRun('DELETE FROM auth_sessions WHERE user_id = ?', [orgAuth.id]);
+        await dbRun(`DELETE FROM auth_users WHERE id = ? AND role = 'organizer'`, [orgAuth.id]);
+      }
       res.json({ message: `Organizer ${email} rejected and deleted from databases`, approved: false, deleted: true });
     }
   } catch (err) {
@@ -1206,9 +1223,17 @@ app.post('/api/organizers/:email/approve', requireRole('admin'), async (req, res
 // DELETE /api/organizers/:email
 app.delete('/api/organizers/:email', requireRole('admin'), async (req, res) => {
   try {
-    const email = req.params.email;
-    await dbRun('DELETE FROM pending_organizer_accounts WHERE email = ?', [email]);
-    await dbRun('DELETE FROM organizer_accounts WHERE email = ?', [email]);
+    const email = String(req.params.email || '').trim().toLowerCase();
+    await dbRun('DELETE FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
+    await dbRun('DELETE FROM organizer_accounts WHERE LOWER(email) = LOWER(?)', [email]);
+    const orgAuth = await dbGet(
+      `SELECT id FROM auth_users WHERE LOWER(email) = LOWER(?) AND role = 'organizer'`,
+      [email]
+    );
+    if (orgAuth) {
+      await dbRun('DELETE FROM auth_sessions WHERE user_id = ?', [orgAuth.id]);
+      await dbRun(`DELETE FROM auth_users WHERE id = ? AND role = 'organizer'`, [orgAuth.id]);
+    }
     res.json({ message: `Organizer ${email} permanently deleted` });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -3079,7 +3104,7 @@ app.post('/api/auth/check-email', async (req, res) => {
 
 // Send 6-digit signup email verification code
 app.post('/api/auth/send-verification-code', async (req, res) => {
-  const { email } = req.body || {};
+  const { email, expectOrganizer } = req.body || {};
   if (typeof email !== 'string') {
     return res.status(400).json({ error: 'Enter a valid email address.' });
   }
@@ -3096,6 +3121,16 @@ app.post('/api/auth/send-verification-code', async (req, res) => {
     await ensureDbInitialized();
     const found = await findRegisteredEmailAccount(normalizedEmail);
     if (found.exists) {
+      if (expectOrganizer === true && found.legacyRole === 'visitor') {
+        return res.status(409).json({
+          error: 'This email is already registered as a Visitor. Please use a separate business email for your Organizer account.',
+        });
+      }
+      if (expectOrganizer === false && found.legacyRole === 'organizer') {
+        return res.status(409).json({
+          error: 'This email is already registered as an Organizer. Switch to ORGANIZER above to log in, or use another email for a Visitor account.',
+        });
+      }
       return res.status(409).json({
         error: 'This account is already registered. Please log in instead.',
       });
@@ -3176,6 +3211,17 @@ app.post('/api/auth/register', async (req, res) => {
 
   try {
     await ensureDbInitialized();
+    const existing = await findRegisteredEmailAccount(normalizedEmail);
+    if (existing.exists) {
+      if (existing.legacyRole === 'organizer') {
+        return res.status(409).json({
+          error: 'This email is already registered as an Organizer. Switch to ORGANIZER above to log in, or use another email for a Visitor account.',
+        });
+      }
+      return res.status(409).json({
+        error: 'An account with that email already exists. Please log in instead.',
+      });
+    }
     const codeCheck = await consumeOrVerifySignupCode(
       normalizedEmail,
       verificationCode
@@ -3261,6 +3307,22 @@ app.post('/api/auth/register-organizer', async (req, res) => {
 
   try {
     await ensureDbInitialized();
+    const existing = await findRegisteredEmailAccount(normalizedEmail);
+    if (existing.exists) {
+      if (existing.legacyRole === 'visitor') {
+        return res.status(409).json({
+          error: 'This email is already registered as a Visitor. Please use a separate business email for your Organizer account.',
+        });
+      }
+      if (existing.legacyRole === 'organizer') {
+        return res.status(409).json({
+          error: 'An Organizer account with this email already exists. Please log in instead.',
+        });
+      }
+      return res.status(409).json({
+        error: 'An account with that email already exists.',
+      });
+    }
     const codeCheck = await consumeOrVerifySignupCode(
       normalizedEmail,
       verificationCode
@@ -3285,6 +3347,8 @@ app.post('/api/auth/register-organizer', async (req, res) => {
       [userId, normalizedEmail, normalizedUsername, passwordHash, privacyVer, termsVer, consentAt]
     );
 
+    await dbRun('DELETE FROM organizer_accounts WHERE LOWER(email) = LOWER(?)', [normalizedEmail]);
+    await dbRun('DELETE FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)', [normalizedEmail]);
     await dbRun(
       `INSERT OR REPLACE INTO pending_organizer_accounts
        (email, name, companyName, kvkNumber, vatNumber, phone, businessAddress, govIdType, govIdNumber, status)
@@ -3476,8 +3540,75 @@ app.post('/api/auth/google', async (req, res) => {
     const pictureUrl = typeof info.picture === 'string' && info.picture.startsWith('https://')
       ? info.picture
       : null;
+    const expectOrganizer = req.body?.expectOrganizer === true;
 
     let user = await dbGet('SELECT * FROM auth_users WHERE LOWER(email) = LOWER(?)', [email]);
+
+    // Strict 1-email-1-role RBAC enforcement for Google Sign-In:
+    // - Organizers must NEVER bypass KVK/Govt ID registration via Google, and Visitor emails cannot log in as Organizers.
+    // - Organizer emails cannot log in on the Visitor tab.
+    if (expectOrganizer) {
+      if (!user) {
+        return res.status(404).json({
+          error: 'No Organizer account found for this Google email. Tap "Create account" below to submit your KVK & business details.',
+        });
+      }
+      if (user.role === 'visitor') {
+        return res.status(403).json({
+          error: 'This Google email is registered as a Visitor. Please use a separate business email for an Organizer account.',
+        });
+      }
+      if (!user.id || String(user.id).trim() === '') {
+        const repairedId = randomUUID();
+        await dbRun(
+          'UPDATE auth_users SET id = ? WHERE LOWER(email) = LOWER(?)',
+          [repairedId, email]
+        );
+        user = await dbGet('SELECT * FROM auth_users WHERE id = ?', [repairedId]);
+      }
+      if (user.status !== 'active') {
+        return res.status(403).json({ error: 'This account is currently disabled.' });
+      }
+      const approvedOrg = await dbGet(
+        'SELECT * FROM organizer_accounts WHERE LOWER(email) = LOWER(?)',
+        [email]
+      );
+      const pendingOrg = approvedOrg
+        ? null
+        : await dbGet(
+            'SELECT * FROM pending_organizer_accounts WHERE LOWER(email) = LOWER(?)',
+            [email]
+          );
+      if (user.role === 'organizer' && !approvedOrg && !pendingOrg) {
+        return res.status(404).json({
+          error: 'No active Organizer application found for this email. Tap "Create account" below to apply.',
+        });
+      }
+      const orgRow = approvedOrg || pendingOrg;
+      const token = await issueAuthSession(req, user.id);
+      return res.json({
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          username: user.username ? `@${user.username}` : '',
+          name: (orgRow?.companyName || orgRow?.name || displayName),
+          avatarBase64: null,
+          moodIcon: '',
+          moodLabel: '',
+          role: user.role,
+          status: user.status,
+          isApprovedOrganizer: Boolean(approvedOrg),
+        },
+      });
+    }
+
+    // Visitor tab: block Organizer accounts from logging in as Visitors
+    if (user && user.role === 'organizer') {
+      return res.status(403).json({
+        error: 'This email is registered as an Organizer. Switch to ORGANIZER above to log in.',
+      });
+    }
 
     // First-time Google Sign-In GDPR Article 6(1)(a) gate:
     // Never create a brand-new account row until the user explicitly ticks Privacy Notice + Terms.
