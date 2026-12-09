@@ -124,8 +124,8 @@ def chat():
                         automatic_function_calling=types.AutomaticFunctionCallingConfig(
                             maximum_remote_calls=3
                         ),
-                        max_output_tokens=750,
-                        temperature=0.65,
+                        max_output_tokens=260,
+                        temperature=0.45,
                     ),
                 )
                 reply = (response.text or "").strip()

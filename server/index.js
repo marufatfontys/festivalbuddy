@@ -4433,7 +4433,7 @@ ${liveFestLines}
 Guidelines:
 - Never invent fake prices, dates, or artist lineups for in-app festivals. If details aren't posted yet, say so warmly and share what IS verified.
 - Use your general knowledge freely for packing tips, Dutch transit (NS trains/OVpay), safety, hydration, and general Dutch festival advice.
-- Tone: Warm, upbeat, clear, and concise (2-4 sentences).
+- Tone: Crisp, direct, and friendly. Default to 1-2 short sentences answering ONLY what was asked; expand only on follow-up questions.
 User: ${message}`;
       const geminiRes = await fetch(geminiUrl, {
         method: 'POST',
