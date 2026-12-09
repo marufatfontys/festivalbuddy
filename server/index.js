@@ -4380,6 +4380,28 @@ app.post('/api/chat', async (req, res) => {
         const safeLat = Number.isFinite(parsedLat) && Math.abs(parsedLat) > 0.0001 ? parsedLat : null;
         const safeLng = Number.isFinite(parsedLng) && Math.abs(parsedLng) > 0.0001 ? parsedLng : null;
 
+        // If the request carries a valid user session token, look up ONLY their own tickets
+        let userTickets = null;
+        try {
+          const authUser = await resolveAuthenticatedUser(req);
+          if (authUser && authUser.email) {
+            const ticketRows = await dbAll(
+              `SELECT COALESCE(p.name, pe.name, t.festivalName) AS festivalName,
+                      COALESCE(p.dates, pe.dates, t.dates) AS dates,
+                      COALESCE(p.city, pe.city, t.city) AS city,
+                      t.ticketId,
+                      t.purchasedAt
+               FROM tickets t
+               LEFT JOIN published_events p ON p.id = t.festivalId
+               LEFT JOIN pending_event_approvals pe ON pe.id = t.festivalId
+               WHERE LOWER(t.ownerEmail) = LOWER(?)
+               ORDER BY t.purchasedAt DESC`,
+              [authUser.email]
+            );
+            userTickets = Array.isArray(ticketRows) ? ticketRows : [];
+          }
+        } catch (_) {}
+
         const chatbotRes = await fetch(chatbotApiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -4389,6 +4411,7 @@ app.post('/api/chat', async (req, res) => {
             userName: typeof req.body.userName === 'string' ? req.body.userName : null,
             userLat: safeLat,
             userLng: safeLng,
+            userTickets,
             conversation_history: Array.isArray(req.body.conversation_history)
               ? req.body.conversation_history.slice(-12)
               : [],

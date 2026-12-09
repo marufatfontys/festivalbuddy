@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import re
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
@@ -101,12 +102,15 @@ def chat():
         user_lat = _parse_optional_coord(data.get("userLat"))
         user_lng = _parse_optional_coord(data.get("userLng"))
         has_gps = user_lat is not None and user_lng is not None
+        raw_tickets = data.get("userTickets")
+        user_tickets = raw_tickets if isinstance(raw_tickets, list) else None
 
         system_instruction = create_system_prompt(
             festivals,
             user_name=user_name,
             user_role=user_role,
             has_gps=has_gps,
+            user_tickets=user_tickets,
         )
         contents = _build_multi_turn_contents(history, user_message)
         weather_tool = make_weather_tool(festivals, user_lat=user_lat, user_lng=user_lng)
@@ -130,6 +134,9 @@ def chat():
                 )
                 reply = (response.text or "").strip()
                 if reply:
+                    # Strip any stray Markdown bold/italic asterisks since mobile chat UI renders plain text
+                    reply = re.sub(r"\*\*(.+?)\*\*", r"\1", reply)
+                    reply = reply.replace("**", "")
                     return jsonify({"reply": reply, "model": model_name})
             except Exception as model_err:
                 last_error = model_err

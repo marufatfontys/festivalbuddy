@@ -309,7 +309,7 @@ class ApiService {
       final response = await http
           .post(
             uri,
-            headers: {'Content-Type': 'application/json'},
+            headers: _headers(json: true),
             body: jsonEncode({
               'message': message,
               'role': userRole,
