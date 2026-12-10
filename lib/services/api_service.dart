@@ -332,88 +332,40 @@ class ApiService {
       }
     } catch (_) {}
 
-    // Local fallback when the backend cannot be reached.
+    // Never use unverified festival facts when the chatbot backend is unavailable.
     final lower = message.toLowerCase();
-    final isTurkish = lower.contains('ç') ||
-        lower.contains('ğ') ||
-        lower.contains('ı') ||
-        lower.contains('ş') ||
-        lower.contains('ü') ||
-        lower.contains('ö') ||
-        RegExp(r'\b(merhaba|selam|nasıl|hava|ücretsiz|bedava|bilet|konser|yağmur|kamp|ücret)\b')
+    final tokens = lower.split(RegExp(r'[^a-z0-9çğıöşü]+'));
+    const turkishMarkers = {
+      'bilgi',
+      'bilgim',
+      'bedava',
+      'dogrulanmis',
+      'doğrulanmış',
+      'hakkinda',
+      'hakkında',
+      'hangi',
+      'ingilizce',
+      'merhaba',
+      'neden',
+      'nasıl',
+      'nasil',
+      'olmayan',
+      'selam',
+      'soru',
+      'sordugumda',
+      'ucretsiz',
+      'yok',
+    };
+    final isTurkish = lower.contains(RegExp(r'[çğıöşü]')) ||
+        tokens.any(turkishMarkers.contains) ||
+        RegExp(r'\b(hava|bilet|konser|kamp|ücret|yağmur|ücretsiz)\b')
             .hasMatch(lower);
 
     if (isTurkish) {
-      if (lower.contains('ücretsiz') ||
-          lower.contains('ucuz') ||
-          lower.contains('para') ||
-          lower.contains('bedava')) {
-        return '✨ Ücretsiz festivaller: Hollanda\'da 5 Mayıs Bevrijdingsfestival, King\'s Day sokak sahneleri ve yazın Vondelpark Open Air gibi ücretsiz etkinlikler bulunuyor. Festival Buddy ayrıca ücretsiz su noktalarını, bisiklet park alanlarını ve ulaşım indirimlerini gösterir!';
-      }
-      if (lower.contains('hava') || lower.contains('yağmur') || lower.contains('sıcak')) {
-        return '🌦️ Canlı hava durumu için sunucuya bağlanmam gerekiyor. Bağlantı kurulabilirse Festival Buddy sana bulunduğun konum veya seçtiğin festival için güncel hava tahminini verebilir.';
-      }
-      if (lower.contains('su') || lower.contains('içecek') || lower.contains('dolum')) {
-        return '💧 RockFest\'te 10 ücretsiz içme suyu noktası var. ArtFest ve FoodFest de ücretsiz su imkanları sunar. Yanında yeniden kullanılabilir bir kupa götürebilirsin.';
-      }
-      if (lower.contains('çadır') || lower.contains('kamp')) {
-        return '⛺ Kamp çadırı, kulak tıkacı, taşınabilir şarj cihazı ve sıcak katmanlar getir. Hollanda geceleri serin olabilir.';
-      }
-      if (lower.contains('rockfest')) {
-        return '🎸 RockFest 18-19 Mayıs tarihlerinde Waalre\'de! Giriş €35. The Electric Hawks ve Neon Thunder sahnede olacak.';
-      }
-      if (lower.contains('artfest')) {
-        return '🎨 ArtFest 24-25 Haziran tarihlerinde Delft\'te! Giriş €25. Işıklı galeriler ve interaktif eserler var.';
-      }
-      if (lower.contains('foodfest')) {
-        return '🍔 FoodFest 1-2-3 Temmuz tarihlerinde Amsterdam\'da! Giriş €25. Dünya mutfağından yemek araçları ve akustik sahne var.';
-      }
-      return 'Merhaba! Festival Buddy yapay zekasına bağlanmak için internet bağlantısı gerekiyor. Bağlantını kontrol edip tekrar deneyebilirsin.';
+      return 'Şu anda Festival Buddy sunucusuna bağlanamıyorum; bu nedenle festival hakkında doğrulanmış bilgi veremiyorum. Lütfen bağlantını kontrol edip tekrar dene.';
     }
 
-    if (userRole == 'organizer') {
-      if (lower.contains('approval') || lower.contains('verify') || lower.contains('status')) {
-        return '📋 Organizer Approval Status: Once you register with your KVK number and Dutch ID, your account is queued in the Web Admin Panel. Once approved, the "Create" tab unlocks so you can publish festivals, manage ticket tiers, and view gate analytics.';
-      }
-      if (lower.contains('sdg') || lower.contains('green') || lower.contains('sustainability')) {
-        return '🌱 SDG Checklist for Organizers: To earn the verified Green Badge, your festival must provide: 1) Free chilled tap water refill points (SDG 6), 2) 100% reusable deposit cups (SDG 12), 3) Zero-emission transit shuttles or bike parking (SDG 11), and 4) A quiet sensory zone + 24/7 first aid (SDG 3).';
-      }
-      if (lower.contains('scan') || lower.contains('ticket') || lower.contains('gate') || lower.contains('check in')) {
-        return '🎟️ Gate Ticket Scanner: Go to the "Ticket Check" tab in your organizer navigation. You can tap "Scan Ticket QR Code" to use your device camera or manually input attendee ticket IDs (e.g. TKT-GP-88412) to verify passes instantly in real time!';
-      }
-      return '🎪 As an Event Organizer on Festival Buddy, you can create new festivals under the "Create" tab, scan attendee passes at the gate, and promote your events to thousands of festivalgoers across the Netherlands! Let me know if you need help with lineup setup, permits, or sustainability guidelines.';
-    }
-
-    // 3. Smart offline festival assistant fallback for visitors & general queries
-    if (lower.contains('more') || lower.contains('next') || lower.contains('future') || lower.contains('when')) {
-      return '🎉 More events are dropping soon! Festival Buddy is currently verifying new summer electronic raves, indie acoustic sessions, and city street fests. Event organizers also submit live listings weekly via the Organizer Studio — check the Discover feed regularly!';
-    }
-    if (lower.contains('free') || lower.contains('cheap') || lower.contains('budget') || lower.contains('no money')) {
-      return '✨ Looking for free festivals? The Netherlands hosts world-class free events like Bevrijdingsfestival (May 5 nationwide), King\'s Day street stages across Amsterdam & Eindhoven, and Vondelpark Open Air in the summer! On Festival Buddy, we also highlight free water refills, bike parking, and transit discounts!';
-    }
-    if (lower.contains('water') || lower.contains('refill') || lower.contains('drink')) {
-      return '💧 Free Water Refills: RockFest has 10 free chilled tap water refill points, and ArtFest & FoodFest offer unlimited free drinking water. You can bring your own reusable cup or get a smart token cup at the entrance!';
-    }
-    if (lower.contains('rock') || lower.contains('rockfest')) {
-      return '🎸 RockFest is on 18-19 May in Waalre, Netherlands! Admission is €35. Headliners: The Electric Hawks & Neon Thunder. Shuttles run regularly from Eindhoven Centraal.';
-    }
-    if (lower.contains('art') || lower.contains('artfest')) {
-      return '🎨 ArtFest is on 24-25 June in Delft, Netherlands! Admission is €25. Features illuminated galleries and interactive sculptures, 5 min from Delft Centraal with free guarded bike parking.';
-    }
-    if (lower.contains('food') || lower.contains('foodfest')) {
-      return '🍔 FoodFest is on 1-2-3 July in Amsterdam! Admission is €25. Enjoy artisan food trucks and acoustic live sessions. Metro 52 connects right to the North Gate!';
-    }
-    if (lower.contains('cup') || lower.contains('reusable') || lower.contains('eco')) {
-      return '♻️ All Festival Buddy events use 100% reusable cups! Return your cup at any recycling station across the grounds for a token refund.';
-    }
-    if (lower.contains('camp') || lower.contains('tent') || lower.contains('sleep')) {
-      return '⛺ Camping Guide: Remember a lightweight waterproof tent, earplugs, portable charger, and warm layers for Dutch nights. Quiet zones and 24/7 first aid stewards are located near all campsite grounds!';
-    }
-    if (lower.contains('organizer') || lower.contains('host') || lower.contains('add event')) {
-      return '📋 Want to host an event? Tap the Profile tab, switch to "Organizer", complete your quick KVK verification, and publish your festival via the Organizer Studio for admin approval!';
-    }
-
-    return 'Hey! I am Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!';
+    return 'I can’t connect to the Festival Buddy server right now, so I can’t provide verified festival information. Please check your connection and try again.';
   }
 
   // ============================================================================
