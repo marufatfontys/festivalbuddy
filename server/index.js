@@ -4563,32 +4563,27 @@ app.post('/api/chat', async (req, res) => {
     if (geminiKey) {
       const geminiModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`;
-      let liveFestLines = '- Check the Discover tab for live admin-approved festivals.';
-      try {
-        const liveRows = await dbAll(
-          'SELECT name, dates, city, priceEur, organizerName FROM published_events ORDER BY createdAt DESC LIMIT 20'
-        );
-        if (Array.isArray(liveRows) && liveRows.length > 0) {
-          liveFestLines = liveRows
-            .map((r) => `- ${r.name} (${r.dates || 'TBD'}, ${r.city || 'Netherlands'}): €${r.priceEur ?? 'TBD'} — Organizer: ${r.organizerName || 'Verified Organizer'}`)
-            .join('\n');
-        }
-      } catch (_) {}
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const systemContext = `You are Buddy, Festival Buddy's friendly, witty, and helpful AI companion. Today's date is ${todayIso}.
+      const publishedRows = await dbAll(
+        'SELECT * FROM published_events ORDER BY createdAt DESC'
+      );
+      const verifiedFestivals = publishedRows.map(row => formatEventRow(row, true));
+      const systemContext = `You are Festival Buddy's official AI assistant.
 
 LANGUAGE RULE:
-- Always detect the language used by the user and answer in that exact same language.
-- Do not switch to English unless the user writes in English.
+- Always answer in the language of the user's current message, in every language.
 
-Current Verified In-App Festivals:
-${liveFestLines}
+STRICT INFORMATION RULES:
+- The approved festival database below is the source of truth for festivals in Festival Buddy.
+- For each festival question, verify that the exact requested fact is present in that festival's record.
+- If the requested festival or fact is absent, reply only with a concise equivalent of "I don't have verified information about that." translated into the user's language.
+- Do not add guesses, generic festival background, alternatives, or other unverified details.
+- Never invent festival names, dates, locations, prices, lineups, venues or amenities.
+- Keep the response short and friendly.
 
-Guidelines:
-- Never invent fake prices, dates, or artist lineups for in-app festivals. If details aren't posted yet, say so warmly and share what IS verified.
-- Use your general knowledge freely for packing tips, Dutch transit (NS trains/OVpay), safety, hydration, and general Dutch festival advice.
-- Tone: Crisp, direct, and friendly. Default to 1-2 short sentences answering ONLY what was asked; expand only on follow-up questions.
-User: ${message}`;
+VERIFIED PUBLISHED FESTIVAL DATABASE:
+${JSON.stringify(verifiedFestivals, null, 2)}
+
+Current user question: ${message}`;
       const geminiRes = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -4606,45 +4601,14 @@ User: ${message}`;
       }
     }
 
-    // Smart local fallback when Gemini is unavailable.
+    // Conservative local fallback when Gemini and the Flask chatbot are unavailable.
     const lower = message.toLowerCase();
     const isTurkish =
       /[çğıöşü]/i.test(lower) ||
-      /\b(merhaba|selam|nasıl|hava|ücretsiz|bedava|bilet|konser|yağmur|kamp|çadır)\b/i.test(lower);
-    let localReply = "Hey! I'm Festival Buddy AI. Ask me about upcoming events, free festivals, RockFest, ArtFest, FoodFest, camping tips, stage lineups, or eco perks!";
-    if (isTurkish) {
-      if (lower.includes('ücretsiz') || lower.includes('bedava') || lower.includes('ucuz')) {
-        localReply = 'Ücretsiz festival seçenekleri için Bevrijdingsfestival, King\'s Day sokak sahneleri ve Vondelpark Open Air gibi etkinliklere göz atabilirsin.';
-      } else if (lower.includes('rock') || lower.includes('rockfest')) {
-        localReply = 'RockFest 18-19 Mayıs tarihlerinde Waalre\'de! Giriş €35. The Electric Hawks ve Neon Thunder sahnede.';
-      } else if (lower.includes('art') || lower.includes('artfest')) {
-        localReply = 'ArtFest 24-25 Haziran tarihlerinde Delft\'te! Giriş €25. Işıklı galeriler ve interaktif sanat alanları sunuyor.';
-      } else if (lower.includes('food') || lower.includes('foodfest')) {
-        localReply = 'FoodFest 1-2-3 Temmuz tarihlerinde Amsterdam\'da! Giriş €25. Dünya mutfağından yemekler ve akustik sahneler bulunuyor.';
-      } else if (lower.includes('çadır') || lower.includes('kamp')) {
-        localReply = 'Kamp için su geçirmez çadır, kulak tıkacı, taşınabilir şarj cihazı ve sıcak katmanlar getir.';
-      } else if (lower.includes('hava') || lower.includes('yağmur') || lower.includes('sıcak')) {
-        localReply = 'Canlı hava tahmini için internet bağlantısı kurulması gerekiyor. Bağlantın sağlandığında Festival Buddy güncel bilgiyi gösterebilir.';
-      } else {
-        localReply = 'Merhaba! Festival Buddy yapay zekasına bağlanmak için internet bağlantısı gerekiyor. Bağlantını kontrol edip tekrar deneyebilirsin.';
-      }
-    } else if (lower.includes('more') || lower.includes('next') || lower.includes('future') || lower.includes('when')) {
-      localReply = "🎉 More events are dropping soon! Festival Buddy is currently verifying new summer electronic raves, indie acoustic sessions, and city street fests. Event organizers also submit live listings weekly via the Organizer Studio — check the Discover feed regularly!";
-    } else if (lower.includes('free') || lower.includes('cheap') || lower.includes('budget') || lower.includes('no money')) {
-      localReply = "✨ Looking for free festivals? The Netherlands hosts world-class free events like Bevrijdingsfestival (May 5 nationwide), King's Day street stages across Amsterdam & Eindhoven, and Vondelpark Open Air in the summer! On Festival Buddy, we also highlight free water refills, bike parking, and transit discounts!";
-    } else if (lower.includes('water') || lower.includes('drink') || lower.includes('refill')) {
-      localReply = "💧 Free Water Refills: RockFest has 10 free chilled tap water refill points, and ArtFest & FoodFest offer unlimited free drinking water. You can bring your own reusable cup or get a smart token cup at the entrance!";
-    } else if (lower.includes('rock') || lower.includes('rockfest')) {
-      localReply = "🎸 RockFest takes place on 18-19 May in Waalre, Netherlands! Admission is €35. Headliners include The Electric Hawks and Neon Thunder. Shuttles run regularly from Eindhoven Centraal.";
-    } else if (lower.includes('art') || lower.includes('artfest')) {
-      localReply = "🎨 ArtFest is on 24-25 June in Delft, Netherlands! Admission is €25. Features illuminated galleries, visual arts, and interactive sculptures, just a 5-min walk from Delft Centraal with free guarded bicycle parking.";
-    } else if (lower.includes('food') || lower.includes('foodfest')) {
-      localReply = "🍔 FoodFest is on 1-2-3 July in Amsterdam! Admission is €25. Enjoy artisan food trucks, world flavors, and acoustic live sessions. Take Metro 52 directly to the North Gate!";
-    } else if (lower.includes('cup') || lower.includes('reusable')) {
-      localReply = "♻️ Festival Buddy events use 100% reusable cups! Return your cup at any recycling station across the grounds for a token refund.";
-    } else if (lower.includes('camp') || lower.includes('tent') || lower.includes('sleep')) {
-      localReply = "⛺ Camping Guide: Remember a lightweight waterproof tent, earplugs, portable charger, and warm layers for Dutch nights. Quiet zones and 24/7 first aid stewards are located near all campsite grounds!";
-    }
+      /\b(merhaba|selam|nasıl|nasil|hava|ücretsiz|bedava|bilet|konser|yağmur|kamp|çadır)\b/i.test(lower);
+    const localReply = isTurkish
+      ? 'Bu konuda doğrulanmış bilgim yok.'
+      : "I don't have verified information about that.";
 
     res.json({ reply: localReply, model: 'festival-buddy-assistant' });
   } catch (err) {
