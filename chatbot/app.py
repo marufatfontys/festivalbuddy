@@ -128,7 +128,8 @@ def chat():
                         automatic_function_calling=types.AutomaticFunctionCallingConfig(
                             maximum_remote_calls=3
                         ),
-                        max_output_tokens=260,
+                        thinking_config=types.ThinkingConfig(thinking_budget=0),
+                        max_output_tokens=1024,
                         temperature=0.45,
                     ),
                 )
@@ -200,7 +201,8 @@ def bubbles():
                     model=model_name,
                     contents=prompt,
                     config=types.GenerateContentConfig(
-                        max_output_tokens=300,
+                        thinking_config=types.ThinkingConfig(thinking_budget=0),
+                        max_output_tokens=512,
                         temperature=1.0,
                         response_mime_type="application/json",
                     ),
