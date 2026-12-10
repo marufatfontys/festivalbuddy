@@ -4603,14 +4603,139 @@ Current user question: ${message}`;
 
     // Conservative local fallback when Gemini and the Flask chatbot are unavailable.
     const lower = message.toLowerCase();
-    const isTurkish =
-      /[çğıöşü]/i.test(lower) ||
-      /\b(merhaba|selam|nasıl|nasil|hava|ücretsiz|bedava|bilet|konser|yağmur|kamp|çadır)\b/i.test(lower);
-    const localReply = isTurkish
-      ? 'Bu konuda doğrulanmış bilgim yok.'
-      : "I don't have verified information about that.";
+    const locale = /[çğıöşü]/i.test(lower) ||
+      /\b(merhaba|selam|nasıl|nasil|nedir|hangi|bu|festival|bilgi|bilgim|bilet|hava|yok)\b/i.test(lower)
+      ? 'tr'
+      : /\b(hallo|hoi|welke|informatie|is|festival|weer|kaart|ticket)\b/i.test(lower)
+        ? 'nl'
+        : /\b(hola|qué|cual|información|festival|tiempo|billete)\b/i.test(lower)
+          ? 'es'
+          : /\b(bonjour|salut|quel|quelle|information|festival|météo|billet)\b/i.test(lower)
+            ? 'fr'
+            : /\b(hallo|welche|information|festival|wetter|ticket)\b/i.test(lower)
+              ? 'de'
+              : 'en';
 
-    res.json({ reply: localReply, model: 'festival-buddy-assistant' });
+    const fallbackText = {
+      tr: {
+        greeting: 'Merhaba! Festival hakkında sana nasıl yardımcı olabilirim?',
+        unknown: 'Bu festival veya istenen bilgi için doğrulanmış bilgim yok.',
+        listPrefix: 'Festival Buddy’de doğrulanmış festivaller:',
+      },
+      nl: {
+        greeting: 'Hallo! Hoe kan ik je helpen met festivals?',
+        unknown: 'Ik heb hierover geen geverifieerde informatie.',
+        listPrefix: 'Geverifieerde festivals in Festival Buddy:',
+      },
+      es: {
+        greeting: '¡Hola! ¿Cómo puedo ayudarte con los festivales?',
+        unknown: 'No tengo información verificada sobre eso.',
+        listPrefix: 'Festivales verificados en Festival Buddy:',
+      },
+      fr: {
+        greeting: 'Bonjour ! Comment puis-je vous aider avec les festivals ?',
+        unknown: "Je n’ai pas d’informations vérifiées à ce sujet.",
+        listPrefix: 'Festivals vérifiés dans Festival Buddy :',
+      },
+      de: {
+        greeting: 'Hallo! Wie kann ich dir bei Festivals helfen?',
+        unknown: 'Ich habe dazu keine verifizierten Informationen.',
+        listPrefix: 'Verifizierte Festivals in Festival Buddy:',
+      },
+      en: {
+        greeting: 'Hi! How can I help you with festivals?',
+        unknown: "I don't have verified information about that.",
+        listPrefix: 'Verified festivals in Festival Buddy:',
+      },
+    }[locale];
+
+    const greeting = /\b(hi|hello|hey|merhaba|selam|hallo|hoi|hola|bonjour|salut)\b/i.test(lower);
+    if (greeting) {
+      return res.json({ reply: fallbackText.greeting, model: 'festival-buddy-assistant' });
+    }
+
+    const publishedRows = await dbAll(
+      'SELECT * FROM published_events ORDER BY createdAt DESC'
+    );
+    const matchingFestival = publishedRows.find((row) => {
+      const name = String(row.name || '').toLowerCase().trim();
+      return name && lower.includes(name);
+    });
+
+    if (matchingFestival) {
+      const asksPrice = /\b(price|cost|ticket|fee|ücret|bilet|preis|prijs|precio|prix)\b/i.test(lower);
+      const asksDate = /\b(date|dates|when|time|tarih|ne zaman|datum|wann|fecha|quand)\b/i.test(lower);
+      const asksCity = /\b(city|where|location|şehir|sehir|nerede|stad|locatie|ciudad|ville|stadt)\b/i.test(lower);
+      const asksVenue = /\b(venue|address|mekan|adres|locatie|plaats|dirección|adresse)\b/i.test(lower);
+
+      if (asksPrice) {
+        if (matchingFestival.priceEur != null) {
+          return res.json({
+            reply: `${matchingFestival.name}: €${matchingFestival.priceEur}`,
+            model: 'festival-buddy-assistant',
+          });
+        }
+        return res.json({ reply: fallbackText.unknown, model: 'festival-buddy-assistant' });
+      }
+      if (asksDate) {
+        if (matchingFestival.dates) {
+          return res.json({
+            reply: `${matchingFestival.name}: ${matchingFestival.dates}`,
+            model: 'festival-buddy-assistant',
+          });
+        }
+        return res.json({ reply: fallbackText.unknown, model: 'festival-buddy-assistant' });
+      }
+      if (asksCity) {
+        if (matchingFestival.city) {
+          return res.json({
+            reply: `${matchingFestival.name}: ${matchingFestival.city}`,
+            model: 'festival-buddy-assistant',
+          });
+        }
+        return res.json({ reply: fallbackText.unknown, model: 'festival-buddy-assistant' });
+      }
+      if (asksVenue) {
+        if (matchingFestival.venueAddress) {
+          return res.json({
+            reply: `${matchingFestival.name}: ${matchingFestival.venueAddress}`,
+            model: 'festival-buddy-assistant',
+          });
+        }
+        return res.json({ reply: fallbackText.unknown, model: 'festival-buddy-assistant' });
+      }
+
+      const details = [
+        matchingFestival.name,
+        matchingFestival.dates ? `Dates: ${matchingFestival.dates}` : null,
+        matchingFestival.city ? `City: ${matchingFestival.city}` : null,
+        matchingFestival.venueAddress ? `Venue: ${matchingFestival.venueAddress}` : null,
+        matchingFestival.priceEur != null ? `Price: €${matchingFestival.priceEur}` : null,
+      ].filter(Boolean);
+      return res.json({
+        reply: details.join(' — '),
+        model: 'festival-buddy-assistant',
+      });
+    }
+
+    const asksForList =
+      /\b(list|all|which|available|upcoming|liste|tüm|tum|hangi|festivaller|festival listesi|lijst|welke|lista|tous|alle)\b/i.test(lower);
+    if (asksForList && Array.isArray(publishedRows) && publishedRows.length) {
+      const festivalList = publishedRows
+        .slice(0, 10)
+        .map((row) => [row.name, row.dates, row.city].filter(Boolean).join(' — '))
+        .join('\n');
+      return res.json({
+        reply: `${fallbackText.listPrefix}\n${festivalList}`,
+        model: 'festival-buddy-assistant',
+      });
+    }
+
+    if (/\b(festival|festivaller|festivals|festivale|feest)\b/i.test(lower)) {
+      return res.json({ reply: fallbackText.unknown, model: 'festival-buddy-assistant' });
+    }
+
+    res.json({ reply: fallbackText.unknown, model: 'festival-buddy-assistant' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
